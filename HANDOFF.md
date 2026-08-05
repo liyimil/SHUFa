@@ -1,6 +1,6 @@
 # AI 辅助书法学习产品：完整 AI 交接文档
 
-> 交接版本：2026-07-26
+> 交接版本：2026-08-05
 > 仓库路径：`C:\Users\asus\Desktop\github\书法`  
 > 当前目标：完成《AI辅助书法学习产品-实施目标与任务拆解》中的阶段 0 技术验证和阶段 1 MVP  
 > 当前结论：核心工程闭环已实现并可本地构建；完整验收和公开上线尚未完成  
@@ -15,10 +15,10 @@
 1. 核心 App 流程已经有大量实现，不是只有脚手架。
 2. “识别”目前依靠用户手动确认；没有毛笔字 Top-K 模型，不能声称识别已完成。
 3. 目录、后台和权利门禁齐全，但仓库不含真实授权名家字库，不能把示例或任意网络图片当真迹。
-4. 五个生产镜像已在 GitHub Actions Linux runner 构建通过；本机 Docker 29.6.2 已安装，本地 PostgreSQL/Redis/MinIO 跨服务冒烟已通过（17 项全绿），五类 Worker 端到端真实任务全通（19/19），但 Staging/生产运行链路仍未验收。
+4. 五个生产镜像已在 GitHub Actions Linux runner 构建通过；本机 Docker 29.6.2 已安装，本地 PostgreSQL/Redis/MinIO 跨服务冒烟已通过（17 项全绿），五类 Worker 端到端真实任务全通（19/19），Redis/AI 故障演练与单 API 进程性能基线也已通过，但 Staging/生产运行链路仍未验收。
 5. 当前功能分支为 `codex/openapi-client-errors`，实现提交 `3fc147d` 已推送并建立草稿 PR #1；继续开发应保留该分支上的契约、错误处理和离线草稿改动，不要退回旧 `main`。
 
-M2-04、M2-16、M2-14、三端错误追踪、App 离线草稿、App 内精确框选/方向修正、M5 公开 Web、Node 依赖公告修复、M7-06 练习内切换参照、M3-11 Web Cookie 会话、M7-10 部件分析降级端点、M9-09 安全边界扩展、Docker 本地跨服务冒烟（17 项全绿）和五类 Worker 端到端真实任务（19/19 全通）已完成。下一位 AI 的默认本地任务是上传安全混沌测试和性能容量基线；外部任务是 App 真机验收；不要先做大规模重构。
+M2-04、M2-16、M2-14、三端错误追踪、App 离线草稿、App 内精确框选/方向修正、M5 公开 Web、Node 依赖公告修复、M7-06 练习内切换参照、M3-11 Web Cookie 会话、M7-10 部件分析降级端点、M9-09 安全边界扩展、Docker 本地跨服务冒烟（17 项全绿）和五类 Worker 端到端真实任务（19/19 全通）已完成。2026-08-05 又完成了断响应幂等恢复、缺失对象安全重试、Redis 断连/恢复、AI 不可用终态和单 API 进程性能容量基线。下一位 AI 的默认本地任务是补充 S3 失败、API 回调断连/迟到重复回调和上传完成/取消竞争的真实演练；外部任务是 App 真机验收；不要先做大规模重构。
 
 ## 1. 产品目标与不能改变的边界
 
@@ -66,7 +66,7 @@ M2-04、M2-16、M2-14、三端错误追踪、App 离线草稿、App 内精确框
 | `apps/mobile`            | Expo 57、React Native 0.86                  | 拍照、裁切、上传、确认、查字、对比、建议、再练、历史、收藏、分享、反馈、删除 | 核心工程流程、精确裁切和离线草稿已实现；无 Top-K 和真机验收           |
 | `apps/web`               | Next.js 16、React 19                        | 公开查字、范字详情、分享页、OG/Metadata/JSON-LD                              | 功能、E2E、axe 与本地 Lighthouse 预算已完成；缺真实 CDN/设备验收      |
 | `apps/admin`             | Next.js 16、React 19                        | 内容录入、权利、原图、预切分、框选、标注、导入、审核、发布、反馈、教师抽检   | 工程功能和生成类型已接入；缺真实内容操作验收                          |
-| `apps/api`               | NestJS 11、Prisma 7、PostgreSQL             | 模块化单体业务事实和权限边界                                                 | 206 项测试通过；22 组迁移已在本地 PostgreSQL 17 验证                  |
+| `apps/api`               | NestJS 11、Prisma 7、PostgreSQL             | 模块化单体业务事实和权限边界                                                 | 209 项测试通过；22 组迁移已在本地 PostgreSQL 17 验证                  |
 | `apps/worker`            | Node 24、BullMQ、AWS S3 SDK                 | 质量、裁切、预切分、结构分析和物理删除任务                                   | 12 项测试通过；五类 Worker 端到端真实任务全通（19/19）                |
 | `apps/ai-service`        | Python 3.12、FastAPI、OpenCV、NumPy、Pillow | 图片质量、裁切、预切分、归一化和几何结构比较                                 | `uv.lock`、mypy strict、23 项 pytest；没有 Top-K 模型和正式固定评测集 |
 | `packages/api-contract`  | OpenAPI、openapi-typescript                 | 稳定 OpenAPI 和跨客户端类型                                                  | 80/80 个操作强类型，9 项契约测试                                      |
@@ -198,7 +198,7 @@ AI 已提供 `/v1/glyph-recognition` 降级接口，但没有 Top-K 模型：它
 | 镜像          | [GitHub Actions run 29900054074](https://github.com/liyimil/SHUFa/actions/runs/29900054074) 中五个镜像全部构建通过 |
 | 全仓          | Prettier、ESLint、Node 中危以上依赖审计、Turbo 类型/测试/构建通过                                                  |
 
-历史上曾出现一次 `apps/api/test/app.e2e.test.ts` 子进程整体退出但没有失败断言；当前连续全量执行已通过 API 206/206。若复现，优先检查 Node 测试并发、资源和子进程退出原因，不要直接放宽业务断言。
+历史上曾出现一次 `apps/api/test/app.e2e.test.ts` 子进程整体退出但没有失败断言；当前连续全量执行已通过 API 209/209。若复现，优先检查 Node 测试并发、资源和子进程退出原因，不要直接放宽业务断言。
 
 ## 6. 本地环境和启动方法
 
@@ -270,9 +270,17 @@ cd apps/api && npx tsx scripts/smoke-test.mjs
 # 五类 Worker 端到端真实任务：自动构建、迁移、启动并清理 AI/API/Worker
 cd ../..
 pnpm e2e:worker:local
+
+# 本地故障演练：断响应、缺失对象、Redis 断连/恢复、AI 不可用终态
+pnpm chaos:local
+
+# 单 API 进程本地性能容量基线
+pnpm performance:local
 ```
 
 桶初始化已于 2026-07-23 完成：`calligraphy-private`（private）和 `calligraphy-public`（download）已创建并设置策略。17 项跨服务冒烟全绿：PG 34 表 / Redis PING / BullMQ 入队+取出+清空 / 私有桶预签名上传+下载+匿名拒绝 / 公开桶 SDK 上传+匿名读+删除。五类 Worker 端到端真实任务全通（19/19）：artwork-analysis（匿名上传→AI 质检→回调）、artwork-deletion（DELETE→S3 物理删除→回调并严格确认 `artworkStatus=DELETED`）、glyph-crop（DB+S3→AI 裁切→公开桶上传→回调）、source-segmentation（DB→AI 预切分→候选持久化→回调）、practice-structure（DB+S3→AI 几何比较→建议回调）。E2E 使用脚本动态生成的纯几何夹具，不依赖外部图片，也不冒充名家书法。`.env` 已配置于项目根目录，端口为 15432/16379/9000。
+
+2026-08-05 本地故障演练 4/4 通过：丢失客户端响应后使用同一上传会话恢复；对象缺失返回稳定错误且补传后可继续；Redis 停止时约 2.14 秒返回 `QUEUE_UNAVAILABLE`，恢复后以同一分析 ID 入队；AI 不可用时 Worker 重试并持久化 `FAILED` 与失败代码。单 API 进程在 Windows 主机、本地 PostgreSQL 17 上完成 2200 个请求且零失败：health P95 29 ms / 1503.8 RPS，空授权目录查询 P95 230 ms / 105.9 RPS，隐私读取 P95 119 ms / 221 RPS，匿名会话写入 P95 83 ms / 164.9 RPS。这只是本机开发基线，不代表 Staging/生产容量。
 
 ### 6.4 启动顺序
 
@@ -459,7 +467,7 @@ WEB_CACHE_INVALIDATION_URL
 
 - [ ] 运行上传格式伪装、截断、超大像素、并发完成/取消和拒绝对象清理。
 - [ ] 验证下架后 API、Web 标签、CDN 和旧公开图片 URL 的失效时间。
-- [ ] 演练 AI 503/超时、Redis 断连、S3 失败、API 回调断连和迟到重复回调。
+- [ ] 故障演练部分完成：Redis 断连/恢复和 AI 不可用终态已真实通过；仍需 S3 失败、API 回调断连、迟到重复回调及独立 AI 503/超时矩阵。
 - [x] 走通五类 Worker 真实任务（质量分析/裁切/预切分/结构分析/物理删除）端到端（19/19 全通）。
 
 ### 10.4 外部人员/数据到位后
@@ -477,7 +485,7 @@ WEB_CACHE_INVALIDATION_URL
 - Top-K 毛笔字识别及其持久化。
 - 真实授权种子字库和专业双人复核。
 - 专业部件比例/主方向规则。
-- App 真机、Web/全链路性能和正式混沌报告。
+- App 真机、Staging/全链路性能和正式混沌报告；Web Lighthouse 与单 API 进程本地性能基线已经完成。
 - Docker 本地跨服务冒烟已通过（17 项全绿：PG/Redis/BullMQ/MinIO 私有+公开桶），五类 Worker 端到端真实任务全通（19/19）；Staging、生产、域名/TLS 仍需云资源。
 - 数据库/对象存储真实恢复演练和监控告警平台。
 - 生产短信供应商、Redis 验证码共享存储、微信登录和未成年人方案；手机号/Web Cookie 的本地接口与安全边界已有实现，但不能替代这些生产条件。
