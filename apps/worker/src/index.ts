@@ -36,6 +36,10 @@ import {
   sourceSegmentationQueueName,
   type SourceSegmentationJob,
 } from "./segmentation.js";
+import {
+  fetchWithDeadline,
+  workerHttpTimeoutMilliseconds,
+} from "./http-deadline.js";
 
 export interface WorkerStatus {
   service: "worker";
@@ -92,7 +96,7 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
       }
       return response.Body.transformToByteArray();
     },
-    fetcher: fetch,
+    fetcher: fetchWithDeadline(workerHttpTimeoutMilliseconds()),
     internalToken: requiredEnvironment("INTERNAL_WORKER_TOKEN"),
   };
 

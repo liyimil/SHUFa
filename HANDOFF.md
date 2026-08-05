@@ -18,7 +18,7 @@
 4. 五个生产镜像已在 GitHub Actions Linux runner 构建通过；本机 Docker 29.6.2 已安装，本地 PostgreSQL/Redis/MinIO 跨服务冒烟已通过（17 项全绿），五类 Worker 端到端真实任务全通（19/19），Redis/AI 故障演练与单 API 进程性能基线也已通过，但 Staging/生产运行链路仍未验收。
 5. 当前功能分支为 `codex/openapi-client-errors`，实现提交 `3fc147d` 已推送并建立草稿 PR #1；继续开发应保留该分支上的契约、错误处理和离线草稿改动，不要退回旧 `main`。
 
-M2-04、M2-16、M2-14、三端错误追踪、App 离线草稿、App 内精确框选/方向修正、M5 公开 Web、Node 依赖公告修复、M7-06 练习内切换参照、M3-11 Web Cookie 会话、M7-10 部件分析降级端点、M9-09 安全边界扩展、Docker 本地跨服务冒烟（17 项全绿）和五类 Worker 端到端真实任务（19/19 全通）已完成。2026-08-05 又完成了断响应幂等恢复、缺失对象安全重试、Redis 断连/恢复、AI 不可用终态和单 API 进程性能容量基线。下一位 AI 的默认本地任务是补充 S3 失败、API 回调断连/迟到重复回调和上传完成/取消竞争的真实演练；外部任务是 App 真机验收；不要先做大规模重构。
+M2-04、M2-16、M2-14、三端错误追踪、App 离线草稿、App 内精确框选/方向修正、M5 公开 Web、Node 依赖公告修复、M7-06 练习内切换参照、M3-11 Web Cookie 会话、M7-10 部件分析降级端点、M9-09 安全边界扩展、Docker 本地跨服务冒烟（17 项全绿）和五类 Worker 端到端真实任务（19/19 全通）已完成。2026-08-05 又完成了断响应幂等恢复、缺失对象安全重试、MinIO/Redis 断连恢复、挂起 AI 超时终态、回调响应丢失与迟到回调、上传完成/取消竞争和单 API 进程性能容量基线。下一位 AI 的默认本地任务是验证内容下架后的 API、Web 标签和旧公开图片 URL 失效边界；外部任务是 App 真机验收；不要先做大规模重构。
 
 ## 1. 产品目标与不能改变的边界
 
@@ -67,7 +67,7 @@ M2-04、M2-16、M2-14、三端错误追踪、App 离线草稿、App 内精确框
 | `apps/web`               | Next.js 16、React 19                        | 公开查字、范字详情、分享页、OG/Metadata/JSON-LD                              | 功能、E2E、axe 与本地 Lighthouse 预算已完成；缺真实 CDN/设备验收      |
 | `apps/admin`             | Next.js 16、React 19                        | 内容录入、权利、原图、预切分、框选、标注、导入、审核、发布、反馈、教师抽检   | 工程功能和生成类型已接入；缺真实内容操作验收                          |
 | `apps/api`               | NestJS 11、Prisma 7、PostgreSQL             | 模块化单体业务事实和权限边界                                                 | 209 项测试通过；22 组迁移已在本地 PostgreSQL 17 验证                  |
-| `apps/worker`            | Node 24、BullMQ、AWS S3 SDK                 | 质量、裁切、预切分、结构分析和物理删除任务                                   | 12 项测试通过；五类 Worker 端到端真实任务全通（19/19）                |
+| `apps/worker`            | Node 24、BullMQ、AWS S3 SDK                 | 质量、裁切、预切分、结构分析和物理删除任务                                   | 16 项测试通过；五类 Worker 端到端真实任务全通（19/19）                |
 | `apps/ai-service`        | Python 3.12、FastAPI、OpenCV、NumPy、Pillow | 图片质量、裁切、预切分、归一化和几何结构比较                                 | `uv.lock`、mypy strict、23 项 pytest；没有 Top-K 模型和正式固定评测集 |
 | `packages/api-contract`  | OpenAPI、openapi-typescript                 | 稳定 OpenAPI 和跨客户端类型                                                  | 80/80 个操作强类型，9 项契约测试                                      |
 | `packages/observability` | TypeScript                                  | API/Worker 共用路径和诊断脱敏                                                | 3 项测试通过                                                          |
@@ -189,7 +189,7 @@ AI 已提供 `/v1/glyph-recognition` 降级接口，但没有 Top-K 模型：它
 | ------------- | ------------------------------------------------------------------------------------------------------------------ |
 | API           | 206/206 Node 测试；类型和生产构建通过                                                                              |
 | API 契约      | 9/9；80 个操作均标记且有响应 Schema，后台鉴权、请求、参数与 CSV 契约通过                                           |
-| Worker        | 12/12；生产构建通过                                                                                                |
+| Worker        | 16/16；生产构建通过                                                                                                |
 | Mobile        | 35/35；类型检查和 Expo Android 静态导出通过；自包含 APK 已在 Android Studio 模拟器安装启动                         |
 | Web           | 14/14 模块测试；桌面/Pixel 7 Chromium 4/4 含 axe E2E；首页/单字页 Lighthouse 三轮预算；Next.js standalone 构建通过 |
 | Admin         | 11/11；Next.js standalone 构建通过                                                                                 |
@@ -271,7 +271,7 @@ cd apps/api && npx tsx scripts/smoke-test.mjs
 cd ../..
 pnpm e2e:worker:local
 
-# 本地故障演练：断响应、缺失对象、Redis 断连/恢复、AI 不可用终态
+# 本地故障演练：断响应、MinIO/Redis 故障、AI 超时、回调丢失/迟到、完成/取消竞争
 pnpm chaos:local
 
 # 单 API 进程本地性能容量基线
@@ -280,7 +280,7 @@ pnpm performance:local
 
 桶初始化已于 2026-07-23 完成：`calligraphy-private`（private）和 `calligraphy-public`（download）已创建并设置策略。17 项跨服务冒烟全绿：PG 34 表 / Redis PING / BullMQ 入队+取出+清空 / 私有桶预签名上传+下载+匿名拒绝 / 公开桶 SDK 上传+匿名读+删除。五类 Worker 端到端真实任务全通（19/19）：artwork-analysis（匿名上传→AI 质检→回调）、artwork-deletion（DELETE→S3 物理删除→回调并严格确认 `artworkStatus=DELETED`）、glyph-crop（DB+S3→AI 裁切→公开桶上传→回调）、source-segmentation（DB→AI 预切分→候选持久化→回调）、practice-structure（DB+S3→AI 几何比较→建议回调）。E2E 使用脚本动态生成的纯几何夹具，不依赖外部图片，也不冒充名家书法。`.env` 已配置于项目根目录，端口为 15432/16379/9000。
 
-2026-08-05 本地故障演练 4/4 通过：丢失客户端响应后使用同一上传会话恢复；对象缺失返回稳定错误且补传后可继续；Redis 停止时约 2.14 秒返回 `QUEUE_UNAVAILABLE`，恢复后以同一分析 ID 入队；AI 不可用时 Worker 重试并持久化 `FAILED` 与失败代码。单 API 进程在 Windows 主机、本地 PostgreSQL 17 上完成 2200 个请求且零失败：health P95 29 ms / 1503.8 RPS，空授权目录查询 P95 230 ms / 105.9 RPS，隐私读取 P95 119 ms / 221 RPS，匿名会话写入 P95 83 ms / 164.9 RPS。这只是本机开发基线，不代表 Staging/生产容量。
+2026-08-05 本地故障演练 8/8 通过：丢失客户端响应后使用同一上传会话恢复；对象缺失返回稳定错误且补传后可继续；MinIO 停机返回脱敏 500 且上传保持待处理，恢复后可继续；Redis 停止时约 2.1 秒返回 `QUEUE_UNAVAILABLE`，恢复后以同一分析 ID 入队；挂起 AI 由 Worker HTTP 截止时间终止并在四次尝试后持久化 `FAILED`；API 已落库但回调响应丢失时，Worker 重试产生两次回调但只持久化一次结果；迟到的相反失败回调不覆盖成功终态；上传完成与取消并发只有一个赢家。单 API 进程在 Windows 主机、本地 PostgreSQL 17 上完成 2200 个请求且零失败：health P95 29 ms / 1503.8 RPS，空授权目录查询 P95 230 ms / 105.9 RPS，隐私读取 P95 119 ms / 221 RPS，匿名会话写入 P95 83 ms / 164.9 RPS。这只是本机开发基线，不代表 Staging/生产容量。
 
 ### 6.4 启动顺序
 
@@ -356,6 +356,7 @@ Web 本地 `e2e` 会先生产构建，再复制 standalone 静态资源并启动
 | `S3_BUCKET_PRIVATE/PUBLIC`                 | API/Worker         | 私有用户图/公开内容图             | 有                            |
 | `MINIO_ROOT_USER/PASSWORD`                 | Compose            | MinIO 管理账号                    | 有开发值                      |
 | `AI_SERVICE_URL`                           | Worker             | AI HTTP Origin                    | 有                            |
+| `WORKER_HTTP_TIMEOUT_MS`                   | Worker             | AI/API 请求截止时间，250～120000  | 有，默认 15000                |
 
 生成后台密码：
 
@@ -407,7 +408,7 @@ WEB_CACHE_INVALIDATION_URL
 
 `JWT_SECRET`、`PHONE_HASH_PEPPER`、`INTERNAL_WORKER_TOKEN`、`WEB_CACHE_INVALIDATION_TOKEN` 必须至少 32 位且不能包含占位片段。生产默认关闭 Swagger。
 
-当前快速失败门禁仍有边界：它不能判断 S3 应使用静态凭证还是工作负载身份，也不能替 API 校验独立 Worker 进程的 `AI_SERVICE_URL`/`API_BASE_URL`。部署清单必须额外校验云身份与跨服务连通性；Worker 自身会在启动时拒绝缺少 `AI_SERVICE_URL`、`API_BASE_URL` 或 `INTERNAL_WORKER_TOKEN`。
+当前快速失败门禁仍有边界：它不能判断 S3 应使用静态凭证还是工作负载身份，也不能替 API 校验独立 Worker 进程的 `AI_SERVICE_URL`/`API_BASE_URL`。部署清单必须额外校验云身份与跨服务连通性；Worker 自身会在启动时拒绝缺少 `AI_SERVICE_URL`、`API_BASE_URL` 或 `INTERNAL_WORKER_TOKEN`，并拒绝超出范围的 `WORKER_HTTP_TIMEOUT_MS`。
 
 ## 8. 数据、示例内容和版权警告
 
@@ -465,9 +466,9 @@ WEB_CACHE_INVALIDATION_URL
 
 仍需执行项：
 
-- [ ] 运行上传格式伪装、截断、超大像素、并发完成/取消和拒绝对象清理。
+- [x] 上传格式伪装、截断、超大像素和拒绝对象清理已有 API 自动测试；并发完成/取消已通过真实本地竞争演练。
 - [ ] 验证下架后 API、Web 标签、CDN 和旧公开图片 URL 的失效时间。
-- [ ] 故障演练部分完成：Redis 断连/恢复和 AI 不可用终态已真实通过；仍需 S3 失败、API 回调断连、迟到重复回调及独立 AI 503/超时矩阵。
+- [x] 本地故障演练 8/8：断响应、缺失对象、MinIO/Redis 断连恢复、挂起 AI 超时、API 回调响应丢失、迟到相反回调和上传完成/取消竞争；Staging 故障矩阵仍属外部验收。
 - [x] 走通五类 Worker 真实任务（质量分析/裁切/预切分/结构分析/物理删除）端到端（19/19 全通）。
 
 ### 10.4 外部人员/数据到位后

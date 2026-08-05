@@ -176,7 +176,7 @@
 - [x] **M9-03 Web E2E**：Playwright Chromium 通过受控 Mock API 覆盖查字、书家/书体筛选、范字详情、来源坐标、有效分享及同一 token 撤销后立即失效；桌面和 Pixel 7 视口共 4 个场景，并接入 CI 与失败制品上传。
 - [ ] **M9-04 App 真机核心流程测试 — 部分**：2026-07-26 已在 Android Studio x86_64 模拟器安装并冷启动自包含 APK，验证首页、系统相册选择、App 内裁切编辑、确认后本地草稿恢复；实体 vivo 手机尚未出现在 ADB，且没有 Android/iOS 设备矩阵、弱网和低端机证据。
 - [ ] **M9-05 AI 固定评测集 — 未完成**：没有识别、测量和建议的正式评测报告。
-- [ ] **M9-06 失败场景与混沌演练 — 部分**：终态失败、降级、迟到回调和队列失败有单元/HTTP 测试；本地跨服务冒烟已通过（PG/Redis/BullMQ/MinIO 17 项全绿），五类 Worker 端到端真实任务全通（19/19：artwork-analysis/artwork-deletion/glyph-crop/source-segmentation/practice-structure）；2026-08-05 又真实验证断响应幂等恢复、缺失对象安全重试、Redis 断连/恢复及 AI 不可用终态（4/4）。仍缺 S3 失败、API 回调断连、迟到重复回调和 Staging 故障矩阵。
+- [ ] **M9-06 失败场景与混沌演练 — 部分**：终态失败、降级、迟到回调和队列失败有单元/HTTP 测试；本地跨服务冒烟已通过（PG/Redis/BullMQ/MinIO 17 项全绿），五类 Worker 端到端真实任务全通（19/19：artwork-analysis/artwork-deletion/glyph-crop/source-segmentation/practice-structure）；2026-08-05 又真实验证断响应幂等恢复、缺失对象安全重试、MinIO/Redis 断连恢复、挂起 AI 超时终态、API 回调响应丢失后的幂等重试、迟到相反回调和上传完成/取消竞争（8/8）。仍缺 Staging 故障矩阵和正式报告。
 - [ ] **M9-07 性能与容量测试 — 部分**：2026-08-05 在 Windows、本地 PostgreSQL 17、单 API 进程完成 2200 个请求且零失败；health/空授权目录/隐私读取/匿名会话写入 P95 分别为 29/230/119/83 ms，吞吐分别为 1503.8/105.9/221/164.9 RPS。仍缺 Staging、多实例、长稳、资源曲线和容量上限报告。
 - [ ] **M9-08 内容质量抽检 — 未完成**：没有真实来源、文字、坐标和授权抽检样本。
 - [ ] **M9-09 身份、权限和越权测试 — 部分**：关键用户所有权、后台角色、内部令牌、CORS 配置、Cookie 安全属性、输入校验边界、内部端点鉴权已有系统化测试；真实渗透测试和外部安全审计仍需补充。
