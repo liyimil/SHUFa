@@ -39,7 +39,7 @@ export default defineConfig({
       url: `${apiOrigin}/__test__/health`,
     },
     {
-      command: "node .next/standalone/apps/web/server.js",
+      command: "node e2e/start-production-web.mjs",
       env: {
         API_BASE_URL: apiOrigin,
         HOSTNAME: "127.0.0.1",

@@ -1,6 +1,6 @@
 # AI 辅助书法学习产品：完整 AI 交接文档
 
-> 交接版本：2026-08-05
+> 交接版本：2026-08-06
 > 仓库路径：`C:\Users\asus\Desktop\github\书法`  
 > 当前目标：完成《AI辅助书法学习产品-实施目标与任务拆解》中的阶段 0 技术验证和阶段 1 MVP  
 > 当前结论：核心工程闭环已实现并可本地构建；完整验收和公开上线尚未完成  
@@ -15,10 +15,10 @@
 1. 核心 App 流程已经有大量实现，不是只有脚手架。
 2. “识别”目前依靠用户手动确认；没有毛笔字 Top-K 模型，不能声称识别已完成。
 3. 目录、后台和权利门禁齐全，但仓库不含真实授权名家字库，不能把示例或任意网络图片当真迹。
-4. 五个生产镜像已在 GitHub Actions Linux runner 构建通过；本机 Docker 29.6.2 已安装，本地 PostgreSQL/Redis/MinIO 跨服务冒烟已通过（17 项全绿），五类 Worker 端到端真实任务全通（19/19），Redis/AI 故障演练与单 API 进程性能基线也已通过，但 Staging/生产运行链路仍未验收。
+4. 五个生产镜像已在 GitHub Actions Linux runner 和本机 Docker 29.6.2 构建通过；本地 PostgreSQL/Redis/MinIO 跨服务冒烟（17/17）、五类 Worker E2E（19/19）、故障演练（8/8）、内容下架失败恢复（5/5）、单 API 进程性能基线和隔离恢复（2/2）也已通过，但 Staging/生产运行链路仍未验收。
 5. 当前功能分支为 `codex/openapi-client-errors`，实现提交 `3fc147d` 已推送并建立草稿 PR #1；继续开发应保留该分支上的契约、错误处理和离线草稿改动，不要退回旧 `main`。
 
-M2-04、M2-16、M2-14、三端错误追踪、App 离线草稿、App 内精确框选/方向修正、M5 公开 Web、Node 依赖公告修复、M7-06 练习内切换参照、M3-11 Web Cookie 会话、M7-10 部件分析降级端点、M9-09 安全边界扩展、Docker 本地跨服务冒烟（17 项全绿）和五类 Worker 端到端真实任务（19/19 全通）已完成。2026-08-05 又完成了断响应幂等恢复、缺失对象安全重试、MinIO/Redis 断连恢复、挂起 AI 超时终态、回调响应丢失与迟到回调、上传完成/取消竞争和单 API 进程性能容量基线。下一位 AI 的默认本地任务是验证内容下架后的 API、Web 标签和旧公开图片 URL 失效边界；外部任务是 App 真机验收；不要先做大规模重构。
+M2-04、M2-16、M2-14、三端错误追踪、App 离线草稿、App 内精确框选/方向修正、M5 公开 Web、Node 依赖公告修复、M7-06 练习内切换参照、M3-11 Web Cookie 会话、M7-10 部件分析降级端点、M9-09 安全边界扩展、Docker 本地跨服务冒烟（17/17）和五类 Worker E2E（19/19）已完成。2026-08-06 又重新验证故障演练 8/8，完成缓存失效 503 后的重复下架恢复 5/5、单 API 进程性能容量基线、随机隔离 PostgreSQL/版本化 MinIO 恢复 2/2，并在本机实际构建五个生产镜像。文档中可本地执行的工程验证已跑完；下一步依赖 App 真机、真实授权内容/模型、Staging/CDN/云备份和责任人验收，不要用本地结果替代这些外部条件。
 
 ## 1. 产品目标与不能改变的边界
 
@@ -105,7 +105,7 @@ M2-04、M2-16、M2-14、三端错误追踪、App 离线草稿、App 内精确框
 - 公开分享页面、撤销/过期失效页面。
 - 分享 OG PNG 只使用不含用户图片地址的最小摘要。
 - Playwright 通过受控合成 Mock API，在桌面 Chromium 和 Pixel 7 视口回归查字、筛选、详情、来源坐标、有效分享及同一 token 撤销失效；CI 失败时保留 trace、截图和视频。
-- axe-core 在两种视口覆盖首页、App 引导、未筛选/已筛选单字页、详情、有效/撤销分享七种状态；Lighthouse 13 对 production standalone 的首页和单字页各运行三次并按中位数执行 3 秒首屏及 TTFB/TBT/CLS 预算，方法和基线见 `docs/web-performance-accessibility-baseline.md`。
+- axe-core 在两种视口覆盖首页、App 引导、未筛选/已筛选单字页、详情、有效/撤销分享七种状态；Lighthouse 13 对生产构建的首页和单字页各运行三次并按中位数执行 3 秒首屏及 TTFB/TBT/CLS 预算，方法和基线见 `docs/web-performance-accessibility-baseline.md`。Linux/CI 使用 standalone，Windows 使用同一构建的 `next start`。
 - 首页和静态 `/app` 引导页明确区分 Web 的公开查字/来源核验与 App 的拍摄、对比、建议、复练和记录能力；真实内测渠道没有验收前只显示“内测准备中”，不伪造下载按钮或商店链接。
 
 ### 4.3 内容管理后台
@@ -163,7 +163,7 @@ AI 已提供 `/v1/glyph-recognition` 降级接口，但没有 Top-K 模型：它
 
 - API 安全头、CORS、请求 ID、结构化完成日志和生产配置快速失败。
 - 五类 Worker 任务把 analysis/attempt/segmentation/glyph/deletion UUID 作为同一 `X-Request-Id` 传给 AI 与 API 回调；AI 只记录方法、固定路径、状态、耗时和关联 ID，非法头会替换为新 UUID。
-- CI 对中危以上 Node 依赖公告快速失败；2026-07-26 基线为零，`pnpm-workspace.yaml` 的安全覆盖、公告和跨版本兼容证据见 `docs/dependency-security-baseline.md`。
+- CI 对中危以上 Node 依赖公告快速失败；2026-08-06 又精确修复 fast-uri、brace-expansion、PostCSS 和 Hono 新公告，当前基线为零；`pnpm-workspace.yaml` 的安全覆盖、公告和跨版本兼容证据见 `docs/dependency-security-baseline.md`。
 - 共享脱敏器移除签名 URL、Bearer/JWT、常见凭据、用户对象键、邮箱、手机号和长 Token。
 - 公开分享路径在日志中固定替换为 `:shareToken`，查询串不记录。
 - 后台角色和内部 Worker Token 分开；用户数据操作验证所有权。
@@ -183,20 +183,20 @@ AI 已提供 `/v1/glyph-recognition` 降级接口，但没有 Top-K 模型：它
 
 ## 5. 当前验证基线
 
-最近一次已记录的全量验证：2026-07-22。结果：
+最近一次已记录的全量验证：2026-08-06。结果：
 
-| 范围          | 结果                                                                                                               |
-| ------------- | ------------------------------------------------------------------------------------------------------------------ |
-| API           | 206/206 Node 测试；类型和生产构建通过                                                                              |
-| API 契约      | 9/9；80 个操作均标记且有响应 Schema，后台鉴权、请求、参数与 CSV 契约通过                                           |
-| Worker        | 16/16；生产构建通过                                                                                                |
-| Mobile        | 35/35；类型检查和 Expo Android 静态导出通过；自包含 APK 已在 Android Studio 模拟器安装启动                         |
-| Web           | 14/14 模块测试；桌面/Pixel 7 Chromium 4/4 含 axe E2E；首页/单字页 Lighthouse 三轮预算；Next.js standalone 构建通过 |
-| Admin         | 11/11；Next.js standalone 构建通过                                                                                 |
-| AI            | locked 安装、Ruff、mypy strict（15 个文件）和 23 项 pytest 通过                                                    |
-| Observability | 3/3 脱敏测试                                                                                                       |
-| 镜像          | [GitHub Actions run 29900054074](https://github.com/liyimil/SHUFa/actions/runs/29900054074) 中五个镜像全部构建通过 |
-| 全仓          | Prettier、ESLint、Node 中危以上依赖审计、Turbo 类型/测试/构建通过                                                  |
+| 范围          | 结果                                                                                                |
+| ------------- | --------------------------------------------------------------------------------------------------- |
+| API           | 209/209 Node 测试；类型和生产构建通过                                                               |
+| API 契约      | 9/9；80 个操作均标记且有响应 Schema，后台鉴权、请求、参数与 CSV 契约通过                            |
+| Worker        | 16/16；生产构建通过                                                                                 |
+| Mobile        | 35/35；类型检查和 Expo Android 静态导出通过；自包含 APK 已在 Android Studio 模拟器安装启动          |
+| Web           | 14/14 模块测试；桌面/Pixel 7 Chromium 4/4 含 axe E2E；首页/单字页 Lighthouse 三轮预算；生产构建通过 |
+| Admin         | 11/11；Next.js standalone 构建通过                                                                  |
+| AI            | locked 安装、Ruff、mypy strict（15 个文件）和 23 项 pytest 通过                                     |
+| Observability | 3/3 脱敏测试                                                                                        |
+| 镜像          | GitHub Actions Linux runner 与本机 Docker 29.6.2 中五个生产镜像全部构建通过；AI 运行层导入冒烟通过  |
+| 全仓          | Prettier、ESLint、Node 中危以上依赖审计、Turbo 类型/测试/构建通过                                   |
 
 历史上曾出现一次 `apps/api/test/app.e2e.test.ts` 子进程整体退出但没有失败断言；当前连续全量执行已通过 API 209/209。若复现，优先检查 Node 测试并发、资源和子进程退出原因，不要直接放宽业务断言。
 
@@ -274,13 +274,21 @@ pnpm e2e:worker:local
 # 本地故障演练：断响应、MinIO/Redis 故障、AI 超时、回调丢失/迟到、完成/取消竞争
 pnpm chaos:local
 
+# 本地内容下架：API 可见性、Next 标签缓存、旧公开图片 URL
+pnpm content:unpublish:local
+
 # 单 API 进程本地性能容量基线
 pnpm performance:local
+
+# 随机隔离 PostgreSQL 快照恢复 + 版本化 MinIO 误删恢复
+pnpm recovery:local
 ```
+
+`db:migrate` 固定使用 `prisma migrate deploy`，适合已有本地库、CI 和部署环境；创建或开发新迁移才使用 `db:migrate:dev`，且只能指向允许重建的开发数据库。不要因 `migrate dev` 检测到历史迁移校验和变化而重置当前 `calligraphy` 数据库。
 
 桶初始化已于 2026-07-23 完成：`calligraphy-private`（private）和 `calligraphy-public`（download）已创建并设置策略。17 项跨服务冒烟全绿：PG 34 表 / Redis PING / BullMQ 入队+取出+清空 / 私有桶预签名上传+下载+匿名拒绝 / 公开桶 SDK 上传+匿名读+删除。五类 Worker 端到端真实任务全通（19/19）：artwork-analysis（匿名上传→AI 质检→回调）、artwork-deletion（DELETE→S3 物理删除→回调并严格确认 `artworkStatus=DELETED`）、glyph-crop（DB+S3→AI 裁切→公开桶上传→回调）、source-segmentation（DB→AI 预切分→候选持久化→回调）、practice-structure（DB+S3→AI 几何比较→建议回调）。E2E 使用脚本动态生成的纯几何夹具，不依赖外部图片，也不冒充名家书法。`.env` 已配置于项目根目录，端口为 15432/16379/9000。
 
-2026-08-05 本地故障演练 8/8 通过：丢失客户端响应后使用同一上传会话恢复；对象缺失返回稳定错误且补传后可继续；MinIO 停机返回脱敏 500 且上传保持待处理，恢复后可继续；Redis 停止时约 2.1 秒返回 `QUEUE_UNAVAILABLE`，恢复后以同一分析 ID 入队；挂起 AI 由 Worker HTTP 截止时间终止并在四次尝试后持久化 `FAILED`；API 已落库但回调响应丢失时，Worker 重试产生两次回调但只持久化一次结果；迟到的相反失败回调不覆盖成功终态；上传完成与取消并发只有一个赢家。单 API 进程在 Windows 主机、本地 PostgreSQL 17 上完成 2200 个请求且零失败：health P95 29 ms / 1503.8 RPS，空授权目录查询 P95 230 ms / 105.9 RPS，隐私读取 P95 119 ms / 221 RPS，匿名会话写入 P95 83 ms / 164.9 RPS。这只是本机开发基线，不代表 Staging/生产容量。
+2026-08-06 本地故障演练 8/8 通过：丢失客户端响应后使用同一上传会话恢复；对象缺失返回稳定错误且补传后可继续；MinIO 停机返回脱敏 500 且上传保持待处理，恢复后可继续；Redis 停止时约 2.1 秒返回 `QUEUE_UNAVAILABLE`，恢复后以同一分析 ID 入队；挂起 AI 由 Worker HTTP 截止时间终止并在四次尝试后持久化 `FAILED`；API 已落库但回调响应丢失时，Worker 重试产生两次回调但只持久化一次结果；迟到的相反失败回调不覆盖成功终态；上传完成与取消并发只有一个赢家。内容下架真实链路 5/5 通过：预热 Next 数据缓存后注入首次失效 503，API 返回脱敏 500，但归档、单条审计和对象删除已落地；重复下架安全重试失效，API/Web/旧公开 URL 均在首次请求起 393 ms 内不可见。单 API 进程完成 2200 个请求且零失败：health P95 26 ms / 2178.1 RPS，空授权目录查询 P95 195 ms / 128.5 RPS，隐私读取 P95 89 ms / 280.1 RPS，匿名会话写入 P95 48 ms / 294.3 RPS。随机隔离 PostgreSQL 快照恢复保留 22 组迁移、35 张表（含夹具表）和 SHA-256，观测 RTO 1,093 ms、快照内 RPO 0 行；版本化 MinIO delete marker 恢复观测 RTO 22 ms、RPO 0 bytes。详细边界见 `docs/local-recovery-baseline.md`。这些都只是本机开发基线，不代表 Staging/生产容量、CDN 时延、PITR 或批准的 RPO/RTO。
 
 ### 6.4 启动顺序
 
@@ -327,7 +335,7 @@ uv run mypy
 uv run pytest
 ```
 
-Web 本地 `e2e` 会先生产构建，再复制 standalone 静态资源并启动生成的 `server.js`；CI 已在全仓构建后调用 `e2e:ci`，不要在未构建 `.next` 时单独执行 `e2e:ci`。Mock API 仅监听 `127.0.0.1:3101`。
+Web 本地 `e2e` 会先生产构建，再由统一助手启动：Linux/CI 复制 standalone 静态资源并运行生成的 `server.js`，Windows 因符号链接权限限制使用 `next start` 加载同一生产构建。CI 已在全仓构建后调用 `e2e:ci`，不要在未构建 `.next` 时单独执行 `e2e:ci`。Mock API 仅监听 `127.0.0.1:3101`。
 
 ## 7. 配置矩阵
 
@@ -446,7 +454,6 @@ WEB_CACHE_INVALIDATION_URL
 
 ### 10.1 第一批：客户端质量
 
-- 完成 M7-06：在同一练习会话中切换合法的同字公开范字，并创建新的版本化分析运行；不能覆盖历史参照或旧建议快照。
 - 在 Android/iOS 真机验证 App 裁切拖动、方向修正、大图内存、权限和弱网竞争状态；记录设备与系统版本。
 
 ### 10.2 第二批：工程可交接质量
@@ -467,9 +474,12 @@ WEB_CACHE_INVALIDATION_URL
 仍需执行项：
 
 - [x] 上传格式伪装、截断、超大像素和拒绝对象清理已有 API 自动测试；并发完成/取消已通过真实本地竞争演练。
-- [ ] 验证下架后 API、Web 标签、CDN 和旧公开图片 URL 的失效时间。
+- [x] 本地内容下架恢复 5/5：API 目录/详情、Next 标签缓存和 MinIO 旧公开图片 URL 均已真实验证失效；首次缓存失效 503 后重复下架保持单条审计并完成恢复。
+- [ ] 在 Staging 验证真实 CDN 厂商 purge、TTL 和旧公开图片 URL 的失效时间。
 - [x] 本地故障演练 8/8：断响应、缺失对象、MinIO/Redis 断连恢复、挂起 AI 超时、API 回调响应丢失、迟到相反回调和上传完成/取消竞争；Staging 故障矩阵仍属外部验收。
 - [x] 走通五类 Worker 真实任务（质量分析/裁切/预切分/结构分析/物理删除）端到端（19/19 全通）。
+- [x] 本机实际构建 API、Worker、AI、Web、Admin 五个生产镜像；AI 运行层完成应用导入冒烟。
+- [x] 随机隔离 PostgreSQL 快照恢复和版本化 MinIO delete marker 恢复 2/2 通过；生产 PITR、云备份和批准目标仍属外部验收。
 
 ### 10.4 外部人员/数据到位后
 
@@ -488,7 +498,7 @@ WEB_CACHE_INVALIDATION_URL
 - 专业部件比例/主方向规则。
 - App 真机、Staging/全链路性能和正式混沌报告；Web Lighthouse 与单 API 进程本地性能基线已经完成。
 - Docker 本地跨服务冒烟已通过（17 项全绿：PG/Redis/BullMQ/MinIO 私有+公开桶），五类 Worker 端到端真实任务全通（19/19）；Staging、生产、域名/TLS 仍需云资源。
-- 数据库/对象存储真实恢复演练和监控告警平台。
+- 生产自动备份/WAL/PITR、云对象版本/跨区域恢复、正式 RPO/RTO 签字和监控告警平台；本地隔离恢复 2/2 不能替代这些项目。
 - 生产短信供应商、Redis 验证码共享存储、微信登录和未成年人方案；手机号/Web Cookie 的本地接口与安全边界已有实现，但不能替代这些生产条件。
 - App 商店内测和公测上线评审。
 
@@ -497,8 +507,8 @@ WEB_CACHE_INVALIDATION_URL
 - 不能用手动输入页面声称 Top-K 识别已完成。
 - 不能用 seed 或后台工具声称真实种子字库已完成。
 - 不能用单元测试声称真实 S3/Redis/PostgreSQL 已验收。（本地冒烟已通过 17 项，五类 Worker 端到端真实任务已全通 19/19，但仍不等同于 Staging/生产验收。）
-- 不能用 Dockerfile 存在声称镜像成功；当前只能声称 GitHub Actions Linux 构建通过。Docker 29.6.2 已安装，本地跨服务冒烟已通过（17 项全绿）且五类 Worker 端到端真实任务全通（19/19），但不能外推为生产运行验收。
-- 不能用运维手册声称备份恢复、滚动回滚或告警已演练。
+- 不能用 Dockerfile 存在声称镜像成功；当前五个镜像已在 CI 和本机实际构建，但仍不能外推为 Registry、签名、部署或生产运行验收。
+- 不能用运维手册或本地临时夹具恢复声称生产备份/PITR、滚动回退或告警已演练。
 - 不能用通用几何建议声称书法专家规则已通过。
 - 不能用 Android 静态导出或 Debug 证书 APK 声称 iOS/Android 内测包已正式发布。
 
@@ -513,6 +523,6 @@ WEB_CACHE_INVALIDATION_URL
 - 如何配置、生成契约、运行测试和启动服务。
 - 哪些配置已有模板，哪些必须由用户/云平台/专业人员提供。
 - 为什么当前不能公开上线。
-- 下一步为何是 M7-06 练习内切换参照或 App 真机验收，而不是重构或换技术栈。
+- 下一步为何依赖 App 真机、真实授权内容/模型、Staging/CDN/云恢复和责任人验收，而不是重构或换技术栈。
 
 如果以上任何一点仍不清楚，先查本文列出的权威文件和代码，不要猜测。

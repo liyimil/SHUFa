@@ -1,6 +1,6 @@
 # Python 依赖与类型基线
 
-> 基线日期：2026-07-26
+> 基线日期：2026-08-06
 >
 > 运行时：Python 3.12
 >
@@ -47,4 +47,4 @@ uv run pytest         23 passed
 production export     不含 mypy/pytest/Ruff/httpx，包含全部 7 个直接运行时依赖
 ```
 
-AI 镜像已由 [GitHub Actions run 29900054074](https://github.com/liyimil/SHUFa/actions/runs/29900054074) 的 Linux 镜像矩阵实际构建通过；本机 Docker 29.6.2 下，AI 还与 API、Worker、PostgreSQL、Redis、MinIO 完成了 19/19 五类 Worker E2E。该证据仍不能替代 Staging/生产运行验收。
+AI 镜像已由 GitHub Actions Linux 镜像矩阵和本机 Docker 29.6.2 实际构建通过；本机运行层已成功导入 FastAPI 应用，且 AI 与 API、Worker、PostgreSQL、Redis、MinIO 完成了 19/19 五类 Worker E2E。Dockerfile 锁定 `uv==0.11.31`，并在构建层显式断言 `/venv/bin/python` 存在，避免空工具层导致假成功。该证据仍不能替代 Staging/生产运行验收。

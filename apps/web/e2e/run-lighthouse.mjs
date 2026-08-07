@@ -14,6 +14,7 @@ const webRoot = path.resolve(
   "..",
 );
 const outputDirectory = path.join(webRoot, "lighthouse-results");
+const chromeProfileDirectory = path.join(outputDirectory, ".chrome-profile");
 const targets = [
   { name: "home", url: "http://127.0.0.1:3100/" },
   {
@@ -129,6 +130,7 @@ if (
 }
 await rm(outputDirectory, { force: true, recursive: true });
 await mkdir(outputDirectory, { recursive: true });
+await mkdir(chromeProfileDirectory, { recursive: true });
 
 const serverProcess = await startServers();
 let chrome;
@@ -137,6 +139,7 @@ try {
   chrome = await launch({
     chromeFlags: ["--headless=new", "--no-sandbox", "--disable-dev-shm-usage"],
     chromePath: chromium.executablePath(),
+    userDataDir: chromeProfileDirectory,
   });
 
   for (const target of targets) {
@@ -180,8 +183,17 @@ try {
     }
   }
 } finally {
-  if (chrome) await chrome.kill();
-  serverProcess.kill();
+  try {
+    if (chrome) await chrome.kill();
+  } finally {
+    serverProcess.kill();
+    await rm(chromeProfileDirectory, {
+      force: true,
+      maxRetries: 20,
+      recursive: true,
+      retryDelay: 250,
+    });
+  }
 }
 
 const targetsSummary = targets.map((target) => {
@@ -200,7 +212,7 @@ const summary = {
   budgets,
   generatedAt: new Date().toISOString(),
   method:
-    "Lighthouse 13 mobile simulated throttling against Next.js standalone and a local controlled API; median of three runs",
+    "Lighthouse 13 mobile simulated throttling against a Next.js production build and a local controlled API; median of three runs",
   results,
   targets: targetsSummary,
 };

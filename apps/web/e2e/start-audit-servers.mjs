@@ -4,13 +4,11 @@ import { get } from "node:http";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 
-import "./prepare-standalone.mjs";
-
 const webOrigin = "http://127.0.0.1:3100";
 const apiHealthUrl = "http://127.0.0.1:3101/__test__/health";
 const children = [
   spawn(process.execPath, ["e2e/mock-api.mjs"], { stdio: "inherit" }),
-  spawn(process.execPath, [".next/standalone/apps/web/server.js"], {
+  spawn(process.execPath, ["e2e/start-production-web.mjs"], {
     env: {
       ...process.env,
       API_BASE_URL: "http://127.0.0.1:3101",

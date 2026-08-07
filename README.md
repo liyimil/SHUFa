@@ -11,7 +11,7 @@
 3. [当前项目状态](PROJECT_STATUS.md)
 4. [实施目标与任务拆解](AI辅助书法学习产品-实施目标与任务拆解.md)
 
-交接文档包含架构、历史工作、配置矩阵、运行命令、验证证据、外部阻塞、禁止误报事项和下一步执行顺序。当前 Git `main` 尚无首个提交，不要在未检查 Secret、缓存和构建产物前直接全量暂存。
+交接文档包含架构、历史工作、配置矩阵、运行命令、验证证据、外部阻塞、禁止误报事项和下一步执行顺序。当前开发分支为 `codex/openapi-client-errors`；不要在未检查 Secret、缓存和构建产物前直接全量暂存。
 
 ## 应用目录
 
@@ -34,7 +34,7 @@
 ## 快速开始
 
 ```powershell
-pnpm install
+pnpm install --frozen-lockfile
 Copy-Item .env.example .env
 pnpm typecheck
 pnpm test
@@ -48,6 +48,10 @@ pnpm --filter @calligraphy/api db:generate
 pnpm --filter @calligraphy/api db:migrate
 pnpm --filter @calligraphy/api db:seed
 ```
+
+`db:migrate` 使用适合已有环境和 CI 的 `prisma migrate deploy`，不会创建迁移或要求开发库重置。只有在明确开发新 schema 迁移时才运行 `pnpm --filter @calligraphy/api db:migrate:dev`，并先确认它指向可重建的开发数据库。
+
+基础设施启动后，可用 `pnpm recovery:local` 在随机临时数据库和临时版本化 bucket 中执行恢复演练；结果口径见[本地隔离恢复基线](docs/local-recovery-baseline.md)。
 
 单独启动应用：
 
