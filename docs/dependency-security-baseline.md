@@ -1,5 +1,11 @@
 # Node 依赖安全基线
 
+## 2026-12-24 复查（尚未达到发布条件）
+
+本地 pnpm 11.25.0 对锁文件的审计从 132 项降至 8 项（严重 0、高危 3、中危 5）。升级了 Next.js 16.4.5、Prisma 7.10.1、sharp 0.35.5 以及工作区的传递依赖。仍有 image-size、zod、minimatch、glob、cron-parser 公告。不要直接跨主版本强制覆盖：例如 BullMQ 5 使用 cron-parser 4 的 parseExpression 接口。CI 单独运行依赖审计和功能检查，两者均成功才通过 node；未降低 moderate 阈值。
+
+以下是历史结果，不代表当前锁文件。
+
 > 基线日期：2026-08-06
 >
 > 包管理器：pnpm 11.9.0
