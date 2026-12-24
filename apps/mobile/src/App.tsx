@@ -98,7 +98,8 @@ import { toggleHistoricalAttempt } from "./history-comparison";
 
 const accessTokenKey = "calligraphy-access-token";
 const identitySessionKey = "calligraphy-identity-session-v1";
-const apiBaseUrl = process.env.EXPO_PUBLIC_API_BASE_URL ?? "";
+const apiBaseUrl = process.env.EXPO_PUBLIC_API_BASE_URL?.trim() ?? "";
+const localPreview = !apiBaseUrl;
 const artworkDraftStore = createExpoArtworkDraftStore();
 
 const feedbackKindLabels: Record<FeedbackKind, string> = {
@@ -261,6 +262,7 @@ export default function App() {
   const [candidateCharacters, setCandidateCharacters] = useState<string[]>([]);
   const [artworkId, setArtworkId] = useState<string | null>(null);
   const [characterInput, setCharacterInput] = useState("");
+  const [showDraftGrid, setShowDraftGrid] = useState(false);
   const [glyphs, setGlyphs] = useState<CatalogGlyph[]>([]);
   const [catalogFacets, setCatalogFacets] = useState<CatalogResult["facets"]>({
     calligraphers: [],
@@ -358,7 +360,9 @@ export default function App() {
         if (!active || !draft || artworkSelectionStartedRef.current) return;
         setArtwork(draft);
         setStatusMessage(
-          "已恢复上次未提交的本地草稿，可继续上传；图片尚未发送到服务器。",
+          localPreview
+            ? "已恢复上次保存在本机的草稿。"
+            : "已恢复上次未提交的本地草稿，可继续上传；图片尚未发送到服务器。",
         );
       })
       .catch(() => {
@@ -1488,14 +1492,22 @@ export default function App() {
       </Modal>
       <ScrollView contentContainerStyle={styles.container}>
         <View>
-          <Text style={styles.eyebrow}>AI 书法学习</Text>
-          <Text style={styles.title}>写一个字，看看名家怎么写</Text>
+          <Text style={styles.eyebrow}>
+            {localPreview ? "书法学习 · 本地预览" : "AI 书法学习"}
+          </Text>
+          <Text style={styles.title}>
+            {localPreview
+              ? "拍下一个字，看看它的布局"
+              : "写一个字，看看名家怎么写"}
+          </Text>
           <Text style={styles.body}>
-            先拍摄一个完整、清晰的毛笔楷书单字。图片只会在你确认后上传。
+            {localPreview
+              ? "拍照或从相册选字，裁切后可用米字格观察笔画和留白。草稿保存在本机，不会上传。名家检索和 AI 建议需连接服务。"
+              : "先拍摄一个完整、清晰的毛笔楷书单字。图片只会在你确认后上传。"}
           </Text>
         </View>
 
-        <View style={styles.historySection}>
+        <View style={[styles.historySection, localPreview && styles.hidden]}>
           <Pressable
             accessibilityRole="button"
             disabled={historyLoading}
@@ -1625,7 +1637,7 @@ export default function App() {
           ) : null}
         </View>
 
-        <View style={styles.favoritesSection}>
+        <View style={[styles.favoritesSection, localPreview && styles.hidden]}>
           <Pressable
             accessibilityRole="button"
             disabled={favoritesLoading}
@@ -1874,7 +1886,7 @@ export default function App() {
           ) : null}
         </View>
 
-        <View style={styles.feedbackSection}>
+        <View style={[styles.feedbackSection, localPreview && styles.hidden]}>
           <Pressable
             accessibilityRole="button"
             disabled={feedbackLoading}
@@ -1921,7 +1933,7 @@ export default function App() {
           ) : null}
         </View>
 
-        <View style={styles.privacySection}>
+        <View style={[styles.privacySection, localPreview && styles.hidden]}>
           <Pressable
             accessibilityRole="button"
             disabled={privacyLoading}
@@ -1995,12 +2007,40 @@ export default function App() {
 
         {artwork ? (
           <View style={styles.previewCard}>
-            <Image
-              accessibilityLabel="已选择的书法作品"
-              resizeMode="contain"
-              source={{ uri: artwork.uri }}
-              style={styles.previewImage}
-            />
+            <View style={styles.draftCanvas}>
+              <Image
+                accessibilityLabel="已选择的书法作品"
+                resizeMode="contain"
+                source={{ uri: artwork.uri }}
+                style={styles.previewImage}
+              />
+              {showDraftGrid ? (
+                <View pointerEvents="none" style={styles.centerGuideLayer}>
+                  <View style={styles.centerGuideVertical} />
+                  <View style={styles.centerGuideHorizontal} />
+                  <View
+                    style={[
+                      styles.diagonal,
+                      { transform: [{ rotate: "45deg" }] },
+                    ]}
+                  />
+                  <View
+                    style={[
+                      styles.diagonal,
+                      { transform: [{ rotate: "-45deg" }] },
+                    ]}
+                  />
+                </View>
+              ) : null}
+            </View>
+            <View style={styles.gridToggle}>
+              <Text style={styles.historyTitle}>米字格辅助线</Text>
+              <Switch
+                accessibilityLabel="显示米字格辅助线"
+                value={showDraftGrid}
+                onValueChange={setShowDraftGrid}
+              />
+            </View>
             <Text style={styles.caption}>
               已选择 {artwork.width} × {artwork.height} 图片
             </Text>
@@ -2060,7 +2100,7 @@ export default function App() {
               <Text style={styles.cancelUploadText}>放弃本地草稿</Text>
             </Pressable>
           ) : null}
-          {artwork ? (
+          {artwork && !localPreview ? (
             <Pressable
               accessibilityRole="button"
               disabled={
@@ -2860,6 +2900,22 @@ const styles = StyleSheet.create({
   },
   title: { color: "#241E1A", fontSize: 34, fontWeight: "700", lineHeight: 44 },
   body: { color: "#5E554E", fontSize: 17, lineHeight: 28, marginTop: 18 },
+  hidden: { display: "none" },
+  draftCanvas: { overflow: "hidden", borderRadius: 12 },
+  diagonal: {
+    position: "absolute",
+    top: "50%",
+    left: "-20.71%",
+    width: "141.42%",
+    height: 1,
+    backgroundColor: "rgba(145, 55, 36, 0.55)",
+  },
+  gridToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 10,
+  },
   previewCard: {
     backgroundColor: "#FFFFFF",
     borderColor: "#D8CCBB",

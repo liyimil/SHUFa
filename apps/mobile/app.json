@@ -22,6 +22,7 @@
       "bundleIdentifier": "com.calligraphy.learning"
     },
     "android": {
+      "allowBackup": false,
       "package": "com.calligraphy.learning",
       "adaptiveIcon": {
         "backgroundColor": "#F3EBDD"

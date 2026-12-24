@@ -41,6 +41,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @calligraphy/mobile test
       - run: pnpm --filter @calligraphy/mobile exec expo prebuild --platform android --no-install
+      - name: Check local draft backup policy
+        run: grep -F 'android:allowBackup="false"' apps/mobile/android/app/src/main/AndroidManifest.xml
       - name: Build standalone arm64 preview
         working-directory: apps/mobile/android
         env:
