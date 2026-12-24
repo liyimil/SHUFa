@@ -51,7 +51,7 @@ jobs:
 
   worker-e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       DATABASE_URL: postgresql://calligraphy:calligraphy@127.0.0.1:15432/calligraphy
       REDIS_URL: redis://127.0.0.1:16379
@@ -79,6 +79,7 @@ jobs:
       - name: Prepare disposable database, queue and object storage
         run: |
           cp .env.example .env
+          docker compose build object-storage
           docker compose up -d --wait --wait-timeout 120
           docker compose exec -T object-storage sh -ec '
             mc alias set fixture http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"

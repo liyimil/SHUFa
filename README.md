@@ -35,7 +35,7 @@
 
 ```powershell
 pnpm install --frozen-lockfile
-Copy-Item .env.example .env
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
 pnpm typecheck
 pnpm test
 ```
@@ -43,11 +43,14 @@ pnpm test
 需要完整跨服务流程时，先启动 PostgreSQL、Redis 和 MinIO：
 
 ```powershell
-docker compose up -d
+docker compose up -d --wait
+docker compose exec -T object-storage sh -ec 'mc alias set fixture http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" && mc mb --ignore-existing fixture/calligraphy-private fixture/calligraphy-public'
 pnpm --filter @calligraphy/api db:generate
 pnpm --filter @calligraphy/api db:migrate
 pnpm --filter @calligraphy/api db:seed
 ```
+
+默认本地覆盖配置只监听回环地址，PostgreSQL 使用 15432、Redis 使用 16379、MinIO 使用 9000。已有 `.env` 需自行核对端口、桶名和凭据。上述初始化不开放匿名读取。仅在隔离测试环境执行 `uv sync --directory apps/ai-service --locked` 和 `pnpm e2e:worker:local`；脚本会写入测试数据并消费队列，不能指向共享环境。
 
 `db:migrate` 使用适合已有环境和 CI 的 `prisma migrate deploy`，不会创建迁移或要求开发库重置。只有在明确开发新 schema 迁移时才运行 `pnpm --filter @calligraphy/api db:migrate:dev`，并先确认它指向可重建的开发数据库。
 

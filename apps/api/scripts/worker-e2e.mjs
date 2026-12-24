@@ -5,7 +5,11 @@ import { randomBytes } from "node:crypto";
 const __dirname = import.meta.dirname;
 dotenv.config({ path: path.resolve(__dirname, "../../../.env") });
 
-import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
+import {
+  HeadObjectCommand,
+  S3Client,
+  PutObjectCommand,
+} from "@aws-sdk/client-s3";
 import { PrismaClient } from "../src/generated/prisma/client.js";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Queue } from "bullmq";
@@ -159,7 +163,11 @@ async function testArtworkAnalysis() {
     const upload = await uploadRes.json();
     const uploadId = upload.uploadId;
     const artworkId = upload.artworkId;
-    const objectKey = upload.objectKey;
+    const { originalObjectKey: objectKey } =
+      await prisma.userArtwork.findUniqueOrThrow({
+        where: { id: artworkId, userId },
+        select: { originalObjectKey: true },
+      });
     const uploadUrl = upload.uploadUrl;
     log(
       "Create upload session",
@@ -174,6 +182,10 @@ async function testArtworkAnalysis() {
       headers: { "Content-Type": "image/jpeg" },
     });
     if (!putRes.ok) throw new Error(`S3 upload failed: ${putRes.status}`);
+    const uploaded = await S3.send(
+      new HeadObjectCommand({ Bucket: PRIVATE_BUCKET, Key: objectKey }),
+    );
+    assert.equal(uploaded.ContentLength, imageBytes.length);
     log("Upload test image to MinIO", "PASS", `${imageBytes.length} bytes`);
 
     // 1e. Complete upload (triggers artwork-analysis job)
@@ -293,7 +305,16 @@ async function testArtworkDeletion(artwork) {
       },
       { timeoutMs: 30_000, intervalMs: 2_000, label: "deletion completion" },
     );
-    log("Worker deleted S3 object", "PASS", `status=COMPLETED`);
+    await assert.rejects(
+      S3.send(
+        new HeadObjectCommand({
+          Bucket: PRIVATE_BUCKET,
+          Key: artwork.objectKey,
+        }),
+      ),
+      (error) => error?.$metadata?.httpStatusCode === 404,
+    );
+    log("Worker deleted S3 object", "PASS", "HEAD returned 404");
 
     // 2c. Verify artwork is DELETED
     const artworkRes = await fetch(
