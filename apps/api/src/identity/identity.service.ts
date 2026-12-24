@@ -19,7 +19,11 @@ import type {
   AuthenticatedUser,
   IdentitySession,
 } from "./identity.types.js";
-import { VerificationCodeStore, hashPhone } from "./verification-code.store.js";
+import {
+  VERIFICATION_CODE_STORE,
+  hashPhone,
+  type VerificationCodes,
+} from "./verification-code.store.js";
 
 export const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
 export const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
@@ -42,8 +46,8 @@ export class IdentityService {
     private readonly repository: IdentityRepository,
     @Inject(JwtService) private readonly jwtService: JwtService,
     @Inject(SMS_PROVIDER) private readonly smsProvider: SmsProvider,
-    @Inject(VerificationCodeStore)
-    private readonly codeStore: VerificationCodeStore,
+    @Inject(VERIFICATION_CODE_STORE)
+    private readonly codeStore: VerificationCodes,
   ) {}
 
   async createAnonymousSession(
@@ -111,7 +115,7 @@ export class IdentityService {
 
     const code = this.codeStore.generateCode();
     const phoneHash = hashPhone(normalizedPhone);
-    this.codeStore.storeCode(phoneHash, code);
+    const issuanceId = await this.codeStore.storeCode(phoneHash, code);
 
     try {
       const result = await this.smsProvider.sendVerificationCode(
@@ -126,7 +130,7 @@ export class IdentityService {
         });
       }
     } catch (error) {
-      this.codeStore.deleteCode(phoneHash);
+      await this.codeStore.deleteCode(phoneHash, issuanceId);
       throw error;
     }
 
@@ -148,7 +152,7 @@ export class IdentityService {
     }
 
     const phoneHash = hashPhone(normalizedPhone);
-    const verification = this.codeStore.verifyCode(
+    const verification = await this.codeStore.verifyCode(
       phoneHash,
       String(code ?? "").trim(),
     );

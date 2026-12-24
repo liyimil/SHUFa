@@ -24,6 +24,12 @@ API 在 `NODE_ENV=production` 时会校验必需配置并拒绝示例 Secret。�
 
 Web 和后台的 `NEXT_PUBLIC_API_BASE_URL` 是构建参数。生产默认不公开 Swagger；临时诊断需显式设置 `ENABLE_API_DOCS=true`，结束后关闭。
 
+### 短信验证码
+
+生产 API 实例必须共享 `REDIS_URL` 和 `PHONE_HASH_PEPPER`。验证码有效期 5 分钟，错误 5 次锁定至过期或重新签发，核销后立即失效。Redis 不可用时返回 503，不降级为本地验证码。当前短信提供方只支持开发环境，生产仍禁止发送。
+
+集成测试使用独立临时 Redis，将 `VERIFICATION_TEST_REDIS_URL` 指向该实例后执行 `pnpm --filter @calligraphy/api test`，确认没有跳过测试。禁止指向生产。
+
 ## 发布顺序
 
 1. 备份数据库并记录当前镜像、迁移版本和对象存储版本策略。

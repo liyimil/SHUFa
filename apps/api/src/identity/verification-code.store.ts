@@ -1,14 +1,31 @@
 import { Injectable } from "@nestjs/common";
-import { createHmac, randomInt } from "node:crypto";
+import { createHmac, randomInt, randomUUID } from "node:crypto";
 
 interface StoredCode {
   code: string;
   expiresAt: Date;
   attempts: number;
+  issuanceId: string;
 }
 
-const MAX_ATTEMPTS = 5;
-const CODE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+export const MAX_CODE_ATTEMPTS = 5;
+export const CODE_TTL_MS = 5 * 60 * 1000;
+export const VERIFICATION_CODE_STORE = Symbol("VERIFICATION_CODE_STORE");
+export type VerificationResult = "valid" | "expired" | "invalid" | "locked";
+
+export interface VerificationCodes {
+  generateCode(): string;
+  storeCode(phoneHash: string, code: string): string | Promise<string>;
+  deleteCode(phoneHash: string, issuanceId: string): void | Promise<void>;
+  verifyCode(
+    phoneHash: string,
+    code: string,
+  ): VerificationResult | Promise<VerificationResult>;
+}
+
+export function generateVerificationCode(): string {
+  return randomInt(100_000, 1_000_000).toString();
+}
 
 export function hashPhone(phone: string): string {
   const pepper =
@@ -17,23 +34,29 @@ export function hashPhone(phone: string): string {
 }
 
 @Injectable()
-export class VerificationCodeStore {
+export class VerificationCodeStore implements VerificationCodes {
   private readonly store = new Map<string, StoredCode>();
 
   generateCode(): string {
-    return randomInt(100_000, 999_999).toString();
+    return generateVerificationCode();
   }
 
-  storeCode(phoneHash: string, code: string): void {
+  storeCode(phoneHash: string, code: string): string {
+    this.cleanup();
+    const issuanceId = randomUUID();
     this.store.set(phoneHash, {
       code,
       expiresAt: new Date(Date.now() + CODE_TTL_MS),
       attempts: 0,
+      issuanceId,
     });
+    return issuanceId;
   }
 
-  deleteCode(phoneHash: string): void {
-    this.store.delete(phoneHash);
+  deleteCode(phoneHash: string, issuanceId: string): void {
+    if (this.store.get(phoneHash)?.issuanceId === issuanceId) {
+      this.store.delete(phoneHash);
+    }
   }
 
   verifyCode(
@@ -43,7 +66,7 @@ export class VerificationCodeStore {
     const stored = this.store.get(phoneHash);
     if (!stored) return "invalid";
 
-    if (stored.attempts >= MAX_ATTEMPTS) {
+    if (stored.attempts >= MAX_CODE_ATTEMPTS) {
       this.store.delete(phoneHash);
       return "locked";
     }

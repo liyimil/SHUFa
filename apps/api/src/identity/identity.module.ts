@@ -8,8 +8,12 @@ import { IdentityController } from "./identity.controller.js";
 import { IDENTITY_REPOSITORY } from "./identity.repository.js";
 import { IdentityService } from "./identity.service.js";
 import { PrismaIdentityRepository } from "./prisma-identity.repository.js";
+import { RedisVerificationCodeStore } from "./redis-verification-code.store.js";
 import { SMS_PROVIDER } from "./sms.provider.js";
-import { VerificationCodeStore } from "./verification-code.store.js";
+import {
+  VERIFICATION_CODE_STORE,
+  VerificationCodeStore,
+} from "./verification-code.store.js";
 import { WebIdentityController } from "./web-identity.controller.js";
 
 const localJwtSecret = "local-development-jwt-secret-change-before-production";
@@ -39,7 +43,16 @@ function getJwtSecret(): string {
   providers: [
     AuthGuard,
     IdentityService,
-    VerificationCodeStore,
+    {
+      provide: VERIFICATION_CODE_STORE,
+      useFactory: () =>
+        process.env.NODE_ENV === "production"
+          ? new RedisVerificationCodeStore(
+              process.env.REDIS_URL!,
+              process.env.PHONE_HASH_PEPPER!,
+            )
+          : new VerificationCodeStore(),
+    },
     {
       provide: IDENTITY_REPOSITORY,
       useClass: PrismaIdentityRepository,
