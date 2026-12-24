@@ -27,9 +27,12 @@ $env:ANDROID_HOME = $env:ANDROID_SDK_ROOT = $Sdk
 $env:NODE_ENV = 'production'
 Push-Location $mobile
 try {
-    if (!(Test-Path android)) {
-        pnpm exec expo prebuild --platform android --no-install
-        if ($LASTEXITCODE) { throw 'Expo prebuild failed.' }
+    # Refresh Expo manifest settings even if an older android/ already exists.
+    pnpm exec expo prebuild --platform android --no-install
+    if ($LASTEXITCODE) { throw 'Expo prebuild failed.' }
+    $manifest = 'android\app\src\main\AndroidManifest.xml'
+    if (!(Select-String -LiteralPath $manifest -SimpleMatch 'android:allowBackup="false"' -Quiet)) {
+        throw 'Expected local draft backups to be disabled.'
     }
     & .\android\gradlew.bat -p android :app:assembleRelease '-PreactNativeArchitectures=arm64-v8a,x86_64' '-Pandroid.overridePathCheck=true'
     if ($LASTEXITCODE) { throw 'Android build failed. For native path errors use a short ASCII checkout path.' }
