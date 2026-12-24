@@ -24,6 +24,13 @@ let redisStopped = false;
 let fixtureUserId;
 let fixtureObjectKey;
 let fixtureAnalysisId;
+const fixtureRequestIds = [];
+
+function createFixtureRequestId() {
+  const id = `chaos_${randomBytes(16).toString("hex")}`;
+  fixtureRequestIds.push(id);
+  return id;
+}
 
 const prisma = new PrismaClient({
   adapter: new PrismaPg({
@@ -165,7 +172,7 @@ async function createFixtureImage() {
 
 async function reserveAndUpload(accessToken, image) {
   const input = {
-    clientRequestId: `chaos_${randomBytes(16).toString("hex")}`,
+    clientRequestId: createFixtureRequestId(),
     height: 300,
     mimeType: "image/jpeg",
     sizeBytes: image.byteLength,
@@ -354,7 +361,7 @@ async function runScenarios() {
   fixtureUserId = session.body.user.id;
   const accessToken = session.body.accessToken;
   const image = await createFixtureImage();
-  const clientRequestId = `chaos_${randomBytes(16).toString("hex")}`;
+  const clientRequestId = createFixtureRequestId();
   const uploadInput = {
     clientRequestId,
     height: 300,
@@ -648,17 +655,27 @@ async function cleanup() {
   if (objectStorageStopped) await startObjectStorage();
   await stopChildren();
   await Promise.all([...servers].map((server) => stopServer(server)));
-  const staleUploads = await prisma.uploadSession.findMany({
-    select: {
-      artwork: {
-        select: { analysis: { select: { id: true } }, id: true, userId: true },
-      },
-      objectKey: true,
-    },
-    where: { clientRequestId: { startsWith: "chaos_" } },
-  });
+  const fixtureUploads =
+    fixtureUserId && fixtureRequestIds.length > 0
+      ? await prisma.uploadSession.findMany({
+          select: {
+            artwork: {
+              select: {
+                analysis: { select: { id: true } },
+                id: true,
+                userId: true,
+              },
+            },
+            objectKey: true,
+          },
+          where: {
+            artwork: { userId: fixtureUserId },
+            clientRequestId: { in: fixtureRequestIds },
+          },
+        })
+      : [];
   const analysisIds = new Set(
-    staleUploads
+    fixtureUploads
       .map((upload) => upload.artwork.analysis?.id)
       .filter((id) => id !== undefined),
   );
@@ -673,7 +690,7 @@ async function cleanup() {
     }
     await queue.close();
   }
-  const objectKeys = new Set(staleUploads.map((upload) => upload.objectKey));
+  const objectKeys = new Set(fixtureUploads.map((upload) => upload.objectKey));
   if (fixtureObjectKey) objectKeys.add(fixtureObjectKey);
   for (const objectKey of objectKeys) {
     await s3.send(
@@ -683,14 +700,12 @@ async function cleanup() {
       }),
     );
   }
-  const artworkIds = staleUploads.map((upload) => upload.artwork.id);
-  const userIds = new Set(staleUploads.map((upload) => upload.artwork.userId));
-  if (fixtureUserId) userIds.add(fixtureUserId);
+  const artworkIds = fixtureUploads.map((upload) => upload.artwork.id);
   if (artworkIds.length > 0) {
     await prisma.userArtwork.deleteMany({ where: { id: { in: artworkIds } } });
   }
-  if (userIds.size > 0) {
-    await prisma.user.deleteMany({ where: { id: { in: [...userIds] } } });
+  if (fixtureUserId) {
+    await prisma.user.deleteMany({ where: { id: fixtureUserId } });
   }
   await prisma.$disconnect();
   s3.destroy();
