@@ -539,6 +539,7 @@ export class PrismaPracticeRepository implements PracticeRepository {
       });
       await transaction.userArtwork.update({
         data: {
+          confirmedCharacterId: null,
           failureCode: "USER_DELETION_PENDING",
           status: "DELETION_PENDING",
           updatedAt: now,
@@ -640,6 +641,7 @@ export class PrismaPracticeRepository implements PracticeRepository {
       }
       const artwork = await transaction.userArtwork.updateMany({
         data: {
+          confirmedCharacterId: null,
           failureCode: "USER_DELETED",
           status: "DELETED",
           updatedAt: input.now,

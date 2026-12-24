@@ -202,6 +202,8 @@ AI 已提供 `/v1/glyph-recognition` 降级接口，但没有 Top-K 模型：它
 
 ## 6. 本地环境和启动方法
 
+删除隐私修复：升级已有系统时，先应用迁移 023，再切换到包含删除时清空确认字逻辑的 API，旧 API 停止写入后应用迁移 024。024 在事务中清除待删除和已删除作品的确认字关联并增加检查约束，不删除共享字典。升级期间暂停删除写入，避免旧实例触发约束。新库可顺序执行全部 24 份迁移。隔离 PostgreSQL 17 已验证旧数据清理、正常作品保留和非法回写拒绝。新版 Worker E2E 还需在完整环境重新执行。
+
 识别链路更新：先部署迁移 `202607180023_artwork_recognition`，再更新 API、Worker 和客户端。23 份迁移 SQL 已在隔离的 PostgreSQL 17 空库验证，不代表现有部署已迁移。旧记录的 `recognition` 为空，不回填。质检通过后 Worker 复用图片调用识别接口（3 秒超时）；API 在 `artwork_analyses.recognition` 保存结果，不修改用户确认字。当前 AI 返回 `DEGRADED`，超时或非法响应记为 `UNAVAILABLE`，两者均继续手动输入。只有将来模型返回 `AVAILABLE` 和 1–5 个不重复、置信度降序的汉字时才展示候选。真实模型、评测、真机点选仍需验证。
 
 以下 Android 环境是历史快照。当前工作区复查未找到 SDK 和历史 APK，按 README 的 Windows 预览说明运行 `pwsh -File scripts/android-preview.ps1 -CheckOnly` 重新检查。

@@ -37,10 +37,11 @@ export class PrismaAnalysisRepository implements AnalysisRepository {
       where: { value: character },
       select: { id: true, value: true },
     });
-    await this.prisma.userArtwork.update({
+    const confirmed = await this.prisma.userArtwork.updateMany({
       data: { confirmedCharacterId: confirmedCharacter.id },
-      where: { id: artwork.id },
+      where: { id: artwork.id, userId, status: "READY" },
     });
+    if (confirmed.count !== 1) return null;
     return { character: confirmedCharacter.value };
   }
 
@@ -49,7 +50,11 @@ export class PrismaAnalysisRepository implements AnalysisRepository {
     userId: string,
   ): Promise<ArtworkAnalysisView | null> {
     const artwork = await this.prisma.userArtwork.findFirst({
-      where: { id: artworkId, userId },
+      where: {
+        id: artworkId,
+        userId,
+        status: { notIn: ["DELETION_PENDING", "DELETED"] },
+      },
       select: {
         analysis: {
           select: {

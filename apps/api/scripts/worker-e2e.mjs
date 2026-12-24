@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import dotenv from "dotenv";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
@@ -201,14 +202,49 @@ async function testArtworkAnalysis() {
         });
         if (!res.ok) return null;
         const data = await res.json();
-        if (data.analysis?.status && data.analysis.status !== "PENDING")
+        if (
+          ["PASSED", "NEEDS_RETAKE", "FAILED"].includes(data.analysis?.status)
+        )
           return data;
         return null;
       },
       { timeoutMs: 30_000, intervalMs: 2_000, label: "analysis result" },
     );
+    assert.equal(analysis.analysis.status, "PASSED");
+    assert.equal(analysis.confirmedCharacter, null);
+    assert.deepEqual(analysis.analysis.recognition, {
+      status: "DEGRADED",
+      modelVersion: "degraded-v1",
+      candidates: [],
+    });
+    for (const character of ["永", "水"]) {
+      const response = await fetch(
+        `${API_BASE}/artworks/${artworkId}/character`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ character }),
+        },
+      );
+      assert.equal(response.status, 201);
+      const stored = await prisma.userArtwork.findUniqueOrThrow({
+        where: { id: artworkId },
+        select: {
+          confirmedCharacter: { select: { value: true } },
+          analysis: { select: { recognition: true } },
+        },
+      });
+      assert.equal(stored.confirmedCharacter?.value, character);
+      assert.deepEqual(
+        stored.analysis?.recognition,
+        analysis.analysis.recognition,
+      );
+    }
     log(
-      "Worker processed analysis",
+      "Worker processed analysis and preserved recognition through manual correction",
       "PASS",
       `status=${analysis.analysis.status}`,
     );
@@ -266,21 +302,25 @@ async function testArtworkDeletion(artwork) {
         headers: { Authorization: `Bearer ${artwork.accessToken}` },
       },
     );
-    if (artworkRes.ok) {
-      const data = await artworkRes.json();
-      if (data.artworkStatus !== "DELETED") {
-        throw new Error(
-          `Artwork remained visible with status ${String(data.artworkStatus)}.`,
-        );
-      }
-      log("Artwork marked DELETED", "PASS", `status=${data.artworkStatus}`);
-    } else if (artworkRes.status === 404) {
-      log("Artwork removed", "PASS", "404");
-    } else {
-      throw new Error(
-        `Artwork status check failed: HTTP ${artworkRes.status}.`,
-      );
-    }
+    assert.equal(artworkRes.status, 404);
+    const removed = await prisma.userArtwork.findUniqueOrThrow({
+      where: { id: artwork.artworkId },
+      select: {
+        status: true,
+        confirmedCharacterId: true,
+        analysis: { select: { id: true } },
+      },
+    });
+    assert.deepEqual(removed, {
+      status: "DELETED",
+      confirmedCharacterId: null,
+      analysis: null,
+    });
+    log(
+      "Artwork hidden and recognition and confirmation removed",
+      "PASS",
+      "404",
+    );
   } catch (error) {
     log("artwork-deletion", "FAIL", String(error.message ?? error));
   }

@@ -53,6 +53,46 @@ function createHarness(initialStatus: AnalysisState) {
 }
 
 describe("PrismaAnalysisRepository terminal states", () => {
+  it("rejects confirmation if deletion wins after the ownership check", async () => {
+    const repository = new PrismaAnalysisRepository({
+      userArtwork: {
+        findFirst: async () => ({ id: "artwork-id" }),
+        updateMany: async ({ where }: { where: unknown }) => {
+          assert.deepEqual(where, {
+            id: "artwork-id",
+            userId: "owner",
+            status: "READY",
+          });
+          return { count: 0 };
+        },
+      },
+      character: { upsert: async () => ({ id: "char-id", value: "永" }) },
+    } as never);
+    assert.equal(
+      await repository.confirmCharacter("artwork-id", "owner", "永", "U+6C38"),
+      null,
+    );
+  });
+
+  it("hides recognition and confirmation as soon as deletion is requested", async () => {
+    const repository = new PrismaAnalysisRepository({
+      userArtwork: {
+        findFirst: async ({ where }: { where: unknown }) => {
+          assert.deepEqual(where, {
+            id: "artwork-id",
+            userId: "owner",
+            status: { notIn: ["DELETION_PENDING", "DELETED"] },
+          });
+          return null;
+        },
+      },
+    } as never);
+    assert.equal(
+      await repository.findOwnedArtwork("artwork-id", "owner"),
+      null,
+    );
+  });
+
   it("marks a pending quality analysis failed while keeping manual confirmation available", async () => {
     const harness = createHarness("PENDING");
 
