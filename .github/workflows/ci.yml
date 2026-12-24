@@ -49,6 +49,45 @@ jobs:
             apps/web/lighthouse-results
           retention-days: 7
 
+  worker-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: postgresql://calligraphy:calligraphy@127.0.0.1:15432/calligraphy
+      REDIS_URL: redis://127.0.0.1:16379
+      API_BASE_URL: http://127.0.0.1:3001
+      AI_SERVICE_URL: http://127.0.0.1:8000
+      S3_ENDPOINT: http://127.0.0.1:9000
+      S3_REGION: us-east-1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.9.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.11.31"
+      - run: pnpm install --frozen-lockfile
+      - run: uv sync --directory apps/ai-service --locked
+      - name: Prepare disposable database, queue and object storage
+        run: |
+          cp .env.example .env
+          docker compose up -d --wait --wait-timeout 120
+          docker compose exec -T object-storage sh -ec '
+            mc alias set fixture http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"
+            mc mb --ignore-existing fixture/calligraphy-private fixture/calligraphy-public
+          '
+      - run: pnpm e2e:worker:local
+      - if: always()
+        run: docker compose down --volumes
+
   ai:
     runs-on: ubuntu-latest
     defaults:
