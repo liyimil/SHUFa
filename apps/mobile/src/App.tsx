@@ -79,7 +79,7 @@ import {
   updateArtworkDraft,
 } from "./artwork-draft";
 import { createExpoArtworkDraftStore } from "./artwork-draft-storage";
-import { pickArtwork } from "./artwork-picker";
+import { pickArtwork, recoverPickerResult } from "./artwork-picker";
 import { ArtworkCropEditor, type CropEditorSource } from "./ArtworkCropEditor";
 import type { PixelCropRect, QuarterTurn } from "./artwork-crop";
 import {
@@ -256,6 +256,10 @@ export default function App() {
     useState<PendingArtworkCrop | null>(null);
   const [cropProcessing, setCropProcessing] = useState(false);
   const artworkSelectionStartedRef = useRef(false);
+  const recoveryRef = useRef<ReturnType<typeof recoverPickerResult> | null>(
+    null,
+  );
+  const pickerOpenedRef = useRef(false);
   const [uploadState, setUploadState] = useState<UploadState>("idle");
   const activeUploadRunRef = useRef<ActiveUploadRun | null>(null);
   const [uploadCleanupPending, setUploadCleanupPending] = useState(false);
@@ -357,6 +361,10 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
+    // Android consumes a pending result once, including across effect replays.
+    const pending = (recoveryRef.current ??= recoverPickerResult(
+      ImagePicker.getPendingResultAsync,
+    ));
     void restoreArtworkDraft(artworkDraftStore)
       .then((draft) => {
         if (!active || !draft || artworkSelectionStartedRef.current) return;
@@ -373,6 +381,21 @@ export default function App() {
             "本地草稿暂时无法读取，你仍可重新拍摄或从相册选择。",
           );
         }
+      })
+      .then(async () => {
+        const result = await pending;
+        if (
+          !active ||
+          pickerOpenedRef.current ||
+          artworkSelectionStartedRef.current ||
+          !result
+        )
+          return;
+        if (result === "unavailable") {
+          setStatusMessage("未能恢复上次选图，请重新拍摄或选择图片。");
+          return;
+        }
+        await handlePickerResult(result);
       });
     return () => {
       active = false;
@@ -626,6 +649,7 @@ export default function App() {
   }
 
   async function openCamera(): Promise<void> {
+    pickerOpenedRef.current = true;
     const result = await pickArtwork("camera", ImagePicker);
     if (typeof result !== "string") return handlePickerResult(result);
     Alert.alert(
@@ -644,6 +668,7 @@ export default function App() {
   }
 
   async function openLibrary(): Promise<void> {
+    pickerOpenedRef.current = true;
     const result = await pickArtwork("library", ImagePicker);
     if (typeof result !== "string") return handlePickerResult(result);
     Alert.alert("无法打开相册", "请稍后重试，或在设置中检查照片访问权限。", [

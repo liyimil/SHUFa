@@ -1,4 +1,20 @@
-import type { ImagePickerResult } from "expo-image-picker";
+import type {
+  ImagePickerErrorResult,
+  ImagePickerResult,
+} from "expo-image-picker";
+
+export async function recoverPickerResult(
+  read: () => Promise<ImagePickerResult | ImagePickerErrorResult | null>,
+): Promise<ImagePickerResult | null | "unavailable"> {
+  try {
+    const result = await read();
+    if (!result) return null;
+    if ("code" in result) return "unavailable";
+    return result.canceled ? null : result;
+  } catch {
+    return "unavailable";
+  }
+}
 
 interface Picker {
   requestCameraPermissionsAsync(): Promise<{

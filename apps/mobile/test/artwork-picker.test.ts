@@ -1,6 +1,36 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pickArtwork } from "../src/artwork-picker.js";
+import { pickArtwork, recoverPickerResult } from "../src/artwork-picker.js";
+
+test("pending Android selection resumes without losing its original dimensions", async () => {
+  const asset = { uri: "file:///fixture.jpg", width: 1000, height: 800 };
+  const result = await recoverPickerResult(async () => ({
+    canceled: false,
+    assets: [asset],
+  }));
+  assert.deepEqual(result, { canceled: false, assets: [asset] });
+});
+
+test("no pending image or cancellation leaves existing drafts alone", async () => {
+  assert.equal(await recoverPickerResult(async () => null), null);
+  assert.equal(await recoverPickerResult(async () => cancelled), null);
+});
+
+test("failed picker recovery does not forward native details", async () => {
+  assert.equal(
+    await recoverPickerResult(async () => ({
+      code: "error",
+      message: "private URI",
+    })),
+    "unavailable",
+  );
+  assert.equal(
+    await recoverPickerResult(async () => {
+      throw new Error("private URI");
+    }),
+    "unavailable",
+  );
+});
 
 const cancelled = { canceled: true, assets: null } as const;
 const picker = {
