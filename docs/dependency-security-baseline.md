@@ -1,6 +1,12 @@
 # Node 依赖安全基线
 
-## 2026-12-24 复查（尚未达到发布条件）
+## 2026-12-24 本地复查
+
+第二轮升级后，本地 pnpm 11.25.0 的完整 `pnpm audit` 报告 0 项已知漏洞，未忽略任何公告。API 和 Worker 同步使用 BullMQ 6.9.1，并显式安装 ioredis；通过上游队列升级引入 cron-parser 5，不强制替换 BullMQ 5 的解析器。升级 Metro 至 0.84.6，覆盖 glob 13、minimatch 10 和 zod 3 的解析版本。部署前须先排空旧队列并协调切换生产者与消费者，未验证跨版本混用。
+
+回归：冻结锁文件安装、格式、Lint、类型检查、Android 资源导出及 305 项 Node 测试通过，零跳过。使用仅监听回环的隔离 Redis 8，将 `QUEUE_TEST_REDIS_URL` 和 `VERIFICATION_TEST_REDIS_URL` 同时设为该实例的地址后运行 `pnpm -r test`，覆盖并发重复任务、失败重试和验证码原子核销。完整 CI、真机运行及生产上线仍需独立验收。
+
+### 第一轮升级记录
 
 本地 pnpm 11.25.0 对锁文件的审计从 132 项降至 8 项（严重 0、高危 3、中危 5）。升级了 Next.js 16.4.5、Prisma 7.10.1、sharp 0.35.5 以及工作区的传递依赖。仍有 image-size、zod、minimatch、glob、cron-parser 公告。不要直接跨主版本强制覆盖：例如 BullMQ 5 使用 cron-parser 4 的 parseExpression 接口。CI 单独运行依赖审计和功能检查，两者均成功才通过 node；未降低 moderate 阈值。
 

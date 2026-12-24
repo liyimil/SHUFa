@@ -199,7 +199,7 @@
 
 - [ ] 先读 `HANDOFF.md`、`PROJECT_STATUS.md`、本文件和 ADR-0008。
 - [x] 已运行 `git status --short` 和 `git log -1 --oneline`，确认基线与当前改动范围；实现提交为 `3fc147d`。
-- [ ] 重新验证格式、Lint、依赖安全审计、OpenAPI 契约、类型、测试和八个工作区构建门禁；当前依赖审计未通过，详见 `docs/dependency-security-baseline.md`。
+- [ ] 重新验证全部 CI 门禁；本地依赖审计已清零，305 项 Node 测试通过，详见 `docs/dependency-security-baseline.md`。
 - [x] 为客户端统一解析错误码和 `X-Request-Id`，在错误状态显示可供排查的追踪 ID。
 - [x] 实现 App 未提交图片/裁切草稿持久化和离线恢复，并增加状态测试。
 - [x] 增加 Web 浏览器 E2E；Playwright 版本、Mock API、桌面/移动项目、CI 浏览器安装和失败制品均已记录。
