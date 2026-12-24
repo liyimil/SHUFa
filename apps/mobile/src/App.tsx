@@ -6,6 +6,7 @@ import {
   Alert,
   type GestureResponderEvent,
   Image,
+  Linking,
   Modal,
   PanResponder,
   Pressable,
@@ -78,6 +79,7 @@ import {
   updateArtworkDraft,
 } from "./artwork-draft";
 import { createExpoArtworkDraftStore } from "./artwork-draft-storage";
+import { pickArtwork } from "./artwork-picker";
 import { ArtworkCropEditor, type CropEditorSource } from "./ArtworkCropEditor";
 import type { PixelCropRect, QuarterTurn } from "./artwork-crop";
 import {
@@ -614,35 +616,40 @@ export default function App() {
     setStatusMessage(`已打开“${item.character}”的练习记录。`);
   }
 
-  async function openCamera(): Promise<void> {
-    const permission = await ImagePicker.requestCameraPermissionsAsync();
-
-    if (!permission.granted) {
+  function openSettings() {
+    void Linking.openSettings().catch(() =>
       Alert.alert(
-        "需要相机权限",
-        "请允许使用相机，才能拍摄书法作品。你也可以改从相册选择。",
-        [{ text: "知道了" }],
-      );
-      return;
-    }
+        "无法打开设置",
+        "请在系统设置中找到“书法学习”，检查应用权限。",
+      ),
+    );
+  }
 
-    const result = await ImagePicker.launchCameraAsync({
-      allowsEditing: false,
-      mediaTypes: ["images"],
-      quality: 1,
-    });
-
-    await handlePickerResult(result);
+  async function openCamera(): Promise<void> {
+    const result = await pickArtwork("camera", ImagePicker);
+    if (typeof result !== "string") return handlePickerResult(result);
+    Alert.alert(
+      result === "unavailable" ? "无法启动相机" : "需要相机权限",
+      result === "unavailable"
+        ? "请检查相机是否可用，或从相册选择一张作品。"
+        : "允许使用相机后，请返回这里重新拍摄。也可以直接从相册选字。",
+      [
+        { text: "取消", style: "cancel" },
+        { text: "从相册选择", onPress: openLibrary },
+        result === "denied"
+          ? { text: "重新授权", onPress: openCamera }
+          : { text: "打开设置", onPress: openSettings },
+      ],
+    );
   }
 
   async function openLibrary(): Promise<void> {
-    const result = await ImagePicker.launchImageLibraryAsync({
-      allowsEditing: false,
-      mediaTypes: ["images"],
-      quality: 1,
-    });
-
-    await handlePickerResult(result);
+    const result = await pickArtwork("library", ImagePicker);
+    if (typeof result !== "string") return handlePickerResult(result);
+    Alert.alert("无法打开相册", "请稍后重试，或在设置中检查照片访问权限。", [
+      { text: "取消", style: "cancel" },
+      { text: "打开设置", onPress: openSettings },
+    ]);
   }
 
   async function handlePickerResult(
