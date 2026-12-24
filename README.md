@@ -65,6 +65,17 @@ pnpm --filter @calligraphy/mobile dev
 
 AI 服务使用独立 Python 环境，具体命令见 `apps/ai-service/README.md`。
 
+### Windows 安卓真机预览（无需 Expo Go）
+
+安装依赖后，在 Android Studio 的 SDK Manager 勾选 Platform-Tools、Android SDK Platform 36、Build-Tools 36.0.0 和 NDK 27.1.12297006。用数据线连接手机，开启 USB 调试并确认电脑指纹。建议使用短英文路径检出仓库，避免 Windows 原生编译路径问题。
+
+```powershell
+pwsh -File scripts/android-preview.ps1 -CheckOnly
+pwsh -File scripts/android-preview.ps1
+```
+
+SDK 在其他目录时追加 `-Sdk D:\Android\Sdk`。脚本只列设备、构建并验签，不自动安装。将输出的 APK 复制到手机后打开安装。该包内嵌 JS，默认使用调试签名，仅供内部测试。未设置 `EXPO_PUBLIC_API_BASE_URL` 时可预览选图和裁切；联网流程需在打包前配置手机可访问的 HTTPS API，并保证签名图片地址也能访问。
+
 ## 当前能力边界
 
 App 的核心流程已接通；在毛笔字识别模型和真实评测集完成前，用户通过手动输入确认汉字。结构提示只使用可复核的重心和高宽比差异，不作艺术好坏判断。公开查询只返回 `PUBLISHED`、权利允许公开、未过授权期且非 AI 生成的范字。
