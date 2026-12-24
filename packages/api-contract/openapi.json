@@ -1046,6 +1046,50 @@
             ],
             "nullable": true
           },
+          "recognition": {
+            "nullable": true,
+            "properties": {
+              "candidates": {
+                "items": {
+                  "properties": {
+                    "character": {
+                      "type": "string"
+                    },
+                    "confidence": {
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "character",
+                    "confidence"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 5,
+                "type": "array"
+              },
+              "modelVersion": {
+                "nullable": true,
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "AVAILABLE",
+                  "DEGRADED",
+                  "UNAVAILABLE"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "candidates",
+              "modelVersion"
+            ],
+            "type": "object"
+          },
           "status": {
             "enum": [
               "PENDING",

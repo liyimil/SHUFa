@@ -41,6 +41,30 @@ const schemas: Record<string, SchemaObject> = {
   },
   ArtworkAnalysis: {
     properties: {
+      recognition: {
+        type: "object",
+        nullable: true,
+        required: ["status", "candidates", "modelVersion"],
+        properties: {
+          status: {
+            type: "string",
+            enum: ["AVAILABLE", "DEGRADED", "UNAVAILABLE"],
+          },
+          modelVersion: { type: "string", nullable: true },
+          candidates: {
+            type: "array",
+            maxItems: 5,
+            items: {
+              type: "object",
+              required: ["character", "confidence"],
+              properties: {
+                character: { type: "string" },
+                confidence: { type: "number", minimum: 0, maximum: 1 },
+              },
+            },
+          },
+        },
+      },
       findings: {
         items: { $ref: "#/components/schemas/QualityFinding" },
         type: "array",

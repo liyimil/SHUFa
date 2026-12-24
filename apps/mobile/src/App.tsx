@@ -258,6 +258,7 @@ export default function App() {
   const [uploadCleanupPending, setUploadCleanupPending] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [qualityFindings, setQualityFindings] = useState<QualityFinding[]>([]);
+  const [candidateCharacters, setCandidateCharacters] = useState<string[]>([]);
   const [artworkId, setArtworkId] = useState<string | null>(null);
   const [characterInput, setCharacterInput] = useState("");
   const [glyphs, setGlyphs] = useState<CatalogGlyph[]>([]);
@@ -1014,6 +1015,12 @@ export default function App() {
       const quality = analysis.analysis;
       setArtworkId(completed.artworkId);
       setQualityFindings(quality?.findings ?? []);
+      setCandidateCharacters(
+        quality?.status === "PASSED" &&
+          quality.recognition?.status === "AVAILABLE"
+          ? quality.recognition.candidates.map(({ character }) => character)
+          : [],
+      );
       if (quality?.status === "PASSED") {
         setUploadState("passed");
         setStatusMessage(
@@ -1153,7 +1160,7 @@ export default function App() {
     }
   }
 
-  async function confirmAndSearch(): Promise<void> {
+  async function confirmAndSearch(selected = characterInput): Promise<void> {
     if (!artworkId || isSearching) {
       return;
     }
@@ -1189,7 +1196,7 @@ export default function App() {
         apiBaseUrl,
         accessToken,
         artworkId,
-        characterInput,
+        selected,
       );
       trackEvent("CHARACTER_CONFIRMED");
       const catalog = await fetchCatalog(apiBaseUrl, character);
@@ -2141,8 +2148,29 @@ export default function App() {
             <Text style={styles.helperText}>
               {practice
                 ? `这是“${practice.character}”的再练作品，确认后会加入同一条练习记录。`
-                : "当前版本在识别模型通过真实样本验证前，先由你手动确认，不会猜测文字。"}
+                : candidateCharacters.length
+                  ? "点选你写的字查找名家写法。候选不对？可以手动输入。"
+                  : "暂无识别候选，请手动输入一个汉字查找名家写法。"}
             </Text>
+            {!practice && artworkId && candidateCharacters.length > 0 ? (
+              <View style={styles.candidateRow}>
+                {candidateCharacters.map((value) => (
+                  <Pressable
+                    key={value}
+                    accessibilityRole="button"
+                    accessibilityLabel={`确认“${value}”并查找名家写法`}
+                    disabled={isSearching}
+                    style={styles.candidateButton}
+                    onPress={() => {
+                      setCharacterInput(value);
+                      void confirmAndSearch(value);
+                    }}
+                  >
+                    <Text style={styles.candidateText}>{value}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
             <View style={styles.characterRow}>
               <TextInput
                 accessibilityLabel="输入所写汉字"
@@ -2159,7 +2187,7 @@ export default function App() {
                 disabled={
                   isSearching || (uploadState === "fallback" && !!practice)
                 }
-                onPress={confirmAndSearch}
+                onPress={() => void confirmAndSearch()}
                 style={[
                   styles.searchButton,
                   isSearching ? styles.disabledButton : null,
@@ -2922,6 +2950,16 @@ const styles = StyleSheet.create({
   sectionTitle: { color: "#241E1A", fontSize: 22, fontWeight: "700" },
   helperText: { color: "#6B6159", fontSize: 14, lineHeight: 22 },
   characterRow: { flexDirection: "row", gap: 12 },
+  candidateRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  candidateButton: {
+    minWidth: 48,
+    minHeight: 48,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#EEE6D8",
+    borderRadius: 8,
+  },
+  candidateText: { color: "#241E1A", fontSize: 24 },
   characterInput: {
     backgroundColor: "#F7F2E9",
     borderColor: "#B9AD9B",

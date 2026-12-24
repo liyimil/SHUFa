@@ -43,7 +43,18 @@ describe("artwork analysis worker", () => {
           { headers: { "Content-Type": "application/json" }, status: 200 },
         );
       }
+      if (url.endsWith("/v1/glyph-recognition")) {
+        return Response.json({
+          status: "DEGRADED",
+          candidates: [],
+          model_version: "degraded-v1",
+        });
+      }
       callbackToken = new Headers(init?.headers).get("x-internal-token");
+      assert.equal(
+        JSON.parse(String(init?.body)).recognition.status,
+        "DEGRADED",
+      );
       return new Response(JSON.stringify({ status: "PASSED" }), {
         status: 200,
       });
@@ -59,11 +70,44 @@ describe("artwork analysis worker", () => {
 
     assert.deepEqual(requestedUrls, [
       "http://ai:8000/v1/image-quality",
+      "http://ai:8000/v1/glyph-recognition",
       `http://api:3001/api/v1/internal/analyses/${job.analysisId}/result`,
     ]);
-    assert.deepEqual(requestIds, [job.analysisId, job.analysisId]);
+    assert.deepEqual(requestIds, [
+      job.analysisId,
+      job.analysisId,
+      job.analysisId,
+    ]);
     assert.equal(callbackToken, "test-internal-token");
   });
+
+  for (const status of ["PASS", "RETAKE"]) {
+    it(`preserves ${status} when recognition is offline`, async () => {
+      let calls = 0;
+      let callback: unknown;
+      await processArtworkAnalysis(job, {
+        aiServiceUrl: "http://ai",
+        apiBaseUrl: "http://api",
+        internalToken: "test-token",
+        downloadObject: async () => new Uint8Array([1]),
+        fetcher: async (input, init) => {
+          if (String(input).endsWith("/image-quality"))
+            return Response.json({ status });
+          if (String(input).endsWith("/glyph-recognition")) {
+            calls++;
+            throw new DOMException("timeout", "TimeoutError");
+          }
+          callback = JSON.parse(String(init?.body));
+          return Response.json({});
+        },
+      });
+      assert.equal(calls, status === "PASS" ? 1 : 0);
+      assert.deepEqual(
+        callback,
+        status === "PASS" ? { status, recognition: null } : { status },
+      );
+    });
+  }
 
   it("does not report a result when AI analysis fails", async () => {
     let requests = 0;

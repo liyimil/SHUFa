@@ -1423,6 +1423,15 @@ export interface components {
         ArtworkAnalysis: {
             findings: components["schemas"]["QualityFinding"][];
             metrics: components["schemas"]["QualityMetrics"] | null;
+            recognition?: {
+                candidates: {
+                    character: string;
+                    confidence: number;
+                }[];
+                modelVersion: string | null;
+                /** @enum {string} */
+                status: "AVAILABLE" | "DEGRADED" | "UNAVAILABLE";
+            } | null;
             /** @enum {string} */
             status: "PENDING" | "PROCESSING" | "PASSED" | "NEEDS_RETAKE" | "FAILED";
             thresholdVersion: string | null;

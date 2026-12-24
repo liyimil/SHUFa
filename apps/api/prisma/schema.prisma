@@ -755,6 +755,7 @@ model ArtworkAnalysis {
   artworkId        String         @unique @map("artwork_id") @db.Uuid
   status           AnalysisStatus @default(PENDING)
   thresholdVersion String?        @map("threshold_version") @db.VarChar(50)
+  recognition      Json?
   metrics          Json?
   findings         Json?
   failureCode      String?        @map("failure_code") @db.VarChar(100)

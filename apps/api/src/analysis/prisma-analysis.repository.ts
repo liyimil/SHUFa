@@ -10,6 +10,7 @@ import type {
   QualityFinding,
   QualityMetrics,
   QualityResultInput,
+  Recognition,
 } from "./analysis.types.js";
 
 @Injectable()
@@ -54,6 +55,7 @@ export class PrismaAnalysisRepository implements AnalysisRepository {
           select: {
             findings: true,
             metrics: true,
+            recognition: true,
             status: true,
             thresholdVersion: true,
           },
@@ -76,6 +78,7 @@ export class PrismaAnalysisRepository implements AnalysisRepository {
             metrics: artwork.analysis
               .metrics as unknown as QualityMetrics | null,
             status: artwork.analysis.status as AnalysisStatus,
+            recognition: artwork.analysis.recognition as Recognition | null,
             thresholdVersion: artwork.analysis.thresholdVersion,
           }
         : null,
@@ -150,6 +153,7 @@ export class PrismaAnalysisRepository implements AnalysisRepository {
           failureMessage: null,
           findings: input.findings as unknown as Prisma.InputJsonValue,
           metrics: input.metrics as unknown as Prisma.InputJsonValue,
+          recognition: input.recognition,
           status,
           thresholdVersion: input.threshold_version,
         },
@@ -159,12 +163,12 @@ export class PrismaAnalysisRepository implements AnalysisRepository {
         },
       });
       if (claimed.count !== 1) return null;
-      await transaction.userArtwork.update({
+      await transaction.userArtwork.updateMany({
         data: {
           failureCode: input.status === "RETAKE" ? "QUALITY_RETAKE" : null,
           status: input.status === "PASS" ? "READY" : "FAILED",
         },
-        where: { id: analysis.artworkId },
+        where: { id: analysis.artworkId, status: "PROCESSING" },
       });
       return { artworkId: analysis.artworkId, status };
     });
