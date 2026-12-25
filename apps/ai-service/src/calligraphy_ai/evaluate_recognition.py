@@ -25,9 +25,8 @@ class Record(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
 
 
-class Label(Record):
+class ReviewedSample(Record):
     sha256: Digest
-    character: Han
     cohort: Version
     evaluation_authorized: bool
     reviewed: bool
@@ -39,14 +38,22 @@ class Label(Record):
         return self
 
 
-class Dataset(Record):
+class Label(ReviewedSample):
+    character: Han
+
+
+class FixedSet[T: ReviewedSample](Record):
     version: Version
-    samples: list[Label] = Field(min_length=1)
+    samples: list[T] = Field(min_length=1)
 
     def fingerprint(self) -> str:
         rows = sorted(self.samples, key=lambda sample: sample.sha256)
         payload = {"version": self.version, "samples": [row.model_dump() for row in rows]}
         return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+
+
+class Dataset(FixedSet[Label]):
+    pass
 
 
 class Candidate(Record):

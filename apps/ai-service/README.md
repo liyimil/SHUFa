@@ -1,5 +1,35 @@
 # AI 推理服务
 
+## 离线结构测量评测
+
+在本目录执行 `uv run python -m calligraphy_ai.evaluate_structure labels.json images`（参数替换为仓库外受控路径）。图片按原始字节的 SHA-256 小写摘要命名，无扩展名，每张不超过 10 MiB。负责人需独立核验评测授权和复核记录；布尔声明不代替授权凭证。下面仅为格式示例：
+
+```json
+{
+  "version": "geometry-v1",
+  "samples": [
+    {
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "cohort": "paper",
+      "reviewed": true,
+      "evaluation_authorized": true,
+      "expected": {
+        "left": 128,
+        "top": 128,
+        "width": 256,
+        "height": 256,
+        "centroid_x": 255.5,
+        "centroid_y": 255.5
+      }
+    }
+  ]
+}
+```
+
+按 glyph-normalization-v1 等比居中补白，在 512×512 画布上独立标注墨迹，不用被测算法生成真值。左上为 (0,0)，外框宽高按包含首尾像素的数量计算，重心是标注墨迹像素坐标的均值。专家判定不应输出测量的样本填 `expected: null`，不能用它表示尚未标注。分组名仅用非敏感类别。
+
+按整体和分组报告：覆盖率分母为应测样本；误拒和误接受分别计数。仅对应该且实际通过置信度门槛的样本计算平均外框交并比、重心欧氏距离（坐标除以 511）和宽高比绝对误差均值。无有效测量时误差为 null，整体无有效测量退出码为 1，输入无效为 2。SCORED 只代表可计算，不代表验收通过。报告含数据集指纹、算法版本和按摘要升序的匿名结果，请与代码提交号一起保存在受控目录。
+
 ## 离线识别评测
 
 ### 从本地图片生成预测

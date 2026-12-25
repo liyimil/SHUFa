@@ -13,6 +13,7 @@ MEASUREMENT_VERSION: Literal["structure-measurement-v2"] = "structure-measuremen
 RULE_VERSION: Literal["structure-v1"] = "structure-v1"
 MODEL_VERSION: Literal["no-ml-geometry-v1"] = "no-ml-geometry-v1"
 CANVAS_SIZE = 512
+MIN_STRUCTURE_CONFIDENCE = 0.5
 
 StructureAnomaly = Literal[
     "NO_FOREGROUND",
@@ -222,7 +223,9 @@ def compare_structure(user_bytes: bytes, master_bytes: bytes) -> StructureCompar
     master = measure_structure(master_bytes)
     suggestions: list[StructureSuggestion] = []
     status: Literal["OK", "LOW_CONFIDENCE"] = (
-        "OK" if min(user.confidence, master.confidence) >= 0.5 else "LOW_CONFIDENCE"
+        "OK"
+        if min(user.confidence, master.confidence) >= MIN_STRUCTURE_CONFIDENCE
+        else "LOW_CONFIDENCE"
     )
 
     if status == "OK":
