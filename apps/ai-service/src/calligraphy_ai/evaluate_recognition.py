@@ -125,6 +125,9 @@ def evaluate(dataset: Dataset, run: Run) -> dict[str, object]:
     return {
         "dataset_sha256": run.dataset_sha256,
         "model_version": run.model_version,
+        "score_kind": "cosine_similarity"
+        if run.model_version.startswith("shape-v1-")
+        else "model_score",
         "status": "SCORED" if any(ranks) else "NO_PREDICTIONS",
         "overall": metrics(ranks),
         "cohorts": {name: metrics(values) for name, values in cohorts.items()},

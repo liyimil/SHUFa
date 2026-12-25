@@ -12,6 +12,16 @@ uv run python -m calligraphy_ai.run_recognition D:\evaluation\labels.json D:\eva
 
 命令逐张核验摘要和 10 MiB 大小限制，只向当前安装的识别函数传递图片字节。样本缺失、被替换、存在重复或模型版本变化会中止；输出文件必须不存在。当前服务仅做输入校验并返回降级结果，因此正常生成的预测仍为全空，报告状态为 NO_PREDICTIONS，退出码为 1，不报告推理速度。接入有效模型后，串行调用计时包含首次调用和输入校验，不含文件读取、摘要校验和网络；P50/P95 取向上取整的最近秩，不是端到端时延或正式 CPU/GPU 成本基准。
 
+### 可选：离线字形相似度基线
+
+在同一个受控图片目录放入**独立获得训练使用授权**且经复核的参考图。文件名规则与评测图一致。在目录外准备参考清单，包含版本号 `version`、在独立验证集上确定的 `minimum_similarity`（0–1）和 `references` 数组。每条记录须包含 `sha256`、单字 `character`、`training_authorized: true`、`reviewed: true`。至少两个不同字；程序拒绝重复摘要和与评测集重合的原始文件。重新压缩或裁切后的近重复不能仅靠摘要排除，分集时还需人工按书写者、作品和原始拍摄批次隔离。不要从公开展示许可推断训练授权。
+
+```powershell
+uv run python -m calligraphy_ai.run_recognition D:\evaluation\labels.json D:\evaluation\images D:\evaluation\shape-01.json --references D:\evaluation\references.json
+```
+
+仅此参数启用实验匹配器。以墨迹外框等比例居中，转成 32×32 墨量特征，按余弦相似度排序，每字取最高分，最多返回五个不同汉字。异常前景或没有达到阈值的候选时拒识。报告的 `score_kind=cosine_similarity` 表示候选中的 `confidence` 是相似度，**不是正确概率**。版本摘要绑定参考清单、标签和阈值。串行耗时不含参考库加载。此版本不作为线上模型，不改 FastAPI 的降级行为。几何夹具只验证算法流程，不作为真实书法识别成绩。
+
 ### 复核已有预测
 
 在本目录执行，输入和报告须放在仓库外的受控目录。此工具只评分，不运行模型，不读取用户图片，不授予评测或训练权限。先由负责人核实授权仍有效、复核标注、检查训练集与评测集无重叠，再由数据管理员生成以下 JSON：

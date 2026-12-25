@@ -5,10 +5,78 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from calligraphy_ai.evaluate_recognition import Dataset, Label, Run, evaluate
+from calligraphy_ai.reference_matcher import Reference, ReferenceSet
 from calligraphy_ai.run_recognition import main, run_local
+
+
+def line(directory: Path, vertical: bool, offset: int) -> str:
+    canvas = Image.new("L", (256, 256), 255)
+    center = 128 + offset
+    points = (center, 40, center, 216) if vertical else (40, center, 216, center)
+    ImageDraw.Draw(canvas).line(points, fill=0, width=18)
+    buffer = BytesIO()
+    canvas.save(buffer, format="PNG")
+    data = buffer.getvalue()
+    digest = hashlib.sha256(data).hexdigest()
+    (directory / digest).write_bytes(data)
+    return digest
+
+
+def reference_set(directory: Path) -> ReferenceSet:
+    return ReferenceSet(
+        version="fixture",
+        minimum_similarity=0.0,
+        references=[
+            Reference(
+                sha256=line(directory, vertical, offset),
+                character="丨" if vertical else "一",
+                reviewed=True,
+                training_authorized=True,
+            )
+            for vertical, offset in [(True, 0), (False, 0), (False, 8)]
+        ],
+    )
+
+
+def test_offline_shape_ranking_deduplicates_and_abstains(tmp_path: Path) -> None:
+    bank = reference_set(tmp_path)
+    dataset = fixture(tmp_path)
+    digest = line(tmp_path, False, -12)
+    dataset.samples.append(
+        Label(
+            sha256=digest,
+            character="一",
+            cohort="fixture",
+            reviewed=True,
+            evaluation_authorized=True,
+        )
+    )
+    run, report = run_local(dataset, tmp_path, bank)
+    assert report["score_kind"] == "cosine_similarity"
+    assert "serial_call_timing" in report
+    predictions = {p.sha256: p for p in run.predictions}
+    assert [item.character for item in predictions[digest].candidates] == ["一", "丨"]
+    assert predictions[dataset.samples[0].sha256].candidates == []
+    bank.references.reverse()
+    assert run_local(dataset, tmp_path, bank)[0] == run
+    bank.minimum_similarity = 0.8
+    filtered, _ = run_local(dataset, tmp_path, bank)
+    assert filtered.model_version != run.model_version
+    assert [c.character for p in filtered.predictions for c in p.candidates] == ["一"]
+
+
+def test_reference_permissions_and_disjoint_inputs(tmp_path: Path) -> None:
+    bank = reference_set(tmp_path)
+    for key in ("training_authorized", "reviewed"):
+        with pytest.raises(ValueError):
+            Reference.model_validate({**bank.references[0].model_dump(), key: False})
+    dataset = fixture(tmp_path)
+    dataset.samples[0].sha256 = bank.references[0].sha256
+    with pytest.raises(ValueError, match="overlap"):
+        run_local(dataset, tmp_path, bank)
 
 
 def fixture(directory: Path) -> Dataset:
