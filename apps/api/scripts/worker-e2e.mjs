@@ -14,6 +14,7 @@ import {
 import { PrismaClient } from "../src/generated/prisma/client.js";
 import { resolvePublishedCharacter } from "../src/catalog/prisma-catalog.repository.js";
 import { PrismaPracticeRepository } from "../src/practice/prisma-practice.repository.js";
+import { PrismaInsightsRepository } from "../src/insights/prisma-insights.repository.js";
 import { BullPracticeAnalysisQueue } from "../src/practice/practice-analysis.queue.js";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Queue } from "bullmq";
@@ -1064,6 +1065,70 @@ async function testPracticeStructure() {
       );
     const result = await waitForRun(runId);
     assert.equal(result.status, "READY");
+    // Never persist a synthetic teacher verdict or audit in a developer database.
+    const reviewRollback = "rollback isolated review generation";
+    await assert.rejects(
+      prisma.$transaction(async (tx) => {
+        const reviews = new PrismaInsightsRepository({
+          $transaction: (run) => run(tx),
+        });
+        const input = {
+          attemptId: attempt.id,
+          runId,
+          actorKey: "e2e-fixture",
+          now: new Date(),
+          verdict: "NOT_APPLICABLE",
+          comment: "Synthetic integration fixture only",
+        };
+        const first = await reviews.saveAdviceReview(input);
+        assert.equal(first?.review?.verdict, input.verdict);
+        await tx.practiceAnalysisRun.delete({ where: { id: runId } });
+        const replacement = await tx.practiceAnalysisRun.create({
+          data: {
+            attemptId: attempt.id,
+            masterObjectKey,
+            userObjectKey,
+            status: "READY",
+            updatedAt: new Date(),
+          },
+        });
+        assert.equal(await reviews.saveAdviceReview(input), null);
+        const previous = await tx.adviceReview.findFirstOrThrow({
+          where: { attemptId: attempt.id },
+        });
+        assert.equal(previous.runId, null);
+        const unreviewed = await tx.practiceAnalysisRun.findUniqueOrThrow({
+          where: { id: replacement.id },
+          select: { review: true },
+        });
+        assert.equal(unreviewed.review, null);
+        const second = await reviews.saveAdviceReview({
+          ...input,
+          runId: replacement.id,
+        });
+        assert.equal(second?.runId, replacement.id);
+        assert.equal(
+          await tx.adviceReview.count({ where: { attemptId: attempt.id } }),
+          2,
+        );
+        assert.equal(
+          await tx.contentAudit.count({
+            where: { entityId: attempt.id, action: "REVIEW_ADVICE" },
+          }),
+          2,
+        );
+        throw new Error(reviewRollback);
+      }),
+      { message: reviewRollback },
+    );
+    assert.equal(
+      await prisma.adviceReview.count({ where: { attemptId: attempt.id } }),
+      0,
+    );
+    log(
+      "Review isolation across analysis generations and stale form rejection",
+      "PASS",
+    );
     log(
       "Worker compared & advised",
       "PASS",

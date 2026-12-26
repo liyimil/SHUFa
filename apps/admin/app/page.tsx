@@ -790,6 +790,7 @@ export default function AdminHomePage() {
   async function reviewAdviceSample(
     event: FormEvent<HTMLFormElement>,
     attemptId: string,
+    runId: string,
   ): Promise<void> {
     event.preventDefault();
     if (!session) return;
@@ -803,6 +804,7 @@ export default function AdminHomePage() {
     setMessage(null);
     try {
       await reviewAdminAdvice(apiBaseUrl, session.accessToken, attemptId, {
+        runId,
         comment: String(values.comment ?? ""),
         verdict,
       });
@@ -2187,7 +2189,7 @@ export default function AdminHomePage() {
             </div>
             {adviceSamples.length === 0 ? <p>当前没有相应样本。</p> : null}
             {adviceSamples.map((sample) => (
-              <article className="advice-sample" key={sample.attemptId}>
+              <article className="advice-sample" key={sample.runId}>
                 <div className="advice-sample-title">
                   <strong>
                     “{sample.character}”第 {sample.sequence} 次练习
@@ -2233,7 +2235,7 @@ export default function AdminHomePage() {
                 <form
                   className="advice-review-form"
                   onSubmit={(event) =>
-                    reviewAdviceSample(event, sample.attemptId)
+                    reviewAdviceSample(event, sample.attemptId, sample.runId)
                   }
                 >
                   <label>

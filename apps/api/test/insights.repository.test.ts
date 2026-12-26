@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { PrismaInsightsRepository } from "../src/insights/prisma-insights.repository.js";
 
 const adviceRow = {
-  adviceReview: null,
+  analysisRun: { id: "run-id", review: null },
   adviceSnapshot: {
     suggestions: [
       { action: "略向左收", evidence: "重心偏右", phenomenon: "重心" },
@@ -18,6 +18,7 @@ const adviceRow = {
     character: { value: "永" },
     id: "session-id",
     selectedGlyph: {
+      id: "glyph-id",
       contentStatus: "PUBLISHED",
       authenticityGrade: "A_ORIGINAL",
       assets: [
@@ -77,15 +78,24 @@ describe("PrismaInsightsRepository", () => {
     let auditData: Record<string, unknown> | null = null;
     const reviewedRow = {
       ...adviceRow,
-      adviceReview: {
-        comment: "证据与动作一致。",
-        reviewerKey: "teacher@example.com",
-        updatedAt: new Date("2026-07-18T12:05:00.000Z"),
-        verdict: "APPROVED",
+      analysisRun: {
+        id: "run-id",
+        review: {
+          comment: "证据与动作一致。",
+          reviewerKey: "teacher@example.com",
+          updatedAt: new Date("2026-07-18T12:05:00.000Z"),
+          verdict: "APPROVED",
+        },
       },
     };
     const transaction = {
-      adviceReview: { upsert: () => Promise.resolve({}) },
+      $queryRaw: async () => [],
+      adviceReview: {
+        upsert: ({ where }: { where: unknown }) => {
+          assert.deepEqual(where, { runId: "run-id" });
+          return Promise.resolve({});
+        },
+      },
       contentAudit: {
         create: (input: { data: Record<string, unknown> }) => {
           auditData = input.data;
@@ -105,16 +115,63 @@ describe("PrismaInsightsRepository", () => {
     const result = await repository.saveAdviceReview({
       actorKey: "teacher@example.com",
       attemptId: "attempt-id",
+      runId: "run-id",
       comment: "证据与动作一致。",
       now: new Date("2026-07-18T12:05:00.000Z"),
       verdict: "APPROVED",
     });
 
     assert.equal(result?.review?.verdict, "APPROVED");
+    assert.equal(result?.runId, "run-id");
+    assert.equal(
+      (auditData as { snapshot?: { runId: string } } | null)?.snapshot?.runId,
+      "run-id",
+    );
     assert.equal(result?.master.imageObjectKey, null);
     assert.equal(
       (auditData as { action?: string } | null)?.action,
       "REVIEW_ADVICE",
     );
+  });
+
+  it("rejects stale review forms before writing a verdict or audit", async () => {
+    const tx = {
+      $queryRaw: async () => [],
+      practiceAttempt: { findFirst: async () => adviceRow },
+    };
+    const repository = new PrismaInsightsRepository({
+      $transaction: (run: (db: typeof tx) => unknown) => run(tx),
+    } as never);
+    assert.equal(
+      await repository.saveAdviceReview({
+        actorKey: "teacher",
+        attemptId: "attempt-id",
+        runId: "old",
+        comment: "旧建议",
+        now: new Date(),
+        verdict: "APPROVED",
+      }),
+      null,
+    );
+  });
+
+  it("only lists ready photos with a ready analysis and the requested review state", async () => {
+    const repository = new PrismaInsightsRepository({
+      practiceAttempt: {
+        findMany: async ({ where }: { where: Record<string, unknown> }) => {
+          assert.deepEqual(where.artwork, { status: "READY" });
+          assert.deepEqual(where.analysisRun, {
+            status: "READY",
+            review: null,
+          });
+          return [adviceRow];
+        },
+      },
+    } as never);
+    const samples = await repository.listAdviceSamples({
+      limit: 1,
+      status: "UNREVIEWED",
+    });
+    assert.equal(samples[0]?.runId, "run-id");
   });
 });

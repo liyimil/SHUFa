@@ -479,6 +479,7 @@ export const adminContractSchemas: Record<string, ContractSchema> = {
     },
   }),
   AdminAdviceSample: object({
+    runId: uuid,
     advice: ref("PracticeAdvice"),
     attemptCreatedAt: dateTime,
     attemptId: uuid,
@@ -494,6 +495,7 @@ export const adminContractSchemas: Record<string, ContractSchema> = {
     userImageUrl: { format: "uri", type: "string" },
   }),
   AdviceReviewRequest: object({
+    runId: uuid,
     comment: { maxLength: 2000, minLength: 3, type: "string" },
     verdict: {
       enum: ["APPROVED", "NEEDS_ADJUSTMENT", "NOT_APPLICABLE"],

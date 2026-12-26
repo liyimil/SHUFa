@@ -118,6 +118,7 @@ export class InsightsService {
         advice: sample.advice,
         attemptCreatedAt: sample.attemptCreatedAt.toISOString(),
         attemptId: sample.attemptId,
+        runId: sample.runId,
         character: sample.character,
         master: {
           calligrapherName: sample.master.calligrapherName,
@@ -154,6 +155,8 @@ export class InsightsService {
       throw new BadRequestException({ code: "INVALID_ADVICE_ATTEMPT" });
     }
     if (
+      typeof raw.runId !== "string" ||
+      !uuidPattern.test(raw.runId) ||
       !adviceReviewVerdicts.includes(verdict) ||
       comment.length < 3 ||
       comment.length > 2_000
@@ -163,12 +166,16 @@ export class InsightsService {
     const saved = await this.repository.saveAdviceReview({
       actorKey,
       attemptId,
+      runId: raw.runId,
       comment,
       now,
       verdict,
     });
     if (!saved) {
-      throw new NotFoundException({ code: "ADVICE_SAMPLE_NOT_FOUND" });
+      throw new NotFoundException({
+        code: "ADVICE_SAMPLE_NOT_FOUND",
+        message: "建议已更新或作品已删除，请刷新抽检列表。",
+      });
     }
     return { attemptId, status: "REVIEWED" as const, verdict };
   }

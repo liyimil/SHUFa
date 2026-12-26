@@ -295,7 +295,7 @@ describe("admin API client", () => {
       "https://api.example/v1",
       "staff-token",
       "attempt-id",
-      { comment: "证据与动作一致。", verdict: "APPROVED" },
+      { runId: "run-id", comment: "证据与动作一致。", verdict: "APPROVED" },
       fetcher,
     );
     await getAdminFunnel("https://api.example/v1", "staff-token", fetcher);
@@ -317,5 +317,6 @@ describe("admin API client", () => {
       ],
     );
     assert.equal(JSON.parse(requests[1]?.body ?? "{}").verdict, "APPROVED");
+    assert.equal(JSON.parse(requests[1]?.body ?? "{}").runId, "run-id");
   });
 });

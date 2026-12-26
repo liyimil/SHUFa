@@ -1189,6 +1189,8 @@ export interface components {
             /** Format: uuid */
             practiceSessionId: string;
             review: components["schemas"]["AdviceReview"] | null;
+            /** Format: uuid */
+            runId: string;
             sequence: number;
             /** Format: uri */
             userImageUrl: string;
@@ -1409,6 +1411,8 @@ export interface components {
         };
         AdviceReviewRequest: {
             comment: string;
+            /** Format: uuid */
+            runId: string;
             /** @enum {string} */
             verdict: "APPROVED" | "NEEDS_ADJUSTMENT" | "NOT_APPLICABLE";
         };

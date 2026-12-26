@@ -124,6 +124,10 @@
             ],
             "nullable": true
           },
+          "runId": {
+            "format": "uuid",
+            "type": "string"
+          },
           "sequence": {
             "minimum": 1,
             "type": "integer"
@@ -134,6 +138,7 @@
           }
         },
         "required": [
+          "runId",
           "advice",
           "attemptCreatedAt",
           "attemptId",
@@ -987,6 +992,10 @@
             "minLength": 3,
             "type": "string"
           },
+          "runId": {
+            "format": "uuid",
+            "type": "string"
+          },
           "verdict": {
             "enum": [
               "APPROVED",
@@ -997,6 +1006,7 @@
           }
         },
         "required": [
+          "runId",
           "comment",
           "verdict"
         ],

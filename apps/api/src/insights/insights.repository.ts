@@ -25,6 +25,7 @@ export interface InsightsRepository {
   saveAdviceReview(input: {
     actorKey: string;
     attemptId: string;
+    runId: string;
     comment: string;
     now: Date;
     verdict: AdviceReviewVerdict;

@@ -18,6 +18,7 @@ export const productEventNames = [
 export type ProductEventName = (typeof productEventNames)[number];
 
 export interface AdviceSampleRecord {
+  runId: string;
   advice: Record<string, unknown>;
   attemptCreatedAt: Date;
   attemptId: string;
