@@ -72,11 +72,14 @@ export interface PracticeRepository {
     updatedAt: Date;
   }>;
   prepareAnalysisRun(input: {
+    sessionId: string;
+    glyphId: string;
     attemptId: string;
     masterObjectKey: string;
     userObjectKey: string;
-  }): Promise<void>;
+  }): Promise<string | null>;
   recordAnalysisFailure(input: {
+    runId: string;
     attemptId: string;
     failureCode: string;
     failureMessage: string;

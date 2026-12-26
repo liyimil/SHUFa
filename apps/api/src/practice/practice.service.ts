@@ -192,6 +192,7 @@ function readProvenance(value: unknown): PracticeAnalysisProvenance | null {
       : null;
   };
   const parsed = {
+    runId: text("runId", 36),
     masterChecksumSha256: text("masterChecksumSha256", 64),
     masterObjectKey: text("masterObjectKey", 1_000),
     measurementVersion: text("measurementVersion", 100),
@@ -202,6 +203,8 @@ function readProvenance(value: unknown): PracticeAnalysisProvenance | null {
     userObjectKey: text("userObjectKey", 1_000),
   };
   if (
+    !parsed.runId ||
+    !uuidPattern.test(parsed.runId) ||
     !parsed.masterChecksumSha256 ||
     !parsed.masterObjectKey ||
     !parsed.measurementVersion ||
@@ -700,6 +703,7 @@ export class PracticeService {
     }
     const failureMessage = sanitizeDiagnosticMessage(rawFailureMessage, 2_000);
     const recorded = await this.repository.recordAnalysisFailure({
+      runId: uuid(raw.runId, "分析任务"),
       attemptId: uuid(attemptId, "练习次数"),
       failureCode,
       failureMessage,
@@ -751,12 +755,16 @@ export class PracticeService {
         )
         .map(async (attempt) => {
           try {
-            await this.repository.prepareAnalysisRun({
+            const runId = await this.repository.prepareAnalysisRun({
+              sessionId: record.id,
+              glyphId: record.master.glyphId,
               attemptId: attempt.attemptId,
               masterObjectKey: record.master.imageObjectKey!,
               userObjectKey: attempt.objectKey,
             });
+            if (!runId) return;
             await this.analysisQueue.enqueue({
+              runId,
               attemptId: attempt.attemptId,
               masterObjectKey: record.master.imageObjectKey!,
               userMimeType: attempt.mimeType,

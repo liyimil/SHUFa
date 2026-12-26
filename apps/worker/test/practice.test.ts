@@ -12,6 +12,7 @@ describe("practice structure worker", () => {
     await processPracticeAnalysis(
       {
         attemptId: "ebbc505b-7df5-4ce7-8f3a-33dc07c4a957",
+        runId: "aabbccdd-1111-4222-8333-aaaaaaaaaaaa",
         masterObjectKey: "content/glyphs/master.webp",
         userMimeType: "image/jpeg",
         userObjectKey: "users/test/artwork.jpg",
@@ -51,6 +52,10 @@ describe("practice structure worker", () => {
             result: Record<string, unknown>;
           };
           assert.equal(
+            callback.provenance.runId,
+            "aabbccdd-1111-4222-8333-aaaaaaaaaaaa",
+          );
+          assert.equal(
             callback.provenance.userObjectKey,
             "users/test/artwork.jpg",
           );
@@ -75,6 +80,7 @@ describe("practice structure worker", () => {
     await reportPracticeAnalysisFailure(
       {
         attemptId: "ebbc505b-7df5-4ce7-8f3a-33dc07c4a957",
+        runId: "aabbccdd-1111-4222-8333-aaaaaaaaaaaa",
         masterObjectKey: "content/glyphs/master.webp",
         userMimeType: "image/jpeg",
         userObjectKey: "users/test/artwork.jpg",
@@ -95,6 +101,7 @@ describe("practice structure worker", () => {
     );
 
     assert.deepEqual(callbackBody, {
+      runId: "aabbccdd-1111-4222-8333-aaaaaaaaaaaa",
       failureCode: "STRUCTURE_ANALYSIS_FAILED",
       failureMessage: "download failed",
       masterObjectKey: "content/glyphs/master.webp",

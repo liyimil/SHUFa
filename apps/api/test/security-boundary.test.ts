@@ -171,7 +171,8 @@ const practiceRepository: PracticeRepository = {
   findPublicShare: () => Promise.resolve(null),
   listPractices: () => Promise.resolve([]),
   listFavorites: () => Promise.resolve({ groups: [], ungrouped: [] }),
-  prepareAnalysisRun: () => Promise.resolve(),
+  prepareAnalysisRun: () =>
+    Promise.resolve("aabbccdd-1111-4222-8333-aaaaaaaaaaaa"),
   recordAnalysisFailure: () => Promise.resolve(false),
   recordAdvice: () => Promise.resolve(false),
   removeFavorite: () => Promise.resolve(),

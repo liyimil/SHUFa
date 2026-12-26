@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import { PrismaPracticeRepository } from "../src/practice/prisma-practice.repository.js";
 
 const provenance = {
+  runId: "aabbccdd-1111-4222-8333-aaaaaaaaaaaa",
   masterChecksumSha256: "a".repeat(64),
   masterObjectKey: "content/glyphs/master.webp",
   measurementVersion: "structure-measurement-v2",
@@ -19,6 +20,40 @@ function transaction(this: object, run: (tx: object) => unknown) {
 }
 
 describe("PrismaPracticeRepository analysis provenance", () => {
+  it("rejects old advice even after returning to the same reference", async () => {
+    const repository = new PrismaPracticeRepository({
+      $transaction: transaction,
+      $queryRaw: async () => [],
+      practiceAnalysisRun: {
+        findUnique: async () => ({
+          ...provenance,
+          id: "different-run",
+          status: "PENDING",
+        }),
+      },
+    } as never);
+    assert.equal(
+      await repository.recordAdvice("attempt", {}, provenance, new Date()),
+      false,
+    );
+  });
+
+  it("does not recreate stale jobs after switching to a new glyph", async () => {
+    const repository = new PrismaPracticeRepository({
+      $transaction: transaction,
+      $queryRaw: async () => [],
+    } as never);
+    assert.equal(
+      await repository.prepareAnalysisRun({
+        attemptId: "attempt",
+        sessionId: "session",
+        glyphId: "previous",
+        masterObjectKey: provenance.masterObjectKey,
+        userObjectKey: provenance.userObjectKey,
+      }),
+      null,
+    );
+  });
   it("requires a passed quality analysis before creating a practice", async () => {
     let artworkWhere: Record<string, unknown> | null = null;
     const repository = new PrismaPracticeRepository({
@@ -75,11 +110,14 @@ describe("PrismaPracticeRepository analysis provenance", () => {
   it("does not reset an already pending analysis during polling", async () => {
     let updateCalls = 0;
     const prisma = {
+      $transaction: transaction,
+      $queryRaw: async () => [{ id: "session" }],
       practiceAnalysisRun: {
         createMany: () => Promise.resolve({ count: 0 }),
         findUnique: () =>
           Promise.resolve({
             masterObjectKey: provenance.masterObjectKey,
+            id: provenance.runId,
             status: "PENDING",
             userObjectKey: provenance.userObjectKey,
           }),
@@ -90,17 +128,22 @@ describe("PrismaPracticeRepository analysis provenance", () => {
       },
     };
     const repository = new PrismaPracticeRepository(prisma as never);
-    await repository.prepareAnalysisRun({
+    const runId = await repository.prepareAnalysisRun({
+      glyphId: "glyph",
+      sessionId: "session",
       attemptId: "attempt-id",
       masterObjectKey: provenance.masterObjectKey,
       userObjectKey: provenance.userObjectKey,
     });
+    assert.equal(runId, provenance.runId);
     assert.equal(updateCalls, 0);
   });
 
   it("does not reset a terminal failure during polling", async () => {
     let updateCalls = 0;
     const prisma = {
+      $transaction: transaction,
+      $queryRaw: async () => [{ id: "session" }],
       practiceAnalysisRun: {
         createMany: () => Promise.resolve({ count: 0 }),
         findUnique: () =>
@@ -117,12 +160,15 @@ describe("PrismaPracticeRepository analysis provenance", () => {
     };
     const repository = new PrismaPracticeRepository(prisma as never);
 
-    await repository.prepareAnalysisRun({
+    const runId = await repository.prepareAnalysisRun({
+      glyphId: "glyph",
+      sessionId: "session",
       attemptId: "attempt-id",
       masterObjectKey: provenance.masterObjectKey,
       userObjectKey: provenance.userObjectKey,
     });
 
+    assert.equal(runId, null);
     assert.equal(updateCalls, 0);
   });
 
@@ -130,10 +176,12 @@ describe("PrismaPracticeRepository analysis provenance", () => {
     let adviceSnapshot: unknown = null;
     let analysisData: Record<string, unknown> | null = null;
     const transaction = {
+      $queryRaw: async () => [],
       practiceAnalysisRun: {
         findUnique: () =>
           Promise.resolve({
             masterObjectKey: provenance.masterObjectKey,
+            id: provenance.runId,
             status: "PENDING",
             userObjectKey: provenance.userObjectKey,
           }),
@@ -181,10 +229,12 @@ describe("PrismaPracticeRepository analysis provenance", () => {
   it("refuses a callback whose asset keys do not match the queued run", async () => {
     let writes = 0;
     const transaction = {
+      $queryRaw: async () => [],
       practiceAnalysisRun: {
         findUnique: () =>
           Promise.resolve({
             masterObjectKey: "content/glyphs/other.webp",
+            id: provenance.runId,
             status: "PENDING",
             userObjectKey: provenance.userObjectKey,
           }),
@@ -215,10 +265,12 @@ describe("PrismaPracticeRepository analysis provenance", () => {
   it("accepts an identical retry without overwriting a ready result", async () => {
     let writes = 0;
     const transaction = {
+      $queryRaw: async () => [],
       practiceAnalysisRun: {
         findUnique: () =>
           Promise.resolve({
             ...provenance,
+            id: provenance.runId,
             status: "READY",
           }),
       },

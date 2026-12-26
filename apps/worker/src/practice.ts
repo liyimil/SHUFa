@@ -5,6 +5,7 @@ import { sanitizeDiagnosticMessage } from "@calligraphy/observability";
 export const practiceAnalysisQueueName = "practice-structure-v1";
 
 export interface PracticeAnalysisJob {
+  runId: string;
   attemptId: string;
   masterObjectKey: string;
   userMimeType: string;
@@ -62,6 +63,7 @@ export async function processPracticeAnalysis(
     {
       body: JSON.stringify({
         provenance: {
+          runId: job.runId,
           masterChecksumSha256: createHash("sha256")
             .update(master)
             .digest("hex"),
@@ -101,6 +103,7 @@ export async function reportPracticeAnalysisFailure(
     {
       body: JSON.stringify({
         failureCode: "STRUCTURE_ANALYSIS_FAILED",
+        runId: job.runId,
         failureMessage: sanitizeDiagnosticMessage(error, 2_000),
         masterObjectKey: job.masterObjectKey,
         userObjectKey: job.userObjectKey,

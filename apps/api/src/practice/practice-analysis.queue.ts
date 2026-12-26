@@ -11,6 +11,7 @@ export const PRACTICE_ANALYSIS_QUEUE = Symbol("PRACTICE_ANALYSIS_QUEUE");
 export const practiceAnalysisQueueName = "practice-structure-v1";
 
 export interface PracticeAnalysisJob {
+  runId: string;
   attemptId: string;
   masterObjectKey: string;
   userMimeType: string;
@@ -24,6 +25,10 @@ export interface PracticeAnalysisQueue {
 @Injectable()
 export class BullPracticeAnalysisQueue implements PracticeAnalysisQueue {
   private queue: Queue<PracticeAnalysisJob> | null = null;
+
+  async onModuleDestroy() {
+    await this.queue?.close();
+  }
 
   async enqueue(job: PracticeAnalysisJob): Promise<void> {
     this.queue ??= observeProducerQueue(
@@ -39,7 +44,7 @@ export class BullPracticeAnalysisQueue implements PracticeAnalysisQueue {
       practiceAnalysisQueueName,
     );
     await enqueueWithDeadline(() =>
-      this.queue!.add("structure-comparison", job, { jobId: job.attemptId }),
+      this.queue!.add("structure-comparison", job, { jobId: job.runId }),
     );
   }
 }

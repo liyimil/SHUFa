@@ -707,34 +707,52 @@ export class PrismaPracticeRepository implements PracticeRepository {
   }
 
   async prepareAnalysisRun(input: {
+    sessionId: string;
+    glyphId: string;
     attemptId: string;
     masterObjectKey: string;
     userObjectKey: string;
   }) {
-    const created = await this.prisma.practiceAnalysisRun.createMany({
-      data: {
-        attemptId: input.attemptId,
-        masterObjectKey: input.masterObjectKey,
-        updatedAt: new Date(),
-        userObjectKey: input.userObjectKey,
-      },
-      skipDuplicates: true,
+    return this.prisma.$transaction(async (tx) => {
+      // Serialize with reference changes. A stale practice read must not recreate an old run.
+      const matches = await tx.$queryRaw<
+        { id: string }[]
+      >`SELECT s.id FROM practice_sessions s
+      JOIN practice_attempts a ON a.session_id = s.id
+      WHERE s.id = ${input.sessionId}::uuid AND s.selected_glyph_id = ${input.glyphId}::uuid
+        AND a.id = ${input.attemptId}::uuid FOR UPDATE OF s`;
+      if (!matches.length) return null;
+      await tx.practiceAnalysisRun.createMany({
+        data: {
+          attemptId: input.attemptId,
+          masterObjectKey: input.masterObjectKey,
+          updatedAt: new Date(),
+          userObjectKey: input.userObjectKey,
+        },
+        skipDuplicates: true,
+      });
+      const existing = await tx.practiceAnalysisRun.findUnique({
+        select: {
+          id: true,
+          masterObjectKey: true,
+          status: true,
+          userObjectKey: true,
+        },
+        where: { attemptId: input.attemptId },
+      });
+      if (
+        !existing ||
+        existing.masterObjectKey !== input.masterObjectKey ||
+        existing.userObjectKey !== input.userObjectKey
+      ) {
+        throw new Error("Practice analysis input assets changed unexpectedly.");
+      }
+      return existing.status === "PENDING" ? existing.id : null;
     });
-    if (created.count === 1) return;
-    const existing = await this.prisma.practiceAnalysisRun.findUnique({
-      select: { masterObjectKey: true, status: true, userObjectKey: true },
-      where: { attemptId: input.attemptId },
-    });
-    if (
-      !existing ||
-      existing.masterObjectKey !== input.masterObjectKey ||
-      existing.userObjectKey !== input.userObjectKey
-    ) {
-      throw new Error("Practice analysis input assets changed unexpectedly.");
-    }
   }
 
   async recordAnalysisFailure(input: {
+    runId: string;
     attemptId: string;
     failureCode: string;
     failureMessage: string;
@@ -749,6 +767,7 @@ export class PrismaPracticeRepository implements PracticeRepository {
         status: "FAILED",
       },
       where: {
+        id: input.runId,
         attemptId: input.attemptId,
         masterObjectKey: input.masterObjectKey,
         status: { in: ["PENDING", "FAILED"] },
@@ -765,8 +784,10 @@ export class PrismaPracticeRepository implements PracticeRepository {
     now: Date,
   ) {
     return this.prisma.$transaction(async (transaction) => {
+      await transaction.$queryRaw`SELECT id FROM practice_analysis_runs WHERE id = ${provenance.runId}::uuid FOR UPDATE`;
       const run = await transaction.practiceAnalysisRun.findUnique({
         select: {
+          id: true,
           masterChecksumSha256: true,
           masterObjectKey: true,
           measurementVersion: true,
@@ -781,6 +802,7 @@ export class PrismaPracticeRepository implements PracticeRepository {
       });
       if (
         !run ||
+        run.id !== provenance.runId ||
         run.masterObjectKey !== provenance.masterObjectKey ||
         run.userObjectKey !== provenance.userObjectKey
       ) {
@@ -816,7 +838,7 @@ export class PrismaPracticeRepository implements PracticeRepository {
           status: "READY",
           userChecksumSha256: provenance.userChecksumSha256,
         },
-        where: { attemptId },
+        where: { id: run.id },
       });
       return true;
     });
@@ -843,24 +865,27 @@ export class PrismaPracticeRepository implements PracticeRepository {
     });
     if (!glyph) return null;
 
-    await this.prisma.$transaction([
-      this.prisma.practiceAnalysisRun.deleteMany({
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM practice_sessions WHERE id = ${sessionId}::uuid AND user_id = ${userId}::uuid FOR UPDATE`;
+      const current = await tx.practiceSession.findFirst({
+        where: { id: sessionId, userId },
+        select: practiceSelect,
+      });
+      if (!current) return null;
+      if (current.selectedGlyph.id === glyph.id) return mapPractice(current);
+      await tx.practiceAnalysisRun.deleteMany({
         where: { attempt: { sessionId } },
-      }),
-      this.prisma.practiceAttempt.updateMany({
+      });
+      await tx.practiceAttempt.updateMany({
         data: { adviceSnapshot: Prisma.DbNull },
         where: { sessionId },
-      }),
-      this.prisma.practiceSession.update({
+      });
+      const updated = await tx.practiceSession.update({
         data: { selectedGlyphId: glyph.id },
         where: { id: sessionId },
-      }),
-    ]);
-
-    const updated = await this.prisma.practiceSession.findUnique({
-      select: practiceSelect,
-      where: { id: sessionId },
+        select: practiceSelect,
+      });
+      return mapPractice(updated);
     });
-    return updated ? mapPractice(updated) : null;
   }
 }

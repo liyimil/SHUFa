@@ -14,6 +14,7 @@ import {
 import { PrismaClient } from "../src/generated/prisma/client.js";
 import { resolvePublishedCharacter } from "../src/catalog/prisma-catalog.repository.js";
 import { PrismaPracticeRepository } from "../src/practice/prisma-practice.repository.js";
+import { BullPracticeAnalysisQueue } from "../src/practice/practice-analysis.queue.js";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Queue } from "bullmq";
 import sharp from "sharp";
@@ -644,7 +645,7 @@ async function testPracticeStructure() {
   console.log(
     "\n[5/5] practice-structure (user+master \u2192 AI compare \u2192 advice callback)",
   );
-  const queue = new Queue("practice-structure-v1", { connection: redisConn() });
+  const queue = new BullPracticeAnalysisQueue();
 
   try {
     // 5a. Create user
@@ -1024,47 +1025,126 @@ async function testPracticeStructure() {
     );
 
     // 5f. Create analysis run
-    await prisma.practiceAnalysisRun.create({
-      data: {
-        attemptId: attempt.id,
-        status: "PENDING",
-        userObjectKey,
-        masterObjectKey,
-      },
+    const runId = await repo.prepareAnalysisRun({
+      sessionId: practiceSession.id,
+      glyphId: glyph.id,
+      attemptId: attempt.id,
+      userObjectKey,
+      masterObjectKey,
     });
+    assert.ok(runId);
 
     // 5g. Enqueue
-    const job = await queue.add(
-      "structure-comparison",
-      {
+    const enqueue = (runId) =>
+      queue.enqueue({
         attemptId: attempt.id,
+        runId,
         masterObjectKey,
         userMimeType: "image/jpeg",
         userObjectKey,
-      },
-      { jobId: attempt.id },
-    );
-    log("Enqueue practice-structure job", "PASS", `jobId=${job.id}`);
+      });
+    await enqueue(runId);
+    log("Enqueue practice-structure job", "PASS");
 
     // 5h. Poll for result
-    const result = await poll(
-      async () => {
-        const row = await prisma.practiceAnalysisRun.findUnique({
-          where: { attemptId: attempt.id },
-        });
-        if (row?.status === "READY" || row?.status === "FAILED") return row;
-        return null;
-      },
-      {
-        timeoutMs: 30_000,
-        intervalMs: 2_000,
-        label: "practice analysis result",
-      },
-    );
+    const waitForRun = (id) =>
+      poll(
+        async () => {
+          const row = await prisma.practiceAnalysisRun.findUnique({
+            where: { id },
+          });
+          if (row?.status === "READY" || row?.status === "FAILED") return row;
+          return null;
+        },
+        {
+          timeoutMs: 30_000,
+          intervalMs: 2_000,
+          label: "practice analysis result",
+        },
+      );
+    const result = await waitForRun(runId);
+    assert.equal(result.status, "READY");
     log(
       "Worker compared & advised",
       "PASS",
       `status=${result.status}, model=${result.modelVersion ?? "N/A"}`,
+    );
+
+    // Switch away and back: the URLs match again but the analysis generation must not.
+    const alternate = await prisma.glyph.create({
+      data: {
+        characterId: character.id,
+        sourceAssetId: sourceAsset.id,
+        scriptStyle: "REGULAR",
+        authenticityGrade: "A_ORIGINAL",
+        bboxX: 51,
+        bboxY: 50,
+        bboxWidth: 300,
+        bboxHeight: 300,
+        contentStatus: "PUBLISHED",
+        publishedAt: new Date(),
+        assets: {
+          create: {
+            kind: "GLYPH_CROP",
+            objectKey: `content/glyphs/${crypto.randomUUID()}/alternate.webp`,
+            mimeType: "image/jpeg",
+            checksum: randomBytes(32).toString("hex"),
+            width: 300,
+            height: 300,
+          },
+        },
+      },
+    });
+    const prepare = () =>
+      repo.prepareAnalysisRun({
+        sessionId: practiceSession.id,
+        glyphId: glyph.id,
+        attemptId: attempt.id,
+        userObjectKey,
+        masterObjectKey,
+      });
+    const switched = await repo.switchPracticeGlyph(
+      userId,
+      practiceSession.id,
+      alternate.id,
+    );
+    assert.equal(switched?.attempts[0]?.advice, null);
+    assert.equal(await prepare(), null);
+    await repo.switchPracticeGlyph(userId, practiceSession.id, glyph.id);
+    const fresh = await prepare();
+    assert.ok(fresh && fresh !== runId);
+    assert.equal(
+      await repo.recordAnalysisFailure({
+        runId,
+        attemptId: attempt.id,
+        masterObjectKey,
+        userObjectKey,
+        failureCode: "STRUCTURE_ANALYSIS_FAILED",
+        failureMessage: "late fixture",
+      }),
+      false,
+    );
+    assert.equal(
+      await repo.recordAdvice(
+        attempt.id,
+        result.resultSnapshot,
+        { ...result, runId },
+        new Date(),
+      ),
+      false,
+    );
+    await enqueue(fresh);
+    assert.equal((await waitForRun(fresh)).status, "READY");
+    const replay = await repo.switchPracticeGlyph(
+      userId,
+      practiceSession.id,
+      glyph.id,
+    );
+    assert.ok(replay?.attempts[0]?.advice);
+    await prisma.glyph.delete({ where: { id: alternate.id } });
+    log(
+      "Reference switch rejects stale callbacks and reanalyses the same artwork",
+      "PASS",
     );
 
     // Cleanup
@@ -1088,7 +1168,7 @@ async function testPracticeStructure() {
   } catch (error) {
     log("practice-structure", "FAIL", String(error.message ?? error));
   } finally {
-    await queue.close();
+    await queue.onModuleDestroy();
   }
 }
 

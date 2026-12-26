@@ -47,6 +47,7 @@ export interface PracticeView {
 }
 
 export interface PracticeAnalysisProvenance {
+  runId: string;
   masterChecksumSha256: string;
   masterObjectKey: string;
   measurementVersion: string;

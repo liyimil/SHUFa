@@ -142,7 +142,7 @@ class MemoryPracticeRepository implements PracticeRepository {
     return Promise.resolve(true);
   }
   prepareAnalysisRun() {
-    return Promise.resolve();
+    return Promise.resolve("aabbccdd-1111-4222-8333-aaaaaaaaaaaa");
   }
   recordAnalysisFailure(input: { failureMessage: string }) {
     this.analysisFailureMessage = input.failureMessage;
@@ -234,6 +234,7 @@ describe("PracticeService", () => {
         "test-worker-token",
         {
           failureCode: "STRUCTURE_ANALYSIS_FAILED",
+          runId: "aabbccdd-1111-4222-8333-aaaaaaaaaaaa",
           failureMessage:
             "GET https://storage.example/user.jpg?token=private-token failed",
           masterObjectKey: "content/glyphs/master.webp",
@@ -343,6 +344,7 @@ describe("PracticeService", () => {
     assert.equal(result.id, sessionId);
     assert.equal(result.attempts[0]?.advice, null);
     assert.ok(queue.job, "analysis should be re-scheduled after glyph switch");
+    assert.equal(queue.job.runId, "aabbccdd-1111-4222-8333-aaaaaaaaaaaa");
   });
 
   it("rejects an invalid glyphId when switching", async () => {
@@ -532,6 +534,7 @@ describe("PracticeService", () => {
         "test-worker-token",
         {
           provenance: {
+            runId: "aabbccdd-1111-4222-8333-aaaaaaaaaaaa",
             masterChecksumSha256: "a".repeat(64),
             masterObjectKey: "content/glyphs/master.webp",
             measurementVersion: "structure-measurement-v2",
@@ -617,6 +620,7 @@ describe("PracticeService", () => {
         "test-worker-token",
         {
           failureCode: "STRUCTURE_ANALYSIS_FAILED",
+          runId: "aabbccdd-1111-4222-8333-aaaaaaaaaaaa",
           failureMessage: "AI service timed out",
           masterObjectKey: "content/glyphs/master.webp",
           userObjectKey: "users/test/artwork.jpg",

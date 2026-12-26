@@ -200,7 +200,8 @@ const practiceRepository: PracticeRepository = {
     Promise.resolve(practiceShareRevoked ? null : practiceRecord),
   listPractices: () => Promise.resolve([practiceRecord]),
   listFavorites: () => Promise.resolve({ groups: [], ungrouped: [] }),
-  prepareAnalysisRun: () => Promise.resolve(),
+  prepareAnalysisRun: () =>
+    Promise.resolve("aabbccdd-1111-4222-8333-aaaaaaaaaaaa"),
   recordAnalysisFailure: (input) => {
     if (input.attemptId !== practiceAttemptId) return Promise.resolve(false);
     practiceRecord.attempts[0]!.analysis = {
@@ -726,6 +727,7 @@ describe("application HTTP boundary", () => {
       .set("X-Internal-Token", "test-worker-token")
       .send({
         failureCode: "STRUCTURE_ANALYSIS_FAILED",
+        runId: "aabbccdd-1111-4222-8333-aaaaaaaaaaaa",
         failureMessage: "AI service unavailable.",
         masterObjectKey: practiceRecord.master.imageObjectKey,
         userObjectKey: practiceRecord.attempts[0]!.objectKey,
