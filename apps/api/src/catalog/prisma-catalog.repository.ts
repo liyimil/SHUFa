@@ -3,6 +3,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import type { CatalogRepository } from "./catalog.repository.js";
+import { hasCopyCredit } from "./copy-credit.js";
 import type {
   CatalogFacets,
   CatalogFilters,
@@ -35,6 +36,8 @@ export const masterSelect = {
     select: {
       rightsRecord: {
         select: {
+          attributionText: true,
+          licenseName: true,
           status: true,
           validFrom: true,
           validUntil: true,
@@ -59,6 +62,16 @@ export const masterSelect = {
 
 type MasterRow = Prisma.GlyphGetPayload<{ select: typeof masterSelect }>;
 
+export function hasRequiredCredit(glyph: {
+  authenticityGrade: MasterRow["authenticityGrade"];
+  sourceAsset: { rightsRecord: Parameters<typeof hasCopyCredit>[0] };
+}) {
+  return (
+    glyph.authenticityGrade !== "C_MODERN_COPY" ||
+    hasCopyCredit(glyph.sourceAsset.rightsRecord)
+  );
+}
+
 function publicAsset(assets: MasterRow["assets"], maximumWidth: number | null) {
   return assets.find(
     (asset) =>
@@ -78,6 +91,7 @@ export function masterImageKey(
   if (
     glyph.contentStatus !== "PUBLISHED" ||
     glyph.authenticityGrade === "D_AI_GENERATED" ||
+    !hasRequiredCredit(glyph) ||
     !edition.isActive ||
     !edition.work.isActive ||
     !edition.work.calligrapher.isActive ||
@@ -164,6 +178,17 @@ export function publishedGlyphWhere(
   }
   return {
     authenticityGrade: { not: "D_AI_GENERATED" },
+    OR: [
+      { authenticityGrade: { not: "C_MODERN_COPY" } },
+      {
+        sourceAsset: {
+          rightsRecord: {
+            attributionText: { startsWith: "临摹者：", not: "临摹者：" },
+            licenseName: { not: "" },
+          },
+        },
+      },
+    ],
     ...(characterId ? { characterId } : {}),
     contentStatus: "PUBLISHED",
     ...(filters.scriptStyle ? { scriptStyle: filters.scriptStyle } : {}),
@@ -254,9 +279,13 @@ export class PrismaCatalogRepository implements CatalogRepository {
       }),
       this.prisma.glyph.findMany({
         select: {
+          authenticityGrade: true,
           scriptStyle: true,
           sourceAsset: {
             select: {
+              rightsRecord: {
+                select: { attributionText: true, licenseName: true },
+              },
               edition: {
                 select: {
                   work: {
@@ -279,9 +308,9 @@ export class PrismaCatalogRepository implements CatalogRepository {
 
     return {
       canonicalCharacter: foundCharacter.value,
-      facets: this.buildFacets(facetRows),
+      facets: this.buildFacets(facetRows.filter(hasRequiredCredit)),
       filters,
-      glyphs: glyphs.map(mapPublishedGlyph),
+      glyphs: glyphs.filter(hasRequiredCredit).map(mapPublishedGlyph),
       query: character,
     };
   }
@@ -293,7 +322,7 @@ export class PrismaCatalogRepository implements CatalogRepository {
       select: catalogGlyphSelect,
       where: { ...publishedGlyphWhere(new Date()), id: glyphId },
     });
-    if (!glyph?.publishedAt) return null;
+    if (!glyph?.publishedAt || !hasRequiredCredit(glyph)) return null;
     return {
       ...mapPublishedGlyph(glyph),
       character: glyph.character.value,
@@ -360,6 +389,8 @@ export class PrismaCatalogRepository implements CatalogRepository {
 }
 
 export function mapPublishedGlyph(glyph: CatalogGlyphRecord): PublishedGlyph {
+  if (!hasRequiredCredit(glyph))
+    throw new Error("Missing modern copy credit or license");
   const asset = publicAsset(
     glyph.assets,
     glyph.sourceAsset.rightsRecord.maxPublicWidth,

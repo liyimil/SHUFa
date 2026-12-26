@@ -1152,7 +1152,7 @@ export default function AdminHomePage() {
                     />
                   </label>
                   <label className="master-data-wide">
-                    署名要求
+                    署名要求（现代临摹须以“临摹者：姓名”开头并填写许可名称）
                     <input
                       defaultValue={item.attributionText ?? ""}
                       name="attributionText"
@@ -1808,7 +1808,7 @@ export default function AdminHomePage() {
             <input name="licenseName" />
           </label>
           <label>
-            署名要求
+            署名要求（现代临摹须以“临摹者：姓名”开头并填写许可名称）
             <textarea name="attributionText" rows={3} />
           </label>
           <label>

@@ -195,7 +195,12 @@ export default async function CharacterPage({
                 <div className="glyph-placeholder">图片衍生处理中</div>
               )}
               <div className="glyph-copy">
-                <h2>{glyph.calligrapher.name}</h2>
+                <h2>
+                  {glyph.authenticityGrade === "C_MODERN_COPY"
+                    ? "临摹参照："
+                    : null}
+                  {glyph.calligrapher.name}
+                </h2>
                 <p>
                   {glyph.calligrapher.dynasty} · {glyph.work.title}
                 </p>
@@ -205,6 +210,14 @@ export default async function CharacterPage({
                   版本：{glyph.edition.name}
                   <br />
                   来源：{glyph.rights.sourceName}
+                  {glyph.authenticityGrade === "C_MODERN_COPY" ? (
+                    <>
+                      <br />
+                      {glyph.rights.attributionText}
+                      <br />
+                      许可：{glyph.rights.licenseName}
+                    </>
+                  ) : null}
                 </p>
                 <Link className="detail-link" href={`/glyphs/${glyph.id}`}>
                   查看出处与原帖位置

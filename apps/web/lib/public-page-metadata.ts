@@ -1,6 +1,26 @@
 import type { Metadata } from "next";
 
-import type { CatalogResult, GlyphDetail } from "./catalog";
+import type { CatalogGlyph, CatalogResult, GlyphDetail } from "./catalog";
+
+function artworkCredit(glyph: CatalogGlyph, character: string) {
+  if (glyph.authenticityGrade === "C_MODERN_COPY") {
+    return {
+      name: `“${character}”字现代临摹（非原作）`,
+      isBasedOn: {
+        "@type": "CreativeWork",
+        name: glyph.work.title,
+        url: glyph.edition.sourceUrl ?? undefined,
+      },
+      license: glyph.rights.licenseName ?? undefined,
+    };
+  }
+  return {
+    name: `${glyph.calligrapher.name}书“${character}”字`,
+    creator: { "@type": "Person", name: glyph.calligrapher.name },
+    isPartOf: { "@type": "CreativeWork", name: glyph.work.title },
+    isBasedOn: glyph.edition.sourceUrl ?? undefined,
+  };
+}
 
 function noIndexMetadata(description: string, title: string): Metadata {
   return {
@@ -27,11 +47,17 @@ export function buildCharacterMetadata(
     );
   }
   const resolved = result.canonicalCharacter ?? character;
-  const title =
-    resolved === character
+  const copiesOnly = result.glyphs.every(
+    (glyph) => glyph.authenticityGrade === "C_MODERN_COPY",
+  );
+  const title = copiesOnly
+    ? `“${resolved}”字现代临摹（非原作）`
+    : resolved === character
       ? `${character}字的历代名家写法`
       : `查“${character}”｜规范字“${resolved}”的写法`;
-  const description = `查看“${resolved}”字经过审核、来源可追溯的历代名家写法。`;
+  const description = copiesOnly
+    ? `查看“${resolved}”字现代临摹的署名与许可。`
+    : `查看“${resolved}”字经过审核、来源可追溯的历代名家写法。`;
   const glyphWithImage = result.glyphs.find((glyph) => glyph.image);
   const images = glyphWithImage?.image
     ? [
@@ -66,12 +92,23 @@ export function buildGlyphMetadata(glyph: GlyphDetail | null): Metadata {
       "范字详情不可用",
     );
   }
-  const title = `${glyph.calligrapher.name}书“${glyph.character}”字｜${glyph.work.title}`;
-  const description = `${glyph.calligrapher.dynasty}代${glyph.calligrapher.name}《${glyph.work.title}》中的“${glyph.character}”字，版本、来源与原帖位置可追溯。`;
+  const copy = glyph.authenticityGrade === "C_MODERN_COPY";
+  const title = `${artworkCredit(glyph, glyph.character).name}｜${glyph.work.title}`;
+  const description = copy
+    ? [
+        `现代临摹，参照《${glyph.work.title}》，非原作。`,
+        glyph.rights.attributionText,
+        glyph.rights.licenseName,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : `${glyph.calligrapher.dynasty}代${glyph.calligrapher.name}《${glyph.work.title}》中的“${glyph.character}”字，版本、来源与原帖位置可追溯。`;
   const images = glyph.image
     ? [
         {
-          alt: `${glyph.calligrapher.name}书${glyph.character}字`,
+          alt: copy
+            ? title
+            : `${glyph.calligrapher.name}书${glyph.character}字`,
           height: glyph.image.height,
           url: glyph.image.url,
           width: glyph.image.width,
@@ -102,17 +139,9 @@ export function buildCharacterJsonLd(result: CatalogResult) {
         "@type": "ListItem",
         item: {
           "@type": "VisualArtwork",
-          creator: {
-            "@type": "Person",
-            name: glyph.calligrapher.name,
-          },
+          ...artworkCredit(glyph, character),
           creditText: glyph.rights.attributionText ?? glyph.rights.sourceName,
           image: glyph.image?.url,
-          isPartOf: {
-            "@type": "CreativeWork",
-            name: glyph.work.title,
-          },
-          name: `${glyph.calligrapher.name}书“${character}”字`,
           provider: {
             "@type": "Organization",
             name: glyph.rights.sourceName,
@@ -122,7 +151,7 @@ export function buildCharacterJsonLd(result: CatalogResult) {
       })),
       numberOfItems: result.glyphs.length,
     },
-    name: `“${character}”字的名家写法`,
+    name: `“${character}”字的范字资料`,
   };
 }
 
@@ -130,18 +159,9 @@ export function buildGlyphJsonLd(glyph: GlyphDetail) {
   return {
     "@context": "https://schema.org",
     "@type": "VisualArtwork",
-    creator: {
-      "@type": "Person",
-      name: glyph.calligrapher.name,
-    },
+    ...artworkCredit(glyph, glyph.character),
     creditText: glyph.rights.attributionText ?? glyph.rights.sourceName,
     image: glyph.image?.url,
-    isBasedOn: glyph.edition.sourceUrl ?? undefined,
-    isPartOf: {
-      "@type": "CreativeWork",
-      name: glyph.work.title,
-    },
-    name: `${glyph.calligrapher.name}书“${glyph.character}”字`,
     provider: {
       "@type": "Organization",
       name: glyph.rights.sourceName,

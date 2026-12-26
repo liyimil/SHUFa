@@ -45,6 +45,8 @@ export default defineConfig({
         HOSTNAME: "127.0.0.1",
         PORT: "3100",
         PUBLIC_WEB_URL: webOrigin,
+        WEB_CACHE_INVALIDATION_TOKEN:
+          "local-playwright-only-catalog-token-3100",
       },
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,

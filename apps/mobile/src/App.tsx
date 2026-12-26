@@ -2503,6 +2503,9 @@ export default function App() {
                     {authenticityLabels[glyph.authenticityGrade]}
                     {"\n"}
                     来源：{glyph.rights.sourceName}
+                    {glyph.authenticityGrade === "C_MODERN_COPY"
+                      ? `\n${glyph.rights.attributionText ?? "署名待核验"}\n许可：${glyph.rights.licenseName ?? "待核验"}`
+                      : null}
                   </Text>
                 </View>
               </Pressable>

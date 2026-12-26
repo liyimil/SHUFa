@@ -56,6 +56,39 @@ const glyphRecord = {
 };
 
 describe("PrismaCatalogRepository", () => {
+  it("removes malformed legacy copy credits from results, filters and detail", async () => {
+    const copy = {
+      ...glyphRecord,
+      authenticityGrade: "C_MODERN_COPY",
+      sourceAsset: {
+        ...glyphRecord.sourceAsset,
+        rightsRecord: {
+          ...glyphRecord.sourceAsset.rightsRecord,
+          attributionText: "临摹者：测试署名",
+          licenseName: "   ",
+        },
+      },
+    };
+    const repo = new PrismaCatalogRepository({
+      character: { findFirst: async () => ({ id: "char", value: "永" }) },
+      glyph: { findMany: async () => [copy], findFirst: async () => copy },
+      $transaction: (queries: Promise<unknown>[]) => Promise.all(queries),
+    } as never);
+    const result = await repo.findPublishedGlyphsByCharacter("永", {});
+    assert.deepEqual(result.glyphs, []);
+    assert.deepEqual(result.facets, {
+      calligraphers: [],
+      works: [],
+      scriptStyles: [],
+    });
+    assert.equal(await repo.findPublishedGlyphById(copy.id), null);
+    copy.sourceAsset.rightsRecord.licenseName = "测试许可";
+    assert.equal(
+      (await repo.findPublishedGlyphsByCharacter("永", {})).glyphs.length,
+      1,
+    );
+  });
+
   it("requires a public observed form and refuses ambiguous character mappings", async () => {
     const matches = [
       { id: "one", value: "發" },
@@ -208,6 +241,8 @@ describe("PrismaCatalogRepository", () => {
       sourceAsset: {
         rightsRecord: {
           status: "CLEARED_PUBLIC",
+          attributionText: null,
+          licenseName: null,
           validFrom: now,
           validUntil: null,
           maxPublicWidth: 300,
@@ -257,6 +292,27 @@ describe("PrismaCatalogRepository", () => {
     assert.equal(masterImageKey(glyph, now), null);
     glyph.authenticityGrade = "A_ORIGINAL";
     glyph.contentStatus = "DRAFT";
+    assert.equal(masterImageKey(glyph, now), null);
+  });
+
+  it("withholds historical copy images without named credit and a license", () => {
+    const glyph = master();
+    glyph.authenticityGrade = "C_MODERN_COPY";
+    const rights = glyph.sourceAsset.rightsRecord;
+    rights.licenseName = "授权展示";
+    for (const credit of [
+      null,
+      "馆藏",
+      "临摹者：",
+      "临摹者：  ",
+      "临摹者：；来源说明",
+    ]) {
+      rights.attributionText = credit;
+      assert.equal(masterImageKey(glyph, now), null);
+    }
+    rights.attributionText = "临摹者：测试署名";
+    assert.equal(masterImageKey(glyph, now), "small.webp");
+    rights.licenseName = null;
     assert.equal(masterImageKey(glyph, now), null);
   });
 

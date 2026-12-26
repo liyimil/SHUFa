@@ -673,7 +673,41 @@ describe("PrismaContentAdminRepository lifecycle", () => {
     assert.deepEqual(auditActions, ["UPDATE_CALLIGRAPHER", "UNPUBLISH_GLYPH"]);
   });
 
-  it("archives only derivatives that exceed revised rights constraints", async () => {
+  it("requires credit and permission for modern copies even on repeat publication", async () => {
+    const rightsRecord = {
+      status: "CLEARED_PUBLIC",
+      validFrom: null,
+      validUntil: null,
+      maxPublicWidth: null,
+      licenseName: "许可",
+      attributionText: "无署名",
+    };
+    const glyph = {
+      assets: [{ width: 100 }],
+      authenticityGrade: "C_MODERN_COPY",
+      contentStatus: "PUBLISHED",
+      sourceAsset: {
+        rightsRecord,
+        edition: {
+          isActive: true,
+          work: { isActive: true, calligrapher: { isActive: true } },
+        },
+      },
+    };
+    const repository = new PrismaContentAdminRepository({
+      glyph: { findUnique: async () => glyph },
+    } as never);
+    const publish = () => repository.publishGlyph("reviewer", "id", new Date());
+    assert.equal(await publish(), false);
+    rightsRecord.attributionText = "临摹者：测试署名";
+    assert.equal(await publish(), true);
+    rightsRecord.licenseName = " ";
+    assert.equal(await publish(), false);
+    glyph.authenticityGrade = "A_ORIGINAL";
+    assert.equal(await publish(), true);
+  });
+
+  it("archives oversized derivatives and copies whose license was removed", async () => {
     let archivedIds: string[] = [];
     const transaction = {
       contentAudit: {
@@ -693,6 +727,13 @@ describe("PrismaContentAdminRepository lifecycle", () => {
               assets: [{ objectKey: "small.webp", width: 600 }],
               contentStatus: "PUBLISHED",
               id: "small",
+              authenticityGrade: "A_ORIGINAL",
+            },
+            {
+              assets: [{ objectKey: "copy.webp", width: 600 }],
+              contentStatus: "PUBLISHED",
+              id: "copy",
+              authenticityGrade: "C_MODERN_COPY",
             },
           ]),
         updateMany: ({ where }: { where: { id: { in: string[] } } }) => {
@@ -704,9 +745,9 @@ describe("PrismaContentAdminRepository lifecycle", () => {
         findUnique: () =>
           Promise.resolve({
             allowCommercial: false,
-            attributionText: null,
+            attributionText: "临摹者：测试署名",
             id: "rights-id",
-            licenseName: null,
+            licenseName: "展示许可",
             maxPublicWidth: null,
             notes: null,
             sourceName: "馆藏",
@@ -739,10 +780,10 @@ describe("PrismaContentAdminRepository lifecycle", () => {
     const result = await repository.updateRights(
       "rights@example.com",
       "rights-id",
-      { maxPublicWidth: 800 },
+      { maxPublicWidth: 800, licenseName: null },
       new Date("2026-07-18T00:00:00.000Z"),
     );
-    assert.deepEqual(archivedIds, ["wide"]);
-    assert.deepEqual(result?.archivedObjectKeys, ["wide.webp"]);
+    assert.deepEqual(archivedIds, ["wide", "copy"]);
+    assert.deepEqual(result?.archivedObjectKeys, ["wide.webp", "copy.webp"]);
   });
 });

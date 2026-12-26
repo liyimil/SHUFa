@@ -52,6 +52,36 @@ const catalog: CatalogResult = {
 };
 
 describe("public page metadata", () => {
+  it("never credits the reference calligrapher as creator of a modern copy", () => {
+    const copy: GlyphDetail = {
+      ...glyph,
+      authenticityGrade: "C_MODERN_COPY",
+      rights: {
+        ...glyph.rights,
+        attributionText: "临摹者：测试署名",
+        licenseName: "测试许可",
+      },
+    };
+    const collection = { ...catalog, glyphs: [copy] };
+    for (const data of [
+      buildGlyphJsonLd(copy),
+      buildCharacterJsonLd(collection),
+    ]) {
+      const serialized = serializeJsonLd(data);
+      assert.match(serialized, /临摹者：测试署名/);
+      assert.match(serialized, /测试许可/);
+      assert.match(serialized, /isBasedOn/);
+      assert.doesNotMatch(serialized, /creator|isPartOf|欧阳询书/);
+    }
+    for (const meta of [
+      buildGlyphMetadata(copy),
+      buildCharacterMetadata("永", collection),
+    ]) {
+      assert.match(JSON.stringify(meta), /现代临摹/);
+      assert.doesNotMatch(JSON.stringify(meta), /欧阳询书|历代名家写法/);
+    }
+  });
+
   it("distinguishes the query from the canonical form in social previews", () => {
     const metadata = buildCharacterMetadata("书", {
       ...catalog,

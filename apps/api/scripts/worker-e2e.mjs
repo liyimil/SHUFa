@@ -796,6 +796,25 @@ async function testPracticeStructure() {
         );
         assert.equal(saved?.character, canonical.value);
         assert.equal(saved?.master.imageObjectKey, masterObjectKey);
+        await tx.glyph.update({
+          where: { id: glyph.id },
+          data: { authenticityGrade: "C_MODERN_COPY" },
+        });
+        assert.equal(
+          await resolvePublishedCharacter(tx, input.value, now),
+          null,
+        );
+        await tx.rightsRecord.update({
+          where: { id: rights.id },
+          data: {
+            attributionText: "临摹者：E2E 测试署名",
+            licenseName: "E2E fixture only",
+          },
+        });
+        assert.equal(
+          (await resolvePublishedCharacter(tx, input.value, now))?.id,
+          canonical.id,
+        );
         await tx.rightsRecord.update({
           where: { id: rights.id },
           data: { validUntil: now },
@@ -808,7 +827,7 @@ async function testPracticeStructure() {
       }),
       { message: rollback },
     );
-    log("Variant lookup, practice and rights withdrawal", "PASS");
+    log("Variant lookup, practice, copy credit and rights withdrawal", "PASS");
 
     // 5e. Create practice session + attempt + analysis run
     const practiceSession = await prisma.practiceSession.create({

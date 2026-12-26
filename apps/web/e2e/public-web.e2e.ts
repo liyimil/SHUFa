@@ -24,6 +24,28 @@ async function expectNoAccessibilityViolations(page: Page): Promise<void> {
 test.beforeEach(async ({ request }) => {
   const response = await request.post(`${mockApiOrigin}/__test__/reset`);
   expect(response.ok()).toBe(true);
+  const reset = await request.post("/api/internal/catalog-cache", {
+    headers: {
+      authorization: "Bearer local-playwright-only-catalog-token-3100",
+    },
+  });
+  expect(reset.ok()).toBe(true);
+});
+
+test("现代临摹展示署名与许可，不把参照书家标成临摹图作者", async ({ page }) => {
+  await page.goto("/characters/永");
+  const card = page.locator(".glyph-card").filter({ hasText: "C · 现代临摹" });
+  await expect(card).toContainText("临摹者：自动化测试署名");
+  await expect(card).toContainText("许可：E2E fixture only");
+  await card.getByRole("link", { name: "查看出处与原帖位置" }).click();
+  await expect(page).toHaveTitle(/现代临摹（非原作）/);
+  await expect(page.getByText("参照书家")).toBeVisible();
+  await expect(page.getByText(/临摹者：自动化测试署名/)).toBeVisible();
+  const schema = await page
+    .locator('script[type="application/ld+json"]')
+    .textContent();
+  expect(schema).not.toContain('"creator"');
+  expect(schema).toContain("现代临摹");
 });
 
 test("异体检索区分输入字和规范字", async ({ page }) => {

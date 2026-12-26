@@ -29,7 +29,9 @@ const syntheticTestImage = Buffer.from(
 function glyphFixture(key) {
   const ouyang = key === "ouyang";
   return {
-    authenticityGrade: "B_RUBBING_OR_AUTHORIZED_EDITION",
+    authenticityGrade: ouyang
+      ? "B_RUBBING_OR_AUTHORIZED_EDITION"
+      : "C_MODERN_COPY",
     calligrapher: {
       dynasty: ouyang ? "唐" : "东晋",
       id: calligrapherIds[key],
@@ -54,7 +56,9 @@ function glyphFixture(key) {
       width: 800,
     },
     rights: {
-      attributionText: "仅用于自动化测试的合成夹具",
+      attributionText: ouyang
+        ? "仅用于自动化测试的合成夹具"
+        : "临摹者：自动化测试署名",
       licenseName: "E2E fixture only",
       sourceName: "自动化测试夹具",
       sourceUrl: "https://example.test/rights",

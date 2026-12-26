@@ -1,6 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 
 import { PrismaService } from "../database/prisma.service.js";
+import { hasCopyCredit } from "../catalog/copy-credit.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import type { ContentAdminRepository } from "./content-admin.repository.js";
 import type {
@@ -1294,6 +1295,8 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
             },
             rightsRecord: {
               select: {
+                attributionText: true,
+                licenseName: true,
                 maxPublicWidth: true,
                 status: true,
                 validFrom: true,
@@ -1314,6 +1317,7 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
       !glyph.sourceAsset.edition.work.isActive ||
       !glyph.sourceAsset.edition.work.calligrapher.isActive ||
       rights?.status !== "CLEARED_PUBLIC" ||
+      (glyph.authenticityGrade === "C_MODERN_COPY" && !hasCopyCredit(rights)) ||
       (rights.validFrom !== null && rights.validFrom > now) ||
       (rights.validUntil !== null && rights.validUntil <= now) ||
       (rights.maxPublicWidth !== null &&
@@ -1779,6 +1783,7 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
         },
         select: {
           assets: { select: { objectKey: true, width: true } },
+          authenticityGrade: true,
           contentStatus: true,
           id: true,
         },
@@ -1786,6 +1791,8 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
       const glyphs = candidates.filter(
         (glyph) =>
           next.status !== "CLEARED_PUBLIC" ||
+          (glyph.authenticityGrade === "C_MODERN_COPY" &&
+            !hasCopyCredit(next)) ||
           (next.validFrom !== null && next.validFrom > now) ||
           (next.validUntil !== null && next.validUntil <= now) ||
           (next.maxPublicWidth !== null &&

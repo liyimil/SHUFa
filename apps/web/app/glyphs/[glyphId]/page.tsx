@@ -88,10 +88,17 @@ export default async function GlyphDetailPage({
         <div className="detail-copy">
           <p className="eyebrow">来源可追溯范字</p>
           <h1>
-            {glyph.character} · {glyph.calligrapher.name}
+            {glyph.character} ·{" "}
+            {glyph.authenticityGrade === "C_MODERN_COPY"
+              ? "现代临摹"
+              : glyph.calligrapher.name}
           </h1>
           <dl>
-            <dt>书家</dt>
+            <dt>
+              {glyph.authenticityGrade === "C_MODERN_COPY"
+                ? "参照书家"
+                : "书家"}
+            </dt>
             <dd>
               {glyph.calligrapher.dynasty} · {glyph.calligrapher.name}
             </dd>

@@ -34,7 +34,7 @@ export default function HomePage() {
               将承接拍摄、范字对比、结构提示、再次练习和历史记录。
             </p>
           </div>
-          <Link className="secondary-link" href="/app">
+          <Link className="secondary-link" href="/app" prefetch={false}>
             了解 App 练习能力
           </Link>
         </aside>

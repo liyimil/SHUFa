@@ -4,6 +4,7 @@ import { PrismaService } from "../database/prisma.service.js";
 import { Prisma } from "../generated/prisma/client.js";
 import {
   catalogGlyphSelect,
+  hasRequiredCredit,
   masterImageKey,
   masterSelect,
   mapPublishedGlyph,
@@ -230,13 +231,15 @@ export class PrismaPracticeRepository implements PracticeRepository {
         where: { glyph: publishedGlyphWhere(now), userId },
       }),
     ]);
-    const items = favorites.map((favorite) => ({
-      character: favorite.glyph.character.value,
-      favoriteId: favorite.id,
-      glyph: mapPublishedGlyph(favorite.glyph),
-      groupId: favorite.groupId,
-      sortOrder: favorite.sortOrder,
-    }));
+    const items = favorites
+      .filter(({ glyph }) => hasRequiredCredit(glyph))
+      .map((favorite) => ({
+        character: favorite.glyph.character.value,
+        favoriteId: favorite.id,
+        glyph: mapPublishedGlyph(favorite.glyph),
+        groupId: favorite.groupId,
+        sortOrder: favorite.sortOrder,
+      }));
     return {
       groups: groups.map((group) => ({
         ...group,
