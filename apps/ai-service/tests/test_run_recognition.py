@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from PIL import Image, ImageDraw
 
+from calligraphy_ai.calibrate_recognition import Policy, SplitGroups, calibrate
 from calligraphy_ai.evaluate_recognition import Dataset, Label, Run, evaluate
 from calligraphy_ai.reference_matcher import Reference, ReferenceSet
 from calligraphy_ai.run_recognition import main, run_local
@@ -77,6 +78,64 @@ def test_reference_permissions_and_disjoint_inputs(tmp_path: Path) -> None:
     dataset.samples[0].sha256 = bank.references[0].sha256
     with pytest.raises(ValueError, match="overlap"):
         run_local(dataset, tmp_path, bank)
+
+
+def test_threshold_selection_is_frozen_before_test(tmp_path: Path) -> None:
+    bank = reference_set(tmp_path)
+    validation = fixture(tmp_path)
+    validation.samples[0].sha256 = line(tmp_path, False, -12)
+    validation.samples[0].character = "一"
+    test = fixture(tmp_path)
+    test.samples[0].sha256 = line(tmp_path, True, 12)
+    test.samples[0].character = "丨"
+    policy = Policy(thresholds=[0.8, 0.0, 0.8], minimum_coverage=1, minimum_top5_when_shown=1)
+    groups = SplitGroups(
+        groups={
+            validation.samples[0].sha256: ["writer-a", "batch-1"],
+            test.samples[0].sha256: ["writer-b", "batch-2"],
+            **{r.sha256: ["source-3"] for r in bank.references},
+        }
+    )
+    report = calibrate(validation, test, bank, tmp_path, policy, groups)
+    assert report["status"] == "TEST_MET_POLICY"
+    assert isinstance(report["selected"], dict)
+    assert report["selected"]["threshold"] == 0.8
+    assert bank.minimum_similarity == 0
+    test.samples[0].character = "一"
+    missed = calibrate(validation, test, bank, tmp_path, policy, groups)
+    assert missed["selected"] == report["selected"]
+    assert missed["status"] == "TEST_MISSED_POLICY"
+    assert missed["test_sha256"] != report["test_sha256"]
+    assert "一" not in json.dumps(missed, ensure_ascii=False)
+    groups.groups[test.samples[0].sha256].append("batch-1")
+    with pytest.raises(ValueError, match="overlapping"):
+        calibrate(validation, test, bank, tmp_path, policy, groups)
+    groups.groups[test.samples[0].sha256].pop()
+    test.samples[0].sha256 = bank.references[0].sha256
+    with pytest.raises(ValueError, match="overlapping"):
+        calibrate(validation, test, bank, tmp_path, policy, groups)
+    with pytest.raises(ValueError, match="overlapping"):
+        calibrate(validation, validation, bank, tmp_path, policy, groups)
+
+
+def test_no_threshold_does_not_read_test_images(tmp_path: Path) -> None:
+    validation = fixture(tmp_path)
+    test = fixture(tmp_path)
+    test.samples[0].sha256 = "a" * 64
+    policy = Policy(thresholds=[0.0, 1.0], minimum_coverage=0.5, minimum_top5_when_shown=0.9)
+    bank = reference_set(tmp_path)
+    groups = SplitGroups(
+        groups={
+            validation.samples[0].sha256: ["fixture-validation"],
+            test.samples[0].sha256: ["fixture-test"],
+            **{r.sha256: ["fixture-bank"] for r in bank.references},
+        }
+    )
+    report = calibrate(validation, test, bank, tmp_path, policy, groups)
+    assert report["status"] == "NO_ELIGIBLE_THRESHOLD"
+    assert "test" not in report and "selected" not in report
+    assert isinstance(report["validation_curve"], list)
+    assert all(p["top5_when_shown"] is None for p in report["validation_curve"])
 
 
 def fixture(directory: Path) -> Dataset:
