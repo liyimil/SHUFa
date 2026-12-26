@@ -1,0 +1,111 @@
+import type { PracticeView, StructureMetrics } from "./api";
+
+type Attempt = PracticeView["attempts"][number];
+
+function isStructureMetrics(value: unknown): value is StructureMetrics {
+  if (!value || typeof value !== "object") return false;
+  const metrics = value as Record<string, unknown>;
+  const unitFields = [
+    "bbox_height_ratio",
+    "bbox_left_ratio",
+    "bbox_top_ratio",
+    "bbox_width_ratio",
+    "centroid_x",
+    "centroid_y",
+  ];
+  return (
+    typeof metrics.confidence === "number" &&
+    metrics.confidence >= 0.5 &&
+    metrics.confidence <= 1 &&
+    Number(metrics.bbox_width_ratio) > 0 &&
+    Number(metrics.bbox_height_ratio) > 0 &&
+    unitFields.every(
+      (field) =>
+        typeof metrics[field] === "number" &&
+        Number.isFinite(metrics[field]) &&
+        (metrics[field] as number) >= 0 &&
+        (metrics[field] as number) <= 1,
+    ) &&
+    typeof metrics.ink_aspect_ratio === "number" &&
+    Number.isFinite(metrics.ink_aspect_ratio) &&
+    metrics.ink_aspect_ratio > 0 &&
+    (metrics.bbox_left_ratio as number) +
+      (metrics.bbox_width_ratio as number) <=
+      1.001 &&
+    (metrics.bbox_top_ratio as number) +
+      (metrics.bbox_height_ratio as number) <=
+      1.001
+  );
+}
+
+export function usableAdvice(attempt: Attempt | undefined) {
+  const advice = attempt?.advice;
+  return advice?.status === "OK" &&
+    (!attempt?.analysis || attempt.analysis.status === "READY") &&
+    isStructureMetrics(advice.user) &&
+    isStructureMetrics(advice.master)
+    ? advice
+    : null;
+}
+
+export function reviewMessage(attempt: Attempt | undefined): string | null {
+  if (attempt?.analysis?.status === "FAILED") {
+    return "本次结构分析失败，作品已保留。可直接对照范字或再练一次。";
+  }
+  if (!attempt?.advice) return "结构提示正在后台生成，稍后刷新记录即可查看。";
+  if (!usableAdvice(attempt)) {
+    return "本次无法可靠判断结构差异。请先对照原图，再试着拍清完整字形。";
+  }
+  return null;
+}
+
+function offset(value: number, negative: string, positive: string) {
+  const percent = (Math.abs(value) * 100).toFixed(1);
+  return percent === "0.0"
+    ? "约对齐"
+    : `${value < 0 ? negative : positive} ${percent}%`;
+}
+
+function describe(user: StructureMetrics, master: StructureMetrics) {
+  return [
+    offset(user.centroid_x - master.centroid_x, "偏左", "偏右"),
+    offset(user.centroid_y - master.centroid_y, "偏上", "偏下"),
+    offset(user.ink_aspect_ratio / master.ink_aspect_ratio - 1, "偏窄", "偏宽"),
+  ];
+}
+
+// Only call with attempts from one practice session, in sequence order.
+export function repeatReview(attempts: PracticeView["attempts"]) {
+  const previous = attempts.at(-2);
+  const current = attempts.at(-1);
+  const before = usableAdvice(previous);
+  const after = usableAdvice(current);
+  if (
+    !previous ||
+    !current ||
+    !before ||
+    !after ||
+    previous.sequence >= current.sequence ||
+    previous.artworkId === current.artworkId ||
+    !before.measurement_version ||
+    before.measurement_version !== after.measurement_version ||
+    !before.normalization_version ||
+    before.normalization_version !== after.normalization_version ||
+    !before.model_version ||
+    before.model_version !== after.model_version ||
+    !before.threshold_version ||
+    before.threshold_version !== after.threshold_version ||
+    before.master.centroid_x !== after.master.centroid_x ||
+    before.master.centroid_y !== after.master.centroid_y ||
+    before.master.ink_aspect_ratio !== after.master.ink_aspect_ratio
+  )
+    return null;
+  const first = describe(before.user, before.master);
+  const second = describe(after.user, after.master);
+  return {
+    title: `第 ${previous.sequence} 次 → 第 ${current.sequence} 次`,
+    rows: ["横向重心", "纵向重心", "宽高比"].map(
+      (label, i) => `${label}：${first[i]} → ${second[i]}`,
+    ),
+  };
+}

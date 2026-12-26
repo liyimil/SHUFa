@@ -97,6 +97,7 @@ import {
   updateComparisonGesture,
 } from "./comparison-transform";
 import { toggleHistoricalAttempt } from "./history-comparison";
+import { repeatReview, reviewMessage, usableAdvice } from "./practice-review";
 
 const accessTokenKey = "calligraphy-access-token";
 const identitySessionKey = "calligraphy-identity-session-v1";
@@ -175,37 +176,6 @@ function createProductEventId(): string {
     const random = Math.floor(Math.random() * 16);
     return (marker === "x" ? random : (random & 0x3) | 0x8).toString(16);
   });
-}
-
-function isStructureMetrics(value: unknown): value is StructureMetrics {
-  if (!value || typeof value !== "object") return false;
-  const metrics = value as Record<string, unknown>;
-  const unitFields = [
-    "bbox_height_ratio",
-    "bbox_left_ratio",
-    "bbox_top_ratio",
-    "bbox_width_ratio",
-    "centroid_x",
-    "centroid_y",
-  ];
-  return (
-    unitFields.every(
-      (field) =>
-        typeof metrics[field] === "number" &&
-        Number.isFinite(metrics[field]) &&
-        (metrics[field] as number) >= 0 &&
-        (metrics[field] as number) <= 1,
-    ) &&
-    typeof metrics.ink_aspect_ratio === "number" &&
-    Number.isFinite(metrics.ink_aspect_ratio) &&
-    metrics.ink_aspect_ratio > 0 &&
-    (metrics.bbox_left_ratio as number) +
-      (metrics.bbox_width_ratio as number) <=
-      1.001 &&
-    (metrics.bbox_top_ratio as number) +
-      (metrics.bbox_height_ratio as number) <=
-      1.001
-  );
 }
 
 function touchPoints(event: GestureResponderEvent): TouchPoint[] {
@@ -934,7 +904,7 @@ export default function App() {
   ): void {
     setPractice(advised);
     const latestAttempt = advised.attempts.at(-1);
-    if (latestAttempt?.advice) {
+    if (usableAdvice(latestAttempt)) {
       trackEvent("ADVICE_VIEWED", advised.id);
       if (completesRepeatLoop && advised.attempts.length >= 2) {
         trackEvent("PRACTICE_COMPLETED", advised.id);
@@ -1492,15 +1462,11 @@ export default function App() {
     }
   }
 
-  const latestAdvice = practice?.attempts.at(-1)?.advice ?? null;
-  const latestAdviceLowConfidence = latestAdvice?.status === "LOW_CONFIDENCE";
-  const latestStructureAdvice =
-    latestAdvice &&
-    !latestAdviceLowConfidence &&
-    isStructureMetrics(latestAdvice.user) &&
-    isStructureMetrics(latestAdvice.master)
-      ? latestAdvice
-      : null;
+  const latestAttempt = practice?.attempts.at(-1);
+  const latestAdviceLowConfidence =
+    latestAttempt?.advice?.status === "LOW_CONFIDENCE";
+  const latestStructureAdvice = usableAdvice(latestAttempt);
+  const repeat = practice ? repeatReview(practice.attempts) : null;
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -2822,32 +2788,41 @@ export default function App() {
                 ))}
               </View>
             </ScrollView>
-            {practice.attempts.at(-1)?.advice ? (
+            {repeat ? (
+              <View style={styles.adviceCard}>
+                <Text style={styles.adviceTitle}>{repeat.title}</Text>
+                {repeat.rows.map((row) => (
+                  <Text key={row} style={styles.suggestionAction}>
+                    {row}
+                  </Text>
+                ))}
+                <Text style={styles.adviceDisclaimer}>
+                  两次都以范字为参照。重心偏移按画布边长计算，宽高比按范字比例计算。拍摄和裁剪也会影响数值。
+                </Text>
+              </View>
+            ) : null}
+            {latestStructureAdvice ? (
               <View style={styles.adviceCard}>
                 <Text style={styles.adviceTitle}>基础结构提示</Text>
                 <Text style={styles.adviceDisclaimer}>
                   仅比较几何位置与比例，不评价笔法、气韵或艺术高下。
                 </Text>
-                {practice.attempts.at(-1)?.advice?.suggestions.length === 0 ? (
+                {latestStructureAdvice.suggestions.length === 0 ? (
                   <Text style={styles.helperText}>
                     本次没有达到提示阈值的明显几何差异。
                   </Text>
                 ) : null}
-                {practice.attempts
-                  .at(-1)
-                  ?.advice?.suggestions.map((suggestion) => (
-                    <View key={suggestion.code} style={styles.suggestionItem}>
-                      <Text style={styles.suggestionPhenomenon}>
-                        {suggestion.phenomenon}
-                      </Text>
-                      <Text style={styles.helperText}>
-                        {suggestion.evidence}
-                      </Text>
-                      <Text style={styles.suggestionAction}>
-                        {suggestion.action}
-                      </Text>
-                    </View>
-                  ))}
+                {latestStructureAdvice.suggestions.map((suggestion) => (
+                  <View key={suggestion.code} style={styles.suggestionItem}>
+                    <Text style={styles.suggestionPhenomenon}>
+                      {suggestion.phenomenon}
+                    </Text>
+                    <Text style={styles.helperText}>{suggestion.evidence}</Text>
+                    <Text style={styles.suggestionAction}>
+                      {suggestion.action}
+                    </Text>
+                  </View>
+                ))}
                 <View style={styles.feedbackRow}>
                   <Pressable
                     accessibilityRole="button"
@@ -2869,7 +2844,7 @@ export default function App() {
               </View>
             ) : (
               <Text style={styles.helperText}>
-                结构提示正在后台生成，稍后刷新记录即可查看。
+                {reviewMessage(latestAttempt)}
               </Text>
             )}
             <View style={styles.practiceActions}>
