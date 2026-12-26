@@ -220,6 +220,97 @@ function StructureGuide({
   );
 }
 
+type AdviceRating = Parameters<typeof submitAdviceFeedback>[3];
+
+function AdviceFeedback({
+  code,
+  sequence,
+  onSubmit,
+}: {
+  code: AdviceRating["code"];
+  sequence: number;
+  onSubmit: (rating: AdviceRating) => Promise<void>;
+}) {
+  const [rating, setRating] = useState<boolean | null>(null);
+  const [reason, setReason] = useState("");
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "error">(
+    "idle",
+  );
+  const locked = useRef(false);
+  async function submit() {
+    if (rating === null || locked.current) return;
+    locked.current = true;
+    setState("sending");
+    try {
+      await onSubmit({ code, sequence, accurate: rating, reason });
+      setReason("");
+      setState("sent");
+    } catch {
+      locked.current = false;
+      setState("error");
+    }
+  }
+  if (state === "sent")
+    return (
+      <Text accessibilityLiveRegion="polite" style={styles.suggestionAction}>
+        已提交“{rating ? "有帮助" : "不准确"}”，可在“反馈处理进度”中查看。
+      </Text>
+    );
+  return (
+    <View style={styles.ratingForm}>
+      <View style={styles.feedbackRow}>
+        {[true, false].map((value) => {
+          const label = value ? "有帮助" : "不准确";
+          return (
+            <Pressable
+              key={label}
+              accessibilityRole="button"
+              accessibilityState={{ selected: rating === value }}
+              disabled={state === "sending"}
+              onPress={() => setRating(rating === value ? null : value)}
+              style={[
+                styles.feedbackButton,
+                rating === value && styles.activeModeButton,
+              ]}
+            >
+              <Text style={styles.modeButtonText}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {rating !== null ? (
+        <>
+          <TextInput
+            accessibilityLabel="反馈原因，选填"
+            multiline
+            maxLength={500}
+            editable={state !== "sending"}
+            value={reason}
+            onChangeText={setReason}
+            placeholder="选填：说说原因，请勿填写联系方式"
+            style={styles.feedbackInput}
+          />
+          {state === "error" ? (
+            <Text accessibilityLiveRegion="polite" style={styles.helperText}>
+              未能确认提交结果，请先查看反馈处理进度。
+            </Text>
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            disabled={state === "sending"}
+            onPress={submit}
+            style={styles.feedbackButton}
+          >
+            <Text style={styles.modeButtonText}>
+              {state === "sending" ? "提交中…" : "提交反馈"}
+            </Text>
+          </Pressable>
+        </>
+      ) : null}
+    </View>
+  );
+}
+
 export default function App() {
   const [artwork, setArtwork] = useState<ArtworkDraft | null>(null);
   const [pendingArtworkCrop, setPendingArtworkCrop] =
@@ -309,7 +400,6 @@ export default function App() {
   const [practice, setPractice] = useState<PracticeView | null>(null);
   const [currentArtworkSaved, setCurrentArtworkSaved] = useState(false);
   const [activeShareId, setActiveShareId] = useState<string | null>(null);
-  const [feedbackSent, setFeedbackSent] = useState(false);
   const [feedbackMessage, setFeedbackMessage] = useState("");
   const [feedbackTickets, setFeedbackTickets] = useState<FeedbackTicket[]>([]);
   const [feedbackVisible, setFeedbackVisible] = useState(false);
@@ -604,7 +694,6 @@ export default function App() {
     setSelectedGlyph(null);
     setCurrentArtworkSaved(true);
     setActiveShareId(null);
-    setFeedbackSent(false);
     setHistoryVisible(false);
     setStatusMessage(`已打开“${item.character}”的练习记录。`);
   }
@@ -1325,23 +1414,15 @@ export default function App() {
     }
   }
 
-  async function sendAdviceFeedback(accurate: boolean): Promise<void> {
-    if (!practice || feedbackSent) return;
-    try {
-      const accessToken = await getAccessToken();
-      await submitAdviceFeedback(
-        apiBaseUrl,
-        accessToken,
-        practice.id,
-        accurate,
-      );
-      setFeedbackSent(true);
-      setStatusMessage("谢谢，你的反馈会进入结构提示评测集。");
-    } catch (error: unknown) {
-      setStatusMessage(
-        error instanceof Error ? error.message : "反馈提交失败。",
-      );
-    }
+  async function sendAdviceFeedback(rating: AdviceRating): Promise<void> {
+    if (!practice) throw new Error("未打开练习记录");
+    await submitAdviceFeedback(
+      apiBaseUrl,
+      await getAccessToken(),
+      practice.id,
+      rating,
+    );
+    setFeedbackVisible(false);
   }
 
   async function sendIssueFeedback(
@@ -2801,16 +2882,26 @@ export default function App() {
                 </Text>
               </View>
             ) : null}
-            {latestStructureAdvice ? (
-              <View style={styles.adviceCard}>
+            {latestStructureAdvice && latestAttempt ? (
+              <View
+                key={`${practice.id}:${practice.master.glyphId}:${latestAttempt.artworkId}`}
+                style={styles.adviceCard}
+              >
                 <Text style={styles.adviceTitle}>基础结构提示</Text>
                 <Text style={styles.adviceDisclaimer}>
                   仅比较几何位置与比例，不评价笔法、气韵或艺术高下。
                 </Text>
                 {latestStructureAdvice.suggestions.length === 0 ? (
-                  <Text style={styles.helperText}>
-                    本次没有达到提示阈值的明显几何差异。
-                  </Text>
+                  <>
+                    <Text style={styles.helperText}>
+                      本次没有达到提示阈值的明显几何差异。
+                    </Text>
+                    <AdviceFeedback
+                      code="NONE"
+                      sequence={latestAttempt.sequence}
+                      onSubmit={sendAdviceFeedback}
+                    />
+                  </>
                 ) : null}
                 {latestStructureAdvice.suggestions.map((suggestion) => (
                   <View key={suggestion.code} style={styles.suggestionItem}>
@@ -2821,26 +2912,13 @@ export default function App() {
                     <Text style={styles.suggestionAction}>
                       {suggestion.action}
                     </Text>
+                    <AdviceFeedback
+                      code={suggestion.code}
+                      sequence={latestAttempt.sequence}
+                      onSubmit={sendAdviceFeedback}
+                    />
                   </View>
                 ))}
-                <View style={styles.feedbackRow}>
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={feedbackSent}
-                    onPress={() => sendAdviceFeedback(true)}
-                    style={styles.feedbackButton}
-                  >
-                    <Text style={styles.modeButtonText}>有帮助</Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={feedbackSent}
-                    onPress={() => sendAdviceFeedback(false)}
-                    style={styles.feedbackButton}
-                  >
-                    <Text style={styles.modeButtonText}>不准确</Text>
-                  </Pressable>
-                </View>
               </View>
             ) : (
               <Text style={styles.helperText}>
@@ -3510,6 +3588,7 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   suggestionAction: { color: "#2E5D43", fontSize: 14, lineHeight: 22 },
+  ratingForm: { gap: 8, marginTop: 6 },
   feedbackRow: { flexDirection: "row", gap: 8 },
   feedbackButton: {
     alignItems: "center",

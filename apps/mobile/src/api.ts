@@ -678,19 +678,47 @@ export async function waitForPracticeAdvice(
   return latest;
 }
 
+type AdviceCode = NonNullable<
+  PracticeView["attempts"][number]["advice"]
+>["suggestions"][number]["code"];
+
+const adviceLabels: Record<AdviceCode | "NONE", string> = {
+  CENTER_X: "横向重心",
+  CENTER_Y: "纵向重心",
+  PROPORTION: "宽高比",
+  NONE: "未给出调整建议",
+};
+
 export async function submitAdviceFeedback(
   apiBaseUrl: string,
   accessToken: string,
   practiceId: string,
-  accurate: boolean,
+  input: {
+    accurate: boolean;
+    sequence: number;
+    code: AdviceCode | "NONE";
+    reason: string;
+  },
   fetcher: Fetcher = fetch,
 ): Promise<void> {
+  const reason = input.reason.trim();
+  const label = adviceLabels[input.code];
+  if (
+    !label ||
+    !Number.isSafeInteger(input.sequence) ||
+    input.sequence < 1 ||
+    reason.length > 500
+  ) {
+    throw new Error("请检查练习次数、提示类型和反馈长度。");
+  }
+  const rating = input.accurate ? "有帮助" : "不准确";
   await submitFeedback(
     apiBaseUrl,
     accessToken,
     {
-      accurate,
+      accurate: input.accurate,
       kind: "STRUCTURE_ADVICE",
+      message: `第 ${input.sequence} 次 · ${label} · ${rating}${reason ? "\n说明：" + reason : ""}`,
       referenceId: practiceId,
       referenceType: "PracticeSession",
     },

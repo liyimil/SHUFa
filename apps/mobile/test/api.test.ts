@@ -19,6 +19,7 @@ import {
   placeFavoriteGlyph,
   reorderFavoriteGlyph,
   reorderFavoriteGroup,
+  submitAdviceFeedback,
   submitFeedback,
   upgradeAnonymousSession,
   updatePrivacyPreferences,
@@ -38,6 +39,65 @@ const identitySession = {
 };
 
 describe("mobile API client", () => {
+  it("keeps advice tickets scoped to the attempt and dimension without copying images", async () => {
+    const bodies: unknown[] = [];
+    const fetcher: typeof fetch = async (_, init) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ id: "ticket" }), { status: 201 });
+    };
+    for (const input of [
+      {
+        sequence: 2,
+        code: "CENTER_X",
+        accurate: false,
+        reason: "  实际偏左  ",
+      },
+      { sequence: 2, code: "PROPORTION", accurate: true, reason: "   " },
+      { sequence: 3, code: "NONE", accurate: false, reason: "没有提示" },
+    ] as const) {
+      await submitAdviceFeedback(
+        "https://api.example.com",
+        "token",
+        "session",
+        input,
+        fetcher,
+      );
+    }
+    const base = {
+      kind: "STRUCTURE_ADVICE",
+      referenceType: "PracticeSession",
+      referenceId: "session",
+    };
+    assert.deepEqual(bodies, [
+      {
+        ...base,
+        accurate: false,
+        message: "第 2 次 · 横向重心 · 不准确\n说明：实际偏左",
+      },
+      { ...base, accurate: true, message: "第 2 次 · 宽高比 · 有帮助" },
+      {
+        ...base,
+        accurate: false,
+        message: "第 3 次 · 未给出调整建议 · 不准确\n说明：没有提示",
+      },
+    ]);
+    for (const [sequence, reason] of [
+      [0, ""],
+      [1, "长".repeat(501)],
+    ] as const) {
+      await assert.rejects(
+        submitAdviceFeedback(
+          "https://api.example.com",
+          "token",
+          "session",
+          { sequence, code: "CENTER_Y", accurate: false, reason },
+          fetcher,
+        ),
+      );
+    }
+    assert.equal(bodies.length, 3);
+  });
+
   it("normalizes the configured API base URL", () => {
     assert.equal(
       normalizeApiBaseUrl(" https://api.example.com/api/v1/ "),
