@@ -193,6 +193,17 @@ const server = createServer((request, response) => {
   }
   if (
     request.method === "GET" &&
+    url.pathname === "/api/v1/characters/%E4%B9%A6/glyphs"
+  ) {
+    json(response, 200, {
+      ...catalogResponse(url),
+      query: "书",
+      canonicalCharacter: "書",
+    });
+    return;
+  }
+  if (
+    request.method === "GET" &&
     url.pathname === "/api/v1/characters/%E6%B0%B8/glyphs"
   ) {
     json(response, 200, catalogResponse(url));

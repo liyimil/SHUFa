@@ -26,13 +26,20 @@ export function buildCharacterMetadata(
       `“${character}”字尚未收录可靠范字`,
     );
   }
-  const title = `${character}字的历代名家写法`;
-  const description = `查看“${character}”字经过审核、来源可追溯的历代名家写法。`;
+  const resolved = result.canonicalCharacter ?? character;
+  const title =
+    resolved === character
+      ? `${character}字的历代名家写法`
+      : `查“${character}”｜规范字“${resolved}”的写法`;
+  const description = `查看“${resolved}”字经过审核、来源可追溯的历代名家写法。`;
   const glyphWithImage = result.glyphs.find((glyph) => glyph.image);
   const images = glyphWithImage?.image
     ? [
         {
-          alt: `${glyphWithImage.calligrapher.name}书${character}字`,
+          alt:
+            glyphWithImage.authenticityGrade === "C_MODERN_COPY"
+              ? `现代临摹 · ${resolved}字（非原作）`
+              : `${glyphWithImage.calligrapher.name}书${resolved}字`,
           height: glyphWithImage.image.height,
           url: glyphWithImage.image.url,
           width: glyphWithImage.image.width,

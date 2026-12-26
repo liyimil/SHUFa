@@ -330,6 +330,7 @@ export default function App() {
   const [candidateCharacters, setCandidateCharacters] = useState<string[]>([]);
   const [artworkId, setArtworkId] = useState<string | null>(null);
   const [characterInput, setCharacterInput] = useState("");
+  const [catalogCharacter, setCatalogCharacter] = useState<string | null>(null);
   const [showDraftGrid, setShowDraftGrid] = useState(false);
   const [glyphs, setGlyphs] = useState<CatalogGlyph[]>([]);
   const [catalogFacets, setCatalogFacets] = useState<CatalogResult["facets"]>({
@@ -634,6 +635,15 @@ export default function App() {
     ]);
   }
 
+  function clearCatalog(): void {
+    setCatalogCharacter(null);
+    setGlyphs([]);
+    setCatalogFacets({ calligraphers: [], scriptStyles: [], works: [] });
+    setCatalogFilters({});
+    setSelectedGlyph(null);
+    setGlyphDetail(null);
+  }
+
   function chooseFavorite(item: FavoriteGlyphItem): void {
     const applySelection = (): void => {
       if (practice) {
@@ -645,6 +655,8 @@ export default function App() {
         setQualityFindings([]);
       }
       setCharacterInput(item.character);
+      clearCatalog();
+      setCatalogCharacter(item.character);
       setGlyphs([item.glyph]);
       setSelectedGlyph(item.glyph);
       setGlyphDetail(null);
@@ -688,11 +700,10 @@ export default function App() {
   function openHistoricalPractice(item: PracticeView): void {
     void clearArtworkDraft(artworkDraftStore);
     setPractice(item);
+    clearCatalog();
     setCharacterInput(item.character);
     setArtwork(null);
     setArtworkId(null);
-    setGlyphs([]);
-    setSelectedGlyph(null);
     setCurrentArtworkSaved(true);
     setActiveShareId(null);
     setHistoryVisible(false);
@@ -820,11 +831,7 @@ export default function App() {
       if (practice) trackEvent("SECOND_ATTEMPT_STARTED", practice.id);
       if (!practice) {
         setCharacterInput("");
-        setGlyphs([]);
-        setCatalogFacets({ calligraphers: [], scriptStyles: [], works: [] });
-        setCatalogFilters({});
-        setSelectedGlyph(null);
-        setGlyphDetail(null);
+        clearCatalog();
       }
     } catch (error: unknown) {
       setStatusMessage(
@@ -1269,7 +1276,7 @@ export default function App() {
           apiBaseUrl,
           accessToken,
           artworkId,
-          practice.character,
+          selected,
         );
         trackEvent("CHARACTER_CONFIRMED");
         const updated = await addPracticeAttempt(
@@ -1288,6 +1295,7 @@ export default function App() {
         );
         return;
       }
+      clearCatalog();
       const character = await confirmArtworkCharacter(
         apiBaseUrl,
         accessToken,
@@ -1298,6 +1306,7 @@ export default function App() {
       const catalog = await fetchCatalog(apiBaseUrl, character);
       trackEvent("CATALOG_RESULTS_VIEWED");
       setCharacterInput(character);
+      setCatalogCharacter(catalog.canonicalCharacter);
       setGlyphs(catalog.glyphs);
       setCatalogFacets(catalog.facets);
       setCatalogFilters(catalog.filters);
@@ -1322,6 +1331,11 @@ export default function App() {
     setIsSearching(true);
     try {
       const catalog = await fetchCatalog(apiBaseUrl, characterInput, next);
+      if (catalog.canonicalCharacter !== catalogCharacter) {
+        clearCatalog();
+        setStatusMessage("范字目录已更新，请重新确认所写汉字。");
+        return;
+      }
       setGlyphs(catalog.glyphs);
       setCatalogFacets(catalog.facets);
       setCatalogFilters(catalog.filters);
@@ -2296,7 +2310,11 @@ export default function App() {
                 accessibilityLabel="输入所写汉字"
                 autoCorrect={false}
                 maxLength={2}
-                onChangeText={setCharacterInput}
+                editable={!isSearching && !practice}
+                onChangeText={(value) => {
+                  setCharacterInput(value);
+                  if (!practice) clearCatalog();
+                }}
                 placeholder="永"
                 style={styles.characterInput}
                 textAlign="center"
@@ -2330,6 +2348,12 @@ export default function App() {
         {glyphs.length > 0 || catalogFacets.calligraphers.length > 0 ? (
           <View style={styles.catalogSection}>
             <Text style={styles.sectionTitle}>名家同字范字</Text>
+            {catalogCharacter && catalogCharacter !== characterInput ? (
+              <Text style={styles.helperText}>
+                你查的是“{characterInput}”，以下按规范字“{catalogCharacter}
+                ”展示，字形可能不同。
+              </Text>
+            ) : null}
             <Text style={styles.filterLabel}>按书家筛选</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               <View style={styles.filterRow}>
@@ -2460,7 +2484,7 @@ export default function App() {
               >
                 {glyph.image ? (
                   <Image
-                    accessibilityLabel={`${glyph.calligrapher.name}《${glyph.work.title}》中的${characterInput}字`}
+                    accessibilityLabel={`${glyph.calligrapher.name}《${glyph.work.title}》 · ${catalogCharacter ?? characterInput}字 · ${authenticityLabels[glyph.authenticityGrade]}`}
                     resizeMode="contain"
                     source={{ uri: glyph.image.url }}
                     style={styles.glyphThumbnail}
@@ -2756,7 +2780,7 @@ export default function App() {
                 {detailLoading ? "加载出处…" : "查看完整出处与原帖位置"}
               </Text>
             </Pressable>
-            {glyphDetail ? (
+            {glyphDetail && glyphDetail.id === selectedGlyph.id ? (
               <View style={styles.glyphDetailCard}>
                 <Text style={styles.glyphTitle}>范字出处详情</Text>
                 <Text style={styles.sourceText}>

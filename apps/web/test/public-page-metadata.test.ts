@@ -52,6 +52,17 @@ const catalog: CatalogResult = {
 };
 
 describe("public page metadata", () => {
+  it("distinguishes the query from the canonical form in social previews", () => {
+    const metadata = buildCharacterMetadata("书", {
+      ...catalog,
+      query: "书",
+      canonicalCharacter: "書",
+    });
+    assert.equal(metadata.title, "查“书”｜规范字“書”的写法");
+    assert.match(JSON.stringify(metadata.openGraph), /欧阳询书書字/);
+    assert.doesNotMatch(JSON.stringify(metadata.twitter), /欧阳询书书字/);
+  });
+
   it("uses only a currently public catalog crop in character social metadata", () => {
     const metadata = buildCharacterMetadata("永", catalog);
     const serialized = JSON.stringify(metadata);

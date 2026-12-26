@@ -11,6 +11,8 @@ import {
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
 import { PrismaClient } from "../src/generated/prisma/client.js";
+import { resolvePublishedCharacter } from "../src/catalog/prisma-catalog.repository.js";
+import { PrismaPracticeRepository } from "../src/practice/prisma-practice.repository.js";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Queue } from "bullmq";
 import sharp from "sharp";
@@ -744,6 +746,69 @@ async function testPracticeStructure() {
         height: 300,
       },
     });
+
+    // Exercise the real PostgreSQL relation filters without publishing test mappings.
+    const rollback = "rollback isolated variant fixture";
+    await assert.rejects(
+      prisma.$transaction(async (tx) => {
+        const input = await tx.character.upsert({
+          where: { value: "书" },
+          update: {},
+          create: { value: "书", unicodeCodePoint: "U+4E66" },
+        });
+        const canonical = await tx.character.upsert({
+          where: { value: "書" },
+          update: {},
+          create: { value: "書", unicodeCodePoint: "U+66F8" },
+        });
+        await tx.characterVariant.createMany({
+          data: [
+            {
+              canonicalCharacterId: canonical.id,
+              value: input.value,
+              type: "SIMPLIFIED",
+            },
+          ],
+          skipDuplicates: true,
+        });
+        await tx.glyph.update({
+          where: { id: glyph.id },
+          data: {
+            characterId: canonical.id,
+            observedCharacter: input.value,
+          },
+        });
+        await tx.userArtwork.update({
+          where: { id: artwork.id },
+          data: {
+            confirmedCharacterId: input.id,
+            status: "READY",
+            analysis: { create: { status: "PASSED" } },
+          },
+        });
+        const now = new Date();
+        const matched = await resolvePublishedCharacter(tx, input.value, now);
+        assert.equal(matched?.id, canonical.id);
+        const saved = await new PrismaPracticeRepository(tx).createPractice(
+          userId,
+          artwork.id,
+          glyph.id,
+        );
+        assert.equal(saved?.character, canonical.value);
+        assert.equal(saved?.master.imageObjectKey, masterObjectKey);
+        await tx.rightsRecord.update({
+          where: { id: rights.id },
+          data: { validUntil: now },
+        });
+        assert.equal(
+          await resolvePublishedCharacter(tx, input.value, now),
+          null,
+        );
+        throw new Error(rollback);
+      }),
+      { message: rollback },
+    );
+    log("Variant lookup, practice and rights withdrawal", "PASS");
 
     // 5e. Create practice session + attempt + analysis run
     const practiceSession = await prisma.practiceSession.create({

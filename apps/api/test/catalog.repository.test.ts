@@ -56,6 +56,110 @@ const glyphRecord = {
 };
 
 describe("PrismaCatalogRepository", () => {
+  it("requires a public observed form and refuses ambiguous character mappings", async () => {
+    const matches = [
+      { id: "one", value: "發" },
+      { id: "two", value: "髮" },
+    ];
+    const repository = new PrismaCatalogRepository({
+      character: {
+        findFirst: async ({
+          where,
+        }: {
+          where: { value: string; glyphs: { some: { contentStatus: string } } };
+        }) => {
+          assert.equal(where.value, "发");
+          assert.equal(where.glyphs.some.contentStatus, "PUBLISHED");
+          return null;
+        },
+        findMany: async ({
+          where,
+          take,
+        }: {
+          where: {
+            variants: unknown;
+            glyphs: {
+              some: { observedCharacter: string; sourceAsset: unknown };
+            };
+          };
+          take: number;
+        }) => {
+          assert.equal(take, 2);
+          assert.deepEqual(where.variants, { some: { value: "发" } });
+          assert.equal(where.glyphs.some.observedCharacter, "发");
+          assert.match(
+            JSON.stringify(where.glyphs.some.sourceAsset),
+            /CLEARED_PUBLIC/,
+          );
+          return matches;
+        },
+      },
+    } as never);
+    for (const count of [2, 0]) {
+      matches.length = count;
+      const result = await repository.findPublishedGlyphsByCharacter("发", {});
+      assert.equal(result.canonicalCharacter, null);
+      assert.deepEqual(result.glyphs, []);
+    }
+  });
+
+  it("uses one published canonical character for lookup, practice and a repeat without rewriting the input", async () => {
+    const canonical = { id: "canonical", value: "書" };
+    const confirmedCharacter = { id: "input", value: "书" };
+    const row = {
+      attempts: [],
+      character: canonical,
+      createdAt: new Date(),
+      id: "session",
+      selectedGlyph: master(),
+    };
+    const prisma = {
+      character: {
+        findFirst: async () => null,
+        findMany: async () => [canonical],
+      },
+      userArtwork: { findFirst: async () => ({ confirmedCharacter }) },
+      glyph: {
+        findMany: async ({ where }: { where: { characterId: string } }) => {
+          assert.equal(where.characterId, canonical.id);
+          return [];
+        },
+        findFirst: async ({ where }: { where: { characterId: string } }) => {
+          assert.equal(where.characterId, canonical.id);
+          return { id: "glyph" };
+        },
+      },
+      $transaction: (tasks: Promise<unknown>[]) => Promise.all(tasks),
+      practiceSession: {
+        create: async ({ data }: { data: { characterId: string } }) => {
+          assert.equal(data.characterId, canonical.id);
+          return row;
+        },
+        findFirst: async () => ({
+          characterId: canonical.id,
+          _count: { attempts: 1 },
+        }),
+        update: async () => row,
+      },
+    };
+    const catalog = await new PrismaCatalogRepository(
+      prisma as never,
+    ).findPublishedGlyphsByCharacter("书", {});
+    assert.equal(catalog.query, "书");
+    assert.equal(catalog.canonicalCharacter, "書");
+    const repo = new PrismaPracticeRepository(prisma as never);
+    assert.equal(
+      (await repo.createPractice("user", "artwork", "glyph"))?.character,
+      "書",
+    );
+    assert.equal(
+      (await repo.addAttempt("user", "session", "second"))?.character,
+      "書",
+    );
+    prisma.character.findMany = async () => [{ id: "other", value: "別" }];
+    assert.equal(await repo.addAttempt("user", "session", "third"), null);
+  });
+
   it("orders by provenance before teaching weight, clarity and stable identifier", async () => {
     const queries: Array<{ orderBy?: unknown }> = [];
     const repo = new PrismaCatalogRepository({

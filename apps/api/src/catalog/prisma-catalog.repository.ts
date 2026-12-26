@@ -191,6 +191,31 @@ export function publishedGlyphWhere(
   };
 }
 
+// User confirmation also creates Character rows. A bare row is not evidence
+// of a published exact match, nor is an unreviewed variant annotation.
+export async function resolvePublishedCharacter(
+  prisma: PrismaService,
+  character: string,
+  now: Date,
+) {
+  const select = { id: true, value: true } as const;
+  const visible = publishedGlyphWhere(now);
+  const exact = await prisma.character.findFirst({
+    select,
+    where: { value: character, glyphs: { some: visible } },
+  });
+  if (exact) return exact;
+  const variants = await prisma.character.findMany({
+    select,
+    take: 2,
+    where: {
+      variants: { some: { value: character } },
+      glyphs: { some: { ...visible, observedCharacter: character } },
+    },
+  });
+  return variants.length === 1 ? variants[0] : null;
+}
+
 @Injectable()
 export class PrismaCatalogRepository implements CatalogRepository {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
@@ -199,15 +224,12 @@ export class PrismaCatalogRepository implements CatalogRepository {
     character: string,
     filters: CatalogFilters,
   ): Promise<CharacterGlyphResult> {
-    const foundCharacter = await this.prisma.character.findFirst({
-      select: { id: true, value: true },
-      where: {
-        OR: [
-          { value: character },
-          { variants: { some: { value: character } } },
-        ],
-      },
-    });
+    const now = new Date();
+    const foundCharacter = await resolvePublishedCharacter(
+      this.prisma,
+      character,
+      now,
+    );
     if (!foundCharacter) {
       return {
         canonicalCharacter: null,
@@ -218,7 +240,6 @@ export class PrismaCatalogRepository implements CatalogRepository {
       };
     }
 
-    const now = new Date();
     const [glyphs, facetRows] = await this.prisma.$transaction([
       this.prisma.glyph.findMany({
         orderBy: [

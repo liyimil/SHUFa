@@ -111,6 +111,10 @@ export default async function CharacterPage({
             {result.canonicalCharacter ?? character}
           </h1>
           <p className="result-subtitle">
+            {result.canonicalCharacter &&
+            result.canonicalCharacter !== character
+              ? `你查的是“${character}”，以下按规范字“${result.canonicalCharacter}”展示，字形可能不同。`
+              : null}
             只展示已审核并允许公开的真实来源内容。
           </p>
         </div>
@@ -173,12 +177,15 @@ export default async function CharacterPage({
           </p>
         </section>
       ) : (
-        <section aria-label={`${character}字的名家写法`} className="glyph-grid">
+        <section
+          aria-label={`${result.canonicalCharacter ?? character}字的名家写法`}
+          className="glyph-grid"
+        >
           {result.glyphs.map((glyph) => (
             <article className="glyph-card" key={glyph.id}>
               {glyph.image ? (
                 <img
-                  alt={`${glyph.calligrapher.name} · ${character}字 · ${authenticityLabels[glyph.authenticityGrade]}`}
+                  alt={`${glyph.calligrapher.name} · ${result.canonicalCharacter ?? character}字 · ${authenticityLabels[glyph.authenticityGrade]}`}
                   className="glyph-image"
                   height={glyph.image.height}
                   src={glyph.image.url}

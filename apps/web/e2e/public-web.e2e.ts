@@ -26,6 +26,20 @@ test.beforeEach(async ({ request }) => {
   expect(response.ok()).toBe(true);
 });
 
+test("异体检索区分输入字和规范字", async ({ page }) => {
+  await page.goto("/characters/书");
+  await expect(
+    page.getByRole("heading", { name: "書", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/你查的是“书”，以下按规范字“書”展示/),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "書字的名家写法" }),
+  ).toBeVisible();
+  await expect(page).toHaveTitle(/查“书”｜规范字“書”/);
+});
+
 test("查字、筛选并打开来源可追溯的范字详情", async ({ page }, testInfo) => {
   await page.goto("/");
   await expectNoAccessibilityViolations(page);

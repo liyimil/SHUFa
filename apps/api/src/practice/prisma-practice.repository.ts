@@ -8,6 +8,7 @@ import {
   masterSelect,
   mapPublishedGlyph,
   publishedGlyphWhere,
+  resolvePublishedCharacter,
 } from "../catalog/prisma-catalog.repository.js";
 import type { PracticeRepository } from "./practice.repository.js";
 import type { PracticeRecord } from "./practice.types.js";
@@ -79,26 +80,28 @@ export class PrismaPracticeRepository implements PracticeRepository {
         status: "READY",
         userId,
       },
-      select: { confirmedCharacterId: true },
+      select: { confirmedCharacter: { select: { value: true } } },
     });
-    const glyph = artwork
-      ? await this.prisma.glyph.findFirst({
-          where: {
-            ...publishedGlyphWhere(
-              now,
-              artwork.confirmedCharacterId ?? undefined,
-            ),
-            id: glyphId,
-          },
-          select: { id: true },
-        })
-      : null;
-    if (!artwork?.confirmedCharacterId || !glyph) return null;
+    if (!artwork?.confirmedCharacter) return null;
+    const canonical = await resolvePublishedCharacter(
+      this.prisma,
+      artwork.confirmedCharacter.value,
+      now,
+    );
+    if (!canonical) return null;
+    const glyph = await this.prisma.glyph.findFirst({
+      where: {
+        ...publishedGlyphWhere(now, canonical.id),
+        id: glyphId,
+      },
+      select: { id: true },
+    });
+    if (!glyph) return null;
 
     const created = await this.prisma.practiceSession.create({
       data: {
         attempts: { create: { artworkId, sequence: 1 } },
-        characterId: artwork.confirmedCharacterId,
+        characterId: canonical.id,
         selectedGlyphId: glyph.id,
         userId,
       },
@@ -115,16 +118,24 @@ export class PrismaPracticeRepository implements PracticeRepository {
     if (!session) return null;
     const artwork = await this.prisma.userArtwork.findFirst({
       where: {
-        confirmedCharacterId: session.characterId,
+        confirmedCharacterId: { not: null },
         id: artworkId,
         analysis: { status: "PASSED" },
         practiceAttempt: null,
         status: "READY",
         userId,
       },
-      select: { id: true },
+      select: { confirmedCharacter: { select: { id: true, value: true } } },
     });
-    if (!artwork) return null;
+    if (!artwork?.confirmedCharacter) return null;
+    if (artwork.confirmedCharacter.id !== session.characterId) {
+      const canonical = await resolvePublishedCharacter(
+        this.prisma,
+        artwork.confirmedCharacter.value,
+        new Date(),
+      );
+      if (canonical?.id !== session.characterId) return null;
+    }
     const updated = await this.prisma.practiceSession.update({
       data: {
         attempts: {
