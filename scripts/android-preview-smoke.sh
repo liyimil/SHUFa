@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Only run on a disposable hosted runner, never against a connected phone.
+set -euo pipefail
+[[ "${GITHUB_ACTIONS:-}" == true && "${PREVIEW_RUNNER:-}" == github-hosted ]] || exit 2
+export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+image='system-images;android-35;google_apis;x86_64'
+sudo chgrp "$(id -g)" /dev/kvm
+sudo chmod g+rw /dev/kvm
+sdkmanager "emulator" "$image"
+avdmanager create avd -n calligraphySmoke -k "$image" --device pixel_6 <<< no
+"$ANDROID_HOME/emulator/emulator" -avd calligraphySmoke -port 5554 \
+  -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect &
+emu=$!
+trap 'kill "$emu" 2>/dev/null || true' EXIT
+device() { adb -s emulator-5554 "$@"; }
+for _ in {1..120}; do
+  kill -0 "$emu"
+  if [[ "$(device shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]]; then
+    break
+  fi
+  sleep 2
+done
+[[ "$(device shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
+device shell input keyevent KEYCODE_WAKEUP
+device shell wm dismiss-keyguard
+# Give both actions room even with large default fonts.
+device shell wm density 360
+device install calligraphy-preview.apk
+package=com.calligraphy.learning
+device shell am start -W -S -n "$package/.MainActivity"
+for _ in {1..12}; do
+  if device shell uiautomator dump /sdcard/home.xml >/dev/null &&
+     device exec-out cat /sdcard/home.xml > home.xml &&
+     grep -Fq "package=\"$package\"" home.xml &&
+     grep -Fq '书法学习 · 本地预览' home.xml &&
+     grep -Fq '拍摄单字' home.xml &&
+     grep -Fq '从相册选择' home.xml; then
+    if grep -Eq '查看练习记录|我的收藏字帖' home.xml; then
+      echo "Unexpected online controls" >&2
+      exit 1
+    fi
+    device exec-out screencap -p > emulator-home.png
+    test -s emulator-home.png
+    exit 0
+  fi
+  sleep 1
+done
+device logcat -d -t 120 AndroidRuntime:E ReactNativeJS:E '*:S'
+echo "Offline preview did not display both capture actions" >&2
+exit 1

@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/android-preview.yml"
+      - "scripts/android-preview-smoke.sh"
       - "apps/mobile/**"
       - "packages/api-contract/**"
       - "pnpm-lock.yaml"
@@ -44,11 +45,11 @@ jobs:
       - run: pnpm --filter @calligraphy/mobile exec expo prebuild --platform android --no-install
       - name: Check local draft backup policy
         run: grep -F 'android:allowBackup="false"' apps/mobile/android/app/src/main/AndroidManifest.xml
-      - name: Build standalone arm64 preview
+      - name: Build standalone phone and emulator preview
         working-directory: apps/mobile/android
         env:
           NODE_ENV: production
-        run: bash gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon --max-workers=2
+        run: bash gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --no-daemon --max-workers=2
       - name: Verify package, embedded bundle and signature
         run: |
           apk=apps/mobile/android/app/build/outputs/apk/release/app-release.apk
@@ -57,8 +58,20 @@ jobs:
           "$tools/aapt" dump badging "$apk" | grep "^package: name='com.calligraphy.learning'"
           unzip -Z1 "$apk" | grep -Fx assets/index.android.bundle
           unzip -Z1 "$apk" | grep -Fx lib/arm64-v8a/libreactnative.so
+          unzip -Z1 "$apk" | grep -Fx lib/x86_64/libreactnative.so
           cp "$apk" calligraphy-preview.apk
           sha256sum calligraphy-preview.apk | tee SHA256SUMS
+      - name: Cold start the exact preview APK on Android 35
+        timeout-minutes: 10
+        env:
+          PREVIEW_RUNNER: ${{ runner.environment }}
+        run: bash scripts/android-preview-smoke.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-emulator-home
+          path: emulator-home.png
+          retention-days: 3
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: calligraphy-android-arm64

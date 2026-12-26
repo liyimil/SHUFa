@@ -70,6 +70,8 @@ AI 服务使用独立 Python 环境，具体命令见 `apps/ai-service/README.md
 
 ### Windows 安卓真机预览（无需 Expo Go）
 
+新的 Android preview 工作流把 arm64-v8a 和 x86_64 打进同一 APK，沿用原下载名称。发布构建产物前，在 GitHub 托管的 Android 35 模拟器上冷启动，检查本地预览标题和两个取图入口，并检查首页未露出练习记录和收藏入口。首页截图单独保存在 `android-emulator-home`。此项不验证相机权限、实拍质量、联网链路或真机兼容性。
+
 已登录 GitHub CLI 的开发者可执行 `pwsh -File scripts/get-android-preview.ps1 -RunId <构建编号> -ExpectedCommit <已核实的40位提交SHA>`。脚本核对仓库、工作流和提交，下载到 `build/android-preview/<构建编号>/` 并检查文件摘要。摘要用于发现传输损坏，不代替对提交和构建来源的信任。脚本不会自动安装。
 
 也可在 GitHub Actions 的 **Android preview** 成功任务里下载 `calligraphy-android-arm64`，解压后按 `SHA256SUMS` 校验 APK。仅使用自己信任的提交生成的包。构建产物保留三天，使用测试签名，不包含服务地址。可以拍照、从相册选字、裁切、开关米字格、恢复和清除草稿。米字格不会写入图片。未连接后端时不展示上传、收藏、历史和反馈入口。
