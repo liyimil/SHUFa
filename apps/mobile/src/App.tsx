@@ -25,7 +25,6 @@ import {
   addPracticeAttempt,
   ApiRequestError,
   cancelArtworkUpload,
-  completeArtworkUpload,
   confirmArtworkCharacter,
   createAnonymousSession,
   createArtworkUpload,
@@ -67,10 +66,10 @@ import {
   updatePrivacyPreferences,
   placeFavoriteGlyph,
   unfavoriteGlyph,
-  waitForArtworkAnalysis,
   waitForArtworkDeletion,
   waitForPracticeAdvice,
 } from "./api";
+import { resumeSubmission, type UploadCheckpoint } from "./upload-resume";
 import {
   type ArtworkDraft,
   clearArtworkDraft,
@@ -324,6 +323,10 @@ export default function App() {
   const pickerOpenedRef = useRef(false);
   const [uploadState, setUploadState] = useState<UploadState>("idle");
   const activeUploadRunRef = useRef<ActiveUploadRun | null>(null);
+  const uploadCheckpointRef = useRef<UploadCheckpoint | null>(null);
+  const [retryStage, setRetryStage] = useState<
+    UploadCheckpoint["stage"] | null
+  >(null);
   const [uploadCleanupPending, setUploadCleanupPending] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [qualityFindings, setQualityFindings] = useState<QualityFinding[]>([]);
@@ -822,6 +825,9 @@ export default function App() {
       });
 
       setArtwork(savedArtwork);
+      uploadCheckpointRef.current = null;
+      setRetryStage(null);
+      setCandidateCharacters([]);
       setPendingArtworkCrop(null);
       setUploadState("idle");
       setStatusMessage(null);
@@ -1018,9 +1024,15 @@ export default function App() {
   async function submitArtwork(): Promise<void> {
     if (
       !artwork ||
-      ["uploading", "cancelling", "analyzing", "passed"].includes(
-        uploadState,
-      ) ||
+      activeUploadRunRef.current ||
+      [
+        "uploading",
+        "cancelling",
+        "analyzing",
+        "passed",
+        "retake",
+        "fallback",
+      ].includes(uploadState) ||
       uploadCleanupPending
     ) {
       return;
@@ -1035,8 +1047,18 @@ export default function App() {
       uploadId: null,
     };
     activeUploadRunRef.current = run;
-    setUploadState("uploading");
-    setStatusMessage("正在准备安全上传…");
+    const checkpoint =
+      uploadCheckpointRef.current?.requestId === artwork.uploadRequestId
+        ? uploadCheckpointRef.current
+        : null;
+    setUploadState(checkpoint ? "analyzing" : "uploading");
+    setStatusMessage(
+      checkpoint
+        ? checkpoint.stage === "analysis"
+          ? "正在重新查询质检结果…"
+          : "正在核验上传结果…"
+        : "正在准备安全上传…",
+    );
 
     try {
       if (!apiBaseUrl) {
@@ -1045,78 +1067,76 @@ export default function App() {
         );
       }
 
-      const localFileResponse = await fetch(artwork.uri, {
-        signal: run.controller.signal,
-      });
-      if (!localFileResponse.ok) {
-        throw new Error("无法读取所选图片，请重新选择。");
-      }
-      const fileBody = await localFileResponse.blob();
-      const mimeType = artwork.mimeType ?? fileBody.type;
-      if (!isArtworkMimeType(mimeType)) {
-        throw new Error("仅支持 JPEG、PNG 或 WebP 图片。");
-      }
-
       const accessToken = await getAccessToken();
-      const upload = await createArtworkUpload(apiBaseUrl, accessToken, {
-        clientRequestId: artwork.uploadRequestId,
-        height: artwork.height,
-        mimeType,
-        sizeBytes: artwork.fileSize ?? fileBody.size,
-        width: artwork.width,
-      });
-      run.uploadId = upload.uploadId;
-      if (run.cancelRequested) {
-        await cancelServerUpload(run, accessToken);
-        const retained = await renewDraftAfterCancelledUpload(run);
-        setUploadState("idle");
-        setStatusMessage(
-          retained
-            ? "上传已取消，所选图片仍保留在本机，可重新提交。"
-            : "上传已取消，但本地草稿无法安全更新，已从当前页面移除。",
-        );
-        return;
-      }
-
-      setStatusMessage("正在上传原始作品…");
-      const uploadResponse = await fetch(upload.uploadUrl, {
-        body: fileBody,
-        headers: upload.requiredHeaders,
-        method: "PUT",
-        signal: run.controller.signal,
-      });
-      if (!uploadResponse.ok) {
-        throw new Error(`图片上传失败（${uploadResponse.status}）。`);
-      }
-
-      setStatusMessage("正在核验上传结果…");
-      const completed = await completeArtworkUpload(
-        apiBaseUrl,
-        accessToken,
-        upload.uploadId,
-        fetch,
-        run.controller.signal,
-      );
-      run.uploadId = null;
+      if (run.cancelRequested) throw new Error("上传已取消");
       let draftStateWarning = "";
-      try {
-        await markArtworkDraftSubmitted(artworkDraftStore, artwork);
-      } catch {
-        draftStateWarning =
-          " 本机草稿状态未能更新；若重启后再次出现，请先放弃草稿，不要重复提交。";
-      }
-      trackEvent("ARTWORK_UPLOAD_COMPLETED");
-      setUploadState("analyzing");
-      setStatusMessage("作品已安全上传，正在检查清晰度和裁切…");
-      const analysis = await waitForArtworkAnalysis(
-        apiBaseUrl,
-        accessToken,
-        completed.artworkId,
-        { signal: run.controller.signal },
-      );
+      const analysis = await resumeSubmission({
+        baseUrl: apiBaseUrl,
+        token: accessToken,
+        signal: run.controller.signal,
+        requestId: artwork.uploadRequestId,
+        checkpoint,
+        save: (next) => {
+          uploadCheckpointRef.current = next;
+          setRetryStage(next?.stage ?? null);
+          if (next) {
+            run.uploadId = null;
+            setUploadState("analyzing");
+          }
+        },
+        transfer: async () => {
+          const localFileResponse = await fetch(artwork.uri, {
+            signal: run.controller.signal,
+          });
+          if (!localFileResponse.ok) {
+            throw new Error("无法读取所选图片，请重新选择。");
+          }
+          const fileBody = await localFileResponse.blob();
+          const mimeType = artwork.mimeType ?? fileBody.type;
+          if (!isArtworkMimeType(mimeType)) {
+            throw new Error("仅支持 JPEG、PNG 或 WebP 图片。");
+          }
+
+          const upload = await createArtworkUpload(apiBaseUrl, accessToken, {
+            clientRequestId: artwork.uploadRequestId,
+            height: artwork.height,
+            mimeType,
+            sizeBytes: artwork.fileSize ?? fileBody.size,
+            width: artwork.width,
+          });
+          run.uploadId = upload.uploadId;
+          if (run.cancelRequested) {
+            throw new Error("上传已取消");
+          }
+
+          setStatusMessage("正在上传原始作品…");
+          const uploadResponse = await fetch(upload.uploadUrl, {
+            body: fileBody,
+            headers: upload.requiredHeaders,
+            method: "PUT",
+            signal: run.controller.signal,
+          });
+          if (!uploadResponse.ok) {
+            throw new Error(`图片上传失败（${uploadResponse.status}）。`);
+          }
+          if (run.cancelRequested) throw new Error("上传已取消");
+          setStatusMessage("正在核验上传结果…");
+          return upload.uploadId;
+        },
+        onConfirmed: async (id) => {
+          setArtworkId(id);
+          try {
+            await markArtworkDraftSubmitted(artworkDraftStore, artwork);
+          } catch {
+            draftStateWarning =
+              " 本机草稿状态未能更新；若重启后再次出现，请先放弃草稿，不要重复提交。";
+          }
+          trackEvent("ARTWORK_UPLOAD_COMPLETED");
+          setStatusMessage("作品已安全上传，正在检查清晰度和裁切…");
+        },
+      });
       if (run.cancelRequested) return;
       const quality = analysis.analysis;
-      setArtworkId(completed.artworkId);
       setQualityFindings(quality?.findings ?? []);
       setCandidateCharacters(
         quality?.status === "PASSED" &&
@@ -1142,10 +1162,30 @@ export default function App() {
       } else {
         setUploadState("error");
         setStatusMessage(
-          `图片分析暂时未完成，你可以稍后在练习记录中查看。${draftStateWarning}`,
+          `作品已上传，质检还未完成。稍后可在本页重新查询，无需再传图片。${draftStateWarning}`,
         );
       }
     } catch (error: unknown) {
+      const saved = uploadCheckpointRef.current;
+      if (saved?.requestId === artwork.uploadRequestId) {
+        if (
+          error instanceof ApiRequestError &&
+          error.status >= 400 &&
+          error.status < 500 &&
+          ![401, 408, 429].includes(error.status)
+        ) {
+          setUploadState("retake");
+          setStatusMessage(error.message + " 请重新拍摄或选择图片。");
+          return;
+        }
+        setUploadState("error");
+        setStatusMessage(
+          saved.stage === "analysis"
+            ? "作品已上传，暂时无法读取质检结果。恢复网络后请重新查询。"
+            : "图片已传输，暂未确认服务器是否收到。恢复网络后请重试确认。",
+        );
+        return;
+      }
       if (run.cancelRequested || isAbortError(error)) {
         try {
           const accessToken = await getAccessToken();
@@ -1234,7 +1274,12 @@ export default function App() {
 
   async function cancelArtworkSubmission(): Promise<void> {
     const run = activeUploadRunRef.current;
-    if (!run || (uploadState !== "uploading" && !uploadCleanupPending)) return;
+    if (
+      !run ||
+      uploadCheckpointRef.current?.requestId === run.artwork.uploadRequestId ||
+      (uploadState !== "uploading" && !uploadCleanupPending)
+    )
+      return;
     run.cancelRequested = true;
     run.controller.abort();
     setUploadState("cancelling");
@@ -2202,6 +2247,7 @@ export default function App() {
                 uploadState === "cancelling" ||
                 uploadState === "analyzing" ||
                 uploadState === "passed" ||
+                uploadState === "retake" ||
                 uploadState === "fallback" ||
                 uploadCleanupPending
               }
@@ -2212,6 +2258,7 @@ export default function App() {
                 uploadState === "cancelling" ||
                 uploadState === "analyzing" ||
                 uploadState === "passed" ||
+                uploadState === "retake" ||
                 uploadState === "fallback" ||
                 uploadCleanupPending
                   ? styles.disabledButton
@@ -2227,7 +2274,14 @@ export default function App() {
                       ? "质检通过"
                       : uploadState === "fallback"
                         ? "可手动确认"
-                        : "确认并继续"}
+                        : uploadState === "retake"
+                          ? "请重新拍摄或选图"
+                          : uploadState === "error" && retryStage === "analysis"
+                            ? "重新查询质检结果"
+                            : uploadState === "error" &&
+                                retryStage === "confirm"
+                              ? "重试确认上传"
+                              : "确认并继续"}
               </Text>
             </Pressable>
           ) : null}
