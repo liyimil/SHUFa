@@ -1,5 +1,49 @@
 # AI 推理服务
 
+## 同字检索固定清单评测
+
+在本目录执行 `uv sync --locked --extra dev`，然后运行 `uv run --extra dev python -m calligraphy_ai.evaluate_catalog manifest.json http://127.0.0.1:3001/api/v1`。可将文件参数替换为 `-` 从标准输入读取。只在受控评测环境运行，非回环地址必须用 HTTPS。请求会将查询字、筛选参数和范字 ID 发给指定 API，不发送练习图片、不下载图像、不跟随跳转。
+
+由独立审核人核对授权、来源和预期排名，固定数据库快照、代码版本及有效期窗口；不要直接用被测接口的输出作为真值。清单与报告放在仓库外。下例仅为合成格式示意：
+
+```json
+{
+  "version": "fixture-v1",
+  "reviewed": true,
+  "evaluation_authorized": true,
+  "cases": [
+    {
+      "query": "书",
+      "canonical": "書",
+      "cohort": "variant",
+      "filters": { "scriptStyle": "REGULAR" },
+      "expected": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "calligrapher": "测试书家",
+          "work": "测试作品",
+          "edition": "测试版本",
+          "source": "测试来源",
+          "grade": "A_ORIGINAL",
+          "image": "22222222-2222-4222-8222-222222222222"
+        }
+      ]
+    },
+    {
+      "query": "发",
+      "canonical": null,
+      "cohort": "ambiguous",
+      "filters": {},
+      "expected": []
+    }
+  ]
+}
+```
+
+每个查询字和筛选组合只能出现一次。filters 可包含 workId、calligrapherId 和 scriptStyle。未能确定规范字填 null；仅筛选无结果则保留规范字。expected 按预期顺序完整列出，image 是公开衍生图 ID，无图为 null。正式集应覆盖精确字、异体、多义、筛选、撤回及授权过期场景。
+
+报告按整体和 cohort 统计去重 ID 命中数、精确率、召回率及整条查询完全匹配率。重复返回计多余项，只有集合正确但顺序不同才计排序错误。来源、版本、图片 ID 或详情不一致会降低完全匹配率。错误索引从 0 开始，按原清单顺序定位。无分母比率为 null。退出码 0 表示有正例且完整匹配，1 表示不匹配或全无正例，2 表示输入、网络或响应异常（包括限流，需在受控环境安排请求预算）。CI 合成用例仅验证接口连通和评分逻辑。
+
 ## 离线建议评测
 
 在本目录执行 `uv run python -m calligraphy_ai.evaluate_suggestions reviews.json images`。输入和报告留在仓库外受控目录，图片命名、大小和授权核验要求同下方结构测量。一张练习图固定配一张同字范字，人工核对字形、范字版本和两图评测权限。每组至少两位不同教师独立标注，不提前展示系统输出；仅使用匿名代号，另行保管身份与授权记录。下例仅演示格式：

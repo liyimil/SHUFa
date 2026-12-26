@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import dotenv from "dotenv";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
@@ -721,6 +722,7 @@ async function testPracticeStructure() {
         bboxWidth: 300,
         bboxHeight: 300,
         contentStatus: "PUBLISHED",
+        publishedAt: new Date(),
       },
     });
 
@@ -735,7 +737,7 @@ async function testPracticeStructure() {
         ContentType: "image/jpeg",
       }),
     );
-    await prisma.glyphAsset.create({
+    const masterAsset = await prisma.glyphAsset.create({
       data: {
         glyphId: glyph.id,
         kind: "GLYPH_CROP",
@@ -746,6 +748,66 @@ async function testPracticeStructure() {
         height: 300,
       },
     });
+
+    // Synthetic transport check only. Keep the independent benchmark outside CI.
+    const fixture = {
+      version: "synthetic-http-v1",
+      reviewed: true,
+      evaluation_authorized: true,
+      cases: [
+        {
+          query: "永",
+          canonical: "永",
+          cohort: "exact",
+          filters: { workId: work.id },
+          expected: [
+            {
+              id: glyph.id,
+              calligrapher: calligrapher.name,
+              work: work.title,
+              edition: edition.name,
+              source: rights.sourceName,
+              grade: "A_ORIGINAL",
+              image: masterAsset.id,
+            },
+          ],
+        },
+        {
+          query: "永",
+          canonical: "永",
+          cohort: "excluded",
+          filters: { workId: crypto.randomUUID() },
+          expected: [],
+        },
+      ],
+    };
+    const aiDir = path.resolve(__dirname, "../../ai-service");
+    const python = path.join(
+      aiDir,
+      ".venv",
+      process.platform === "win32" ? "Scripts/python.exe" : "bin/python",
+    );
+    const report = JSON.parse(
+      execFileSync(
+        python,
+        [
+          "-m",
+          "calligraphy_ai.evaluate_catalog",
+          "-",
+          "http://127.0.0.1:3001/api/v1",
+        ],
+        {
+          cwd: aiDir,
+          encoding: "utf8",
+          input: JSON.stringify(fixture),
+          timeout: 45000,
+          windowsHide: true,
+        },
+      ),
+    );
+    assert.equal(report.status, "MATCH");
+    assert.equal(report.overall.exact, 2);
+    log("Synthetic HTTP catalog, source detail and excluded work", "PASS");
 
     // Exercise the real PostgreSQL relation filters without publishing test mappings.
     const rollback = "rollback isolated variant fixture";

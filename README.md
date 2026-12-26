@@ -50,7 +50,7 @@ pnpm --filter @calligraphy/api db:migrate
 pnpm --filter @calligraphy/api db:seed
 ```
 
-默认本地覆盖配置只监听回环地址，PostgreSQL 使用 15432、Redis 使用 16379、MinIO 使用 9000。已有 `.env` 需自行核对端口、桶名和凭据。上述初始化不开放匿名读取。仅在隔离测试环境执行 `uv sync --directory apps/ai-service --locked` 和 `pnpm e2e:worker:local`；脚本会写入测试数据并消费队列，不能指向共享环境。
+默认本地覆盖配置只监听回环地址，PostgreSQL 使用 15432、Redis 使用 16379、MinIO 使用 9000。已有 `.env` 需自行核对端口、桶名和凭据。上述初始化不开放匿名读取。仅在隔离测试环境执行 `uv sync --directory apps/ai-service --locked --extra dev` 和 `pnpm e2e:worker:local`；脚本会写入测试数据、核对公开查字接口并消费队列，不能指向共享环境。
 
 `db:migrate` 使用适合已有环境和 CI 的 `prisma migrate deploy`，不会创建迁移或要求开发库重置。只有在明确开发新 schema 迁移时才运行 `pnpm --filter @calligraphy/api db:migrate:dev`，并先确认它指向可重建的开发数据库。
 
