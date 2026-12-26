@@ -69,6 +69,79 @@ function selectedInput(uploadRequestId = "mobile-request-1") {
 describe("mobile artwork draft", () => {
   const owner = "anonymous-1";
   const baseUrl = "https://api.example.test/v1";
+  it("reopens the original repeat before completion and again before polling after restart", async () => {
+    const store = new MemoryDraftStore();
+    const draft = await saveArtworkDraft(store, selectedInput());
+    const calls: string[] = [];
+    const original = {
+      id: "repeat",
+      character: "永",
+      master: { glyphId: "glyph" },
+    };
+    async function launch(practiceId?: string, returnedId = "repeat") {
+      let checkpoint: UploadCheckpoint | null = null;
+      await restoreArtworkDraft(store, async (p) => {
+        checkpoint = p;
+        return true;
+      });
+      return resumeSubmission({
+        baseUrl,
+        token: "token",
+        signal: new AbortController().signal,
+        requestId: draft.uploadRequestId,
+        checkpoint,
+        practiceId,
+        attempts: 1,
+        transfer: async () => {
+          calls.push("PUT");
+          return "upload";
+        },
+        save: async (next) => {
+          assert.equal(next?.practiceId, original.id);
+          assert.ok(next);
+          await savePendingUpload(store, draft, { ...next, owner, baseUrl });
+        },
+        restorePractice: (p) => {
+          assert.deepEqual(p, original);
+          calls.push("restore");
+        },
+        onConfirmed: async () => {},
+        fetcher: async (url) => {
+          const path = String(url).slice(baseUrl.length);
+          calls.push(path);
+          if (path === "/practices/repeat")
+            return Response.json({ ...original, id: returnedId });
+          if (
+            calls.length === 2 ||
+            (path === "/artworks/art" &&
+              calls.filter((p) => p === path).length === 1)
+          )
+            throw new Error("offline");
+          return Response.json({
+            artworkId: "art",
+            analysis: { status: "PASSED" },
+          });
+        },
+      });
+    }
+    await assert.rejects(launch("repeat"), /offline/);
+    await assert.rejects(launch("another"), /不一致/);
+    await assert.rejects(launch(undefined, "another"), /核对/);
+    await assert.rejects(launch(), /offline/);
+    assert.equal((await launch()).analysis?.status, "PASSED");
+    assert.deepEqual(calls, [
+      "PUT",
+      "/uploads/upload/complete",
+      "/practices/repeat",
+      "/practices/repeat",
+      "restore",
+      "/uploads/upload/complete",
+      "/artworks/art",
+      "/practices/repeat",
+      "restore",
+      "/artworks/art",
+    ]);
+  });
   it("resumes after two restarts without another PUT or duplicate confirmation after success", async () => {
     const store = new MemoryDraftStore();
     const draft = await saveArtworkDraft(store, selectedInput());

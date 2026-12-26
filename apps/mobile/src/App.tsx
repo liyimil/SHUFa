@@ -421,6 +421,11 @@ export default function App() {
   const [favoriteLibrary, setFavoriteLibrary] =
     useState<FavoriteLibrary | null>(null);
   const [favoritesVisible, setFavoritesVisible] = useState(false);
+  const [pendingFavorite, setPendingFavorite] = useState<{
+    practiceId: string;
+    owner: string;
+    glyphId: string;
+  } | null>(null);
   const [favoritesLoading, setFavoritesLoading] = useState(false);
   const [favoriteGroupName, setFavoriteGroupName] = useState("");
   const [privacy, setPrivacy] = useState<PrivacyPreferences | null>(null);
@@ -453,9 +458,11 @@ export default function App() {
           setUploadState("error");
           if (restored.stage === "analysis") setArtworkId(restored.id);
           setStatusMessage(
-            restored.stage === "analysis"
-              ? "上次作品已上传，请重新查询质检结果，无需再传图片。"
-              : "上次图片已传输，请重试确认上传，无需再传图片。",
+            restored.practiceId
+              ? "已恢复复练进度。继续时会先核对原练习记录，无需重新传图。"
+              : restored.stage === "analysis"
+                ? "上次作品已上传，请重新查询质检结果，无需再传图片。"
+                : "上次图片已传输，请重试确认上传，无需再传图片。",
           );
           return;
         }
@@ -674,6 +681,7 @@ export default function App() {
 
   function chooseFavorite(item: FavoriteGlyphItem): void {
     const applySelection = (): void => {
+      if (activeUploadRunRef.current) return;
       if (practice) {
         void clearArtworkDraft(artworkDraftStore);
         setPractice(null);
@@ -726,6 +734,7 @@ export default function App() {
   }
 
   function openHistoricalPractice(item: PracticeView): void {
+    if (activeUploadRunRef.current) return;
     void clearArtworkDraft(artworkDraftStore);
     setPractice(item);
     clearCatalog();
@@ -1046,7 +1055,12 @@ export default function App() {
     advised: PracticeView,
     completesRepeatLoop: boolean,
   ): void {
-    setPractice(advised);
+    setPractice((current) =>
+      current?.id === advised.id &&
+      current.attempts.at(-1)?.artworkId === advised.attempts.at(-1)?.artworkId
+        ? advised
+        : current,
+    );
     const latestAttempt = advised.attempts.at(-1);
     if (usableAdvice(latestAttempt)) {
       trackEvent("ADVICE_VIEWED", advised.id);
@@ -1124,6 +1138,12 @@ export default function App() {
         signal: run.controller.signal,
         requestId: artwork.uploadRequestId,
         checkpoint,
+        practiceId: practice?.id,
+        restorePractice: (original) => {
+          setPractice(original);
+          setCharacterInput(original.character);
+          clearCatalog();
+        },
         save: async (next) => {
           uploadCheckpointRef.current = next;
           uploadOwnerRef.current = next ? owner : null;
@@ -1132,18 +1152,16 @@ export default function App() {
             run.uploadId = null;
             setUploadState("analyzing");
           }
-          if (!practice) {
-            try {
-              if (next)
-                await savePendingUpload(artworkDraftStore, artwork, {
-                  ...next,
-                  owner,
-                  baseUrl: apiBaseUrl,
-                });
-              else await updateArtworkDraft(artworkDraftStore, artwork);
-            } catch {
-              draftStateWarning = " 本机未能保存进度，请勿退出应用。";
-            }
+          try {
+            if (next)
+              await savePendingUpload(artworkDraftStore, artwork, {
+                ...next,
+                owner,
+                baseUrl: apiBaseUrl,
+              });
+            else await updateArtworkDraft(artworkDraftStore, artwork);
+          } catch {
+            draftStateWarning = " 本机未能保存进度，请勿退出应用。";
           }
         },
         transfer: async () => {
@@ -1187,14 +1205,6 @@ export default function App() {
         },
         onConfirmed: async (id) => {
           setArtworkId(id);
-          if (practice) {
-            try {
-              await markArtworkDraftSubmitted(artworkDraftStore, artwork);
-            } catch {
-              draftStateWarning =
-                " 本机草稿状态未能更新；若重启后再次出现，请先放弃草稿，不要重复提交。";
-            }
-          }
           trackEvent("ARTWORK_UPLOAD_COMPLETED");
           setStatusMessage("作品已安全上传，正在检查清晰度和裁切…");
         },
@@ -1202,10 +1212,9 @@ export default function App() {
       if (run.cancelRequested) return;
       const quality = analysis.analysis;
       if (
-        !practice &&
-        (quality?.status === "PASSED" ||
-          quality?.status === "NEEDS_RETAKE" ||
-          quality?.status === "FAILED")
+        quality?.status === "PASSED" ||
+        quality?.status === "NEEDS_RETAKE" ||
+        quality?.status === "FAILED"
       ) {
         try {
           await markArtworkDraftSubmitted(artworkDraftStore, artwork);
@@ -1393,7 +1402,18 @@ export default function App() {
     setIsSearching(true);
     setStatusMessage("正在检索已审核的名家同字范字…");
     try {
-      const accessToken = await getAccessToken();
+      const { accessToken, owner } = await getIdentity();
+      const checkpoint = uploadCheckpointRef.current;
+      if (
+        !checkpoint ||
+        checkpoint.stage !== "analysis" ||
+        checkpoint.id !== artworkId ||
+        checkpoint.practiceId !== practice?.id ||
+        owner !== uploadOwnerRef.current
+      ) {
+        setStatusMessage("当前账号或练习已变化，请重新选择作品。");
+        return;
+      }
       if (practice) {
         await confirmArtworkCharacter(
           apiBaseUrl,
@@ -1493,30 +1513,87 @@ export default function App() {
   }
 
   async function savePractice(): Promise<void> {
-    if (!artworkId || !selectedGlyph || isSearching) return;
+    if (
+      !artworkId ||
+      !selectedGlyph ||
+      isSearching ||
+      practice ||
+      uploadState !== "passed"
+    )
+      return;
     setIsSearching(true);
     try {
-      const accessToken = await getAccessToken();
+      const { accessToken, owner } = await getIdentity();
+      const checkpoint = uploadCheckpointRef.current;
+      if (
+        !checkpoint ||
+        checkpoint.stage !== "analysis" ||
+        checkpoint.id !== artworkId ||
+        checkpoint.practiceId ||
+        owner !== uploadOwnerRef.current
+      ) {
+        setStatusMessage("当前账号或练习已变化，请重新选择作品。");
+        return;
+      }
       const saved = await createPractice(
         apiBaseUrl,
         accessToken,
         artworkId,
         selectedGlyph.id,
       );
-      await favoriteGlyph(apiBaseUrl, accessToken, selectedGlyph.id);
       setPractice(saved);
+      setCurrentArtworkSaved(true);
+      setPendingFavorite(null);
       trackEvent("PRACTICE_CREATED", saved.id);
       void waitForPracticeAdvice(apiBaseUrl, accessToken, saved.id)
         .then((advised) => applyPracticeAnalysisResult(advised, false))
         .catch(() => undefined);
-      setCurrentArtworkSaved(true);
-      setStatusMessage(
-        "练习记录已保存，范字也已收藏。你可以再写一次或主动分享。",
-      );
+      try {
+        await favoriteGlyph(apiBaseUrl, accessToken, selectedGlyph.id);
+        setStatusMessage(
+          "练习记录已保存，范字也已收藏。你可以再写一次或主动分享。",
+        );
+      } catch {
+        setPendingFavorite({
+          practiceId: saved.id,
+          owner,
+          glyphId: selectedGlyph.id,
+        });
+        setStatusMessage(
+          "练习记录已保存，范字收藏尚未确认。可在练习记录中单独重试收藏。",
+        );
+      }
     } catch (error: unknown) {
       setStatusMessage(error instanceof Error ? error.message : "保存失败。");
     } finally {
       setIsSearching(false);
+    }
+  }
+
+  async function retryFavorite(): Promise<void> {
+    if (
+      !pendingFavorite ||
+      favoritesLoading ||
+      practice?.id !== pendingFavorite.practiceId ||
+      practice.master.glyphId !== pendingFavorite.glyphId
+    )
+      return;
+    setFavoritesLoading(true);
+    try {
+      const { accessToken, owner } = await getIdentity();
+      if (owner !== pendingFavorite.owner) {
+        setStatusMessage("当前账号已变化，无法继续上次收藏。");
+        return;
+      }
+      await favoriteGlyph(apiBaseUrl, accessToken, pendingFavorite.glyphId);
+      setPendingFavorite((current) =>
+        current === pendingFavorite ? null : current,
+      );
+      setStatusMessage("范字已收藏。");
+    } catch {
+      setStatusMessage("收藏尚未确认，稍后可重试。练习记录已保存。");
+    } finally {
+      setFavoritesLoading(false);
     }
   }
 
@@ -2954,7 +3031,7 @@ export default function App() {
                 </Text>
               </View>
             ) : null}
-            {!practice && uploadState !== "fallback" ? (
+            {!practice && uploadState === "passed" ? (
               <Pressable
                 accessibilityRole="button"
                 disabled={isSearching}
@@ -3019,6 +3096,19 @@ export default function App() {
               临写范字：{practice.master.calligrapherName}《
               {practice.master.workTitle}》
             </Text>
+            {pendingFavorite?.practiceId === practice.id &&
+            pendingFavorite.glyphId === practice.master.glyphId ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={favoritesLoading}
+                onPress={retryFavorite}
+                style={styles.secondaryButton}
+              >
+                <Text style={styles.secondaryButtonText}>
+                  {favoritesLoading ? "收藏处理中…" : "重试收藏范字"}
+                </Text>
+              </Pressable>
+            ) : null}
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               <View style={styles.attemptRow}>
                 {practice.master.imageUrl ? (

@@ -1,6 +1,8 @@
 import {
   ApiRequestError,
   completeArtworkUpload,
+  getPractice,
+  type PracticeView,
   waitForArtworkAnalysis,
 } from "./api";
 
@@ -9,6 +11,7 @@ export interface UploadCheckpoint {
   requestId: string;
   stage: "confirm" | "analysis";
   id: string;
+  practiceId?: string;
 }
 
 export async function resumeSubmission(input: {
@@ -17,6 +20,8 @@ export async function resumeSubmission(input: {
   token: string;
   signal: AbortSignal;
   checkpoint: UploadCheckpoint | null;
+  practiceId?: string;
+  restorePractice?: (practice: PracticeView) => void;
   transfer: () => Promise<string>;
   save: (checkpoint: UploadCheckpoint | null) => void | Promise<void>;
   onConfirmed: (artworkId: string) => Promise<void>;
@@ -24,9 +29,31 @@ export async function resumeSubmission(input: {
   attempts?: number;
 }) {
   let current = input.checkpoint;
+  if (
+    current &&
+    current.requestId === input.requestId &&
+    current.practiceId !== input.practiceId
+  ) {
+    if (!current.practiceId || input.practiceId || !input.restorePractice)
+      throw new Error("当前练习与上传记录不一致。");
+    const original = await getPractice(
+      input.baseUrl,
+      input.token,
+      current.practiceId,
+      input.fetcher,
+    );
+    if (
+      original.id !== current.practiceId ||
+      !original.character ||
+      !original.master?.glyphId
+    )
+      throw new Error("无法核对原练习记录。");
+    input.restorePractice(original);
+  }
   if (!current || current.requestId !== input.requestId) {
     const uploadId = await input.transfer();
     current = { requestId: input.requestId, stage: "confirm", id: uploadId };
+    if (input.practiceId) current.practiceId = input.practiceId;
     await input.save(current);
   }
   if (current.stage === "confirm") {
@@ -39,7 +66,7 @@ export async function resumeSubmission(input: {
         input.signal,
       );
       current = {
-        requestId: input.requestId,
+        ...current,
         stage: "analysis",
         id: result.artworkId,
       };
