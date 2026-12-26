@@ -2,7 +2,7 @@ import { authenticityLabels } from "@calligraphy/api-contract";
 import * as ImagePicker from "expo-image-picker";
 import * as SecureStore from "expo-secure-store";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   Alert,
   type GestureResponderEvent,
@@ -59,6 +59,7 @@ import {
   submitAdviceFeedback,
   submitFeedback,
   type PracticeView,
+  switchPracticeGlyph,
   type PrivacyPreferences,
   type ProductEventName,
   trackProductEvent,
@@ -67,6 +68,8 @@ import {
   placeFavoriteGlyph,
   unfavoriteGlyph,
   waitForPracticeAdvice,
+  PracticeChangedError,
+  hasPendingAdvice,
 } from "./api";
 import { resumeSubmission, type UploadCheckpoint } from "./upload-resume";
 import {
@@ -425,6 +428,10 @@ export default function App() {
     [],
   );
   const [practice, setPractice] = useState<PracticeView | null>(null);
+  const [switching, setSwitching] = useState(false);
+  const [alternatives, setAlternatives] = useState<CatalogGlyph[] | null>(null);
+  const [switchMessage, setSwitchMessage] = useState("");
+  const switchLock = useRef(false);
   const [currentArtworkSaved, setCurrentArtworkSaved] = useState(false);
   const [activeShareId, setActiveShareId] = useState<string | null>(null);
   const revokedIds = useRef(new Set<string>());
@@ -1092,30 +1099,168 @@ export default function App() {
       .catch(() => undefined);
   }
 
-  function applyPracticeAnalysisResult(
-    advised: PracticeView,
-    completesRepeatLoop: boolean,
-  ): void {
-    if (advised.attempts.some((a) => revokedIds.current.has(a.artworkId)))
+  const [adviceRetry, setAdviceRetry] = useState(0);
+  type QueryOutcome = "waiting" | "offline" | "changed";
+  const queryKey = useMemo(
+    () => ({ session: practice?.id, retry: adviceRetry }),
+    [practice, adviceRetry],
+  );
+  const [outcome, setOutcome] = useState<{
+    key: typeof queryKey;
+    status: QueryOutcome;
+  } | null>(null);
+  const adviceQuery = outcome?.key === queryKey ? outcome.status : "loading";
+  const adviceToken = useEffectEvent(getAccessToken);
+  const recordAdviceEvent = useEffectEvent(trackEvent);
+  const pendingAdviceEvents = useRef(new Set<string>());
+  useEffect(() => {
+    const latest = practice?.attempts.at(-1);
+    if (!practice || !latest || revokedIds.current.has(latest.artworkId))
       return;
-    setPractice((current) =>
-      current?.id === advised.id &&
-      current.attempts.at(-1)?.artworkId === advised.attempts.at(-1)?.artworkId
-        ? advised
-        : current,
-    );
-    const latestAttempt = advised.attempts.at(-1);
-    if (usableAdvice(latestAttempt)) {
-      trackEvent("ADVICE_VIEWED", advised.id);
-      if (completesRepeatLoop && advised.attempts.length >= 2) {
-        trackEvent("PRACTICE_COMPLETED", advised.id);
-      }
-      return;
+    if (
+      usableAdvice(latest) &&
+      pendingAdviceEvents.current.delete(latest.artworkId)
+    ) {
+      recordAdviceEvent("ADVICE_VIEWED", practice.id);
+      if (practice.attempts.length >= 2)
+        recordAdviceEvent("PRACTICE_COMPLETED", practice.id);
     }
-    if (latestAttempt?.analysis?.status === "FAILED") {
-      setStatusMessage(
-        "结构分析暂时失败，练习记录已保留；仍可使用手动中心线和叠加对比。",
+    if (!hasPendingAdvice(practice) || !practice.master.imageUrl) return;
+    const controller = new AbortController();
+    let active = true;
+    const setAdviceQuery = (status: QueryOutcome) =>
+      setOutcome({ key: queryKey, status });
+    const timeout = setTimeout(() => {
+      controller.abort();
+      if (active) setAdviceQuery("offline");
+    }, 30000);
+    void adviceToken()
+      .then((token) =>
+        waitForPracticeAdvice(apiBaseUrl, token, practice.id, 20, fetch, {
+          signal: controller.signal,
+          expected: practice,
+        }),
+      )
+      .then((result) => {
+        if (!active || controller.signal.aborted) return;
+        if (result.attempts.some((a) => revokedIds.current.has(a.artworkId))) {
+          setAdviceQuery("changed");
+          return;
+        }
+        if (
+          hasPendingAdvice(result) &&
+          !result.attempts.some(
+            (row, index) => row.advice && !practice.attempts[index]?.advice,
+          )
+        ) {
+          setAdviceQuery("waiting");
+          return;
+        }
+        setPractice((current) => (current === practice ? result : current));
+        setPracticeHistory((items) =>
+          items.map((item) => (item.id === practice.id ? result : item)),
+        );
+        setHistoricalComparison((items) =>
+          items.flatMap((item) => {
+            if (item.practiceId !== practice.id) return [item];
+            const attempt = result.attempts.find(
+              (a) => a.artworkId === item.artworkId,
+            );
+            return attempt ? [{ ...item, attempt, master: result.master }] : [];
+          }),
+        );
+      })
+      .catch((error: unknown) => {
+        if (active)
+          setAdviceQuery(
+            error instanceof PracticeChangedError ? "changed" : "offline",
+          );
+      })
+      .finally(() => clearTimeout(timeout));
+    return () => {
+      active = false;
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [practice, queryKey]);
+
+  async function changeReference(target?: CatalogGlyph): Promise<void> {
+    if (
+      !practice ||
+      switchLock.current ||
+      isSearching ||
+      activeUploadRunRef.current ||
+      deletingRef.current
+    )
+      return;
+    switchLock.current = true;
+    setSwitching(true);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20000);
+    const boundedFetch: typeof fetch = (url, init) =>
+      fetch(url, { ...init, signal: controller.signal });
+    setSwitchMessage(target ? "正在切换范字…" : "正在查找同字范字…");
+    try {
+      if (!target) {
+        const catalog = await fetchCatalog(
+          apiBaseUrl,
+          practice.character,
+          {},
+          boundedFetch,
+        );
+        const choices =
+          catalog.canonicalCharacter === practice.character
+            ? catalog.glyphs.filter(
+                (g) => g.image && g.id !== practice.master.glyphId,
+              )
+            : [];
+        setAlternatives(choices);
+        setSwitchMessage(
+          choices.length
+            ? "选择新范字后，本条记录中的所有练习都会重新分析，原结构提示将被替换。"
+            : "暂时没有其他可用的同字范字。",
+        );
+        return;
+      }
+      const result = await switchPracticeGlyph(
+        apiBaseUrl,
+        await getAccessToken(),
+        practice,
+        target.id,
+        boundedFetch,
       );
+      const updated = visiblePractice(result);
+      setPractice(updated);
+      setPracticeHistory((items) =>
+        items.map((item) => (item.id === practice.id ? updated : item)),
+      );
+      setHistoricalComparison((items) =>
+        items.filter((item) => item.practiceId !== practice.id),
+      );
+      clearCatalog();
+      if (updated.master.imageUrl) setSelectedGlyph(target);
+      resetComparison();
+      setPendingFavorite(null);
+      setAlternatives(null);
+      setStatusMessage("已切换范字，结构提示将按新范字重新生成。");
+    } catch {
+      setAlternatives([]);
+      setSwitchMessage(
+        target
+          ? "无法确认切换结果，请关闭后重新打开练习历史核对。"
+          : "暂时无法读取范字，请关闭后重试。",
+      );
+      if (target) {
+        clearCatalog();
+        setPractice(null);
+        setPracticeHistory([]);
+        setHistoricalComparison([]);
+        setHistoryVisible(false);
+      }
+    } finally {
+      clearTimeout(timeout);
+      switchLock.current = false;
+      setSwitching(false);
     }
   }
 
@@ -1466,10 +1611,8 @@ export default function App() {
           practice.id,
           artworkId,
         );
+        pendingAdviceEvents.current.add(artworkId);
         setPractice(visiblePractice(updated));
-        void waitForPracticeAdvice(apiBaseUrl, accessToken, updated.id)
-          .then((advised) => applyPracticeAnalysisResult(advised, true))
-          .catch(() => undefined);
         setCurrentArtworkSaved(true);
         setStatusMessage(
           `第 ${updated.attempts.length} 次练习已保存，可以查看前后变化。`,
@@ -1579,13 +1722,11 @@ export default function App() {
         artworkId,
         selectedGlyph.id,
       );
+      pendingAdviceEvents.current.add(artworkId);
       setPractice(visiblePractice(saved));
       setCurrentArtworkSaved(true);
       setPendingFavorite(null);
       trackEvent("PRACTICE_CREATED", saved.id);
-      void waitForPracticeAdvice(apiBaseUrl, accessToken, saved.id)
-        .then((advised) => applyPracticeAnalysisResult(advised, false))
-        .catch(() => undefined);
       try {
         await favoriteGlyph(apiBaseUrl, accessToken, selectedGlyph.id);
         setStatusMessage(
@@ -1751,6 +1892,7 @@ export default function App() {
         onRevoked: () => {
           if (revokedIds.current.has(id)) return;
           revokedIds.current.add(id);
+          pendingAdviceEvents.current.delete(id);
           setPractice((current) =>
             current ? withoutArtwork(current, id) : null,
           );
@@ -1814,6 +1956,12 @@ export default function App() {
   const latestAdviceLowConfidence =
     latestAttempt?.advice?.status === "LOW_CONFIDENCE";
   const latestStructureAdvice = usableAdvice(latestAttempt);
+  const guideAdvice =
+    artworkId &&
+    latestAttempt?.artworkId === artworkId &&
+    selectedGlyph?.id === practice?.master.glyphId
+      ? latestStructureAdvice
+      : null;
   const repeat = practice?.master.imageUrl
     ? repeatReview(practice.attempts)
     : null;
@@ -1822,6 +1970,78 @@ export default function App() {
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="dark" />
+      <Modal
+        visible={switching || alternatives !== null}
+        animationType="slide"
+        onRequestClose={() => {
+          if (!switchLock.current) setAlternatives(null);
+        }}
+      >
+        <SafeAreaView style={styles.safeArea}>
+          <ScrollView contentContainerStyle={styles.container}>
+            <Text style={styles.sectionTitle}>切换参照范字</Text>
+            <Text accessibilityLiveRegion="polite" style={styles.helperText}>
+              {switchMessage}
+            </Text>
+            {!switching &&
+              alternatives?.map((glyph) => (
+                <Pressable
+                  key={glyph.id}
+                  accessibilityRole="button"
+                  style={styles.glyphCard}
+                  onPress={() =>
+                    Alert.alert(
+                      "切换并重新分析？",
+                      `改用${glyph.calligrapher.name}《${glyph.work.title}》后，现有结构提示将被替换。练习原图和顺序不变。`,
+                      [
+                        { text: "取消", style: "cancel" },
+                        {
+                          text: "确认切换",
+                          onPress: () => void changeReference(glyph),
+                        },
+                      ],
+                    )
+                  }
+                >
+                  {glyph.image ? (
+                    <Image
+                      source={{ uri: glyph.image.url }}
+                      resizeMode="contain"
+                      style={styles.glyphThumbnail}
+                    />
+                  ) : null}
+                  <View style={styles.glyphMeta}>
+                    <Text style={styles.glyphTitle}>
+                      {glyph.calligrapher.name}《{glyph.work.title}》
+                    </Text>
+                    <Text style={styles.helperText}>
+                      {glyph.edition.name} ·{" "}
+                      {authenticityLabels[glyph.authenticityGrade]}
+                    </Text>
+                    <Text style={styles.sourceText}>
+                      {[
+                        glyph.rights.sourceName,
+                        glyph.rights.attributionText,
+                        glyph.rights.licenseName,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </Text>
+                  </View>
+                </Pressable>
+              ))}
+            {!switching ? (
+              <Pressable
+                accessibilityRole="button"
+                style={styles.secondaryButton}
+                onPress={() => setAlternatives(null)}
+              >
+                <Text style={styles.secondaryButtonText}>关闭</Text>
+              </Pressable>
+            ) : null}
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
       <Modal
         animationType="slide"
         onRequestClose={cancelArtworkCrop}
@@ -2929,10 +3149,10 @@ export default function App() {
                     source={{ uri: artwork.uri }}
                     style={styles.overlayImage}
                   />
-                  {guidesVisible && latestStructureAdvice ? (
+                  {guidesVisible && guideAdvice ? (
                     <StructureGuide
                       color="#2E7D5B"
-                      metrics={latestStructureAdvice.user}
+                      metrics={guideAdvice.user}
                     />
                   ) : null}
                   <View
@@ -2954,10 +3174,10 @@ export default function App() {
                       source={{ uri: selectedGlyph.image.url }}
                       style={styles.overlayImage}
                     />
-                    {guidesVisible && latestStructureAdvice ? (
+                    {guidesVisible && guideAdvice ? (
                       <StructureGuide
                         color="#B54232"
-                        metrics={latestStructureAdvice.master}
+                        metrics={guideAdvice.master}
                       />
                     ) : null}
                   </View>
@@ -3052,7 +3272,7 @@ export default function App() {
                     value={guidesVisible}
                   />
                 </View>
-                {guidesVisible && !latestStructureAdvice ? (
+                {guidesVisible && !guideAdvice ? (
                   <Text style={styles.helperText}>
                     {latestAdviceLowConfidence
                       ? "本次图像结构测量置信度不足，仅保留手动中心线和叠加对比。"
@@ -3181,6 +3401,18 @@ export default function App() {
               临写范字：{practice.master.calligrapherName}《
               {practice.master.workTitle}》
             </Text>
+            {latestAttempt &&
+            !isSearching &&
+            !cleanup?.busy &&
+            (!artwork || currentArtworkSaved) ? (
+              <Pressable
+                accessibilityRole="button"
+                style={styles.secondaryButton}
+                onPress={() => void changeReference()}
+              >
+                <Text style={styles.secondaryButtonText}>切换参照范字</Text>
+              </Pressable>
+            ) : null}
             {pendingFavorite?.practiceId === practice.id &&
             pendingFavorite.glyphId === practice.master.glyphId ? (
               <Pressable
@@ -3261,11 +3493,45 @@ export default function App() {
                   </View>
                 ))}
               </View>
-            ) : (
+            ) : latestAttempt.advice ||
+              latestAttempt.analysis?.status === "FAILED" ? (
               <Text style={styles.helperText}>
                 {reviewMessage(latestAttempt)}
               </Text>
-            )}
+            ) : null}
+            {hasPendingAdvice(practice) ? (
+              !practice.master.imageUrl ? (
+                <Text style={styles.helperText}>
+                  当前范字暂不可用，请切换参照范字后再分析。
+                </Text>
+              ) : (
+                <View style={styles.adviceCard}>
+                  <Text
+                    accessibilityLiveRegion="polite"
+                    style={styles.helperText}
+                  >
+                    {adviceQuery === "offline"
+                      ? "暂时无法读取结构提示。练习已保存，恢复网络后可以重新查询。"
+                      : adviceQuery === "changed"
+                        ? "练习记录已变化，请重新打开练习历史。"
+                        : adviceQuery === "waiting"
+                          ? "结构分析还未完成，稍后可以重新查询，无需重新拍照。"
+                          : "正在查询结构提示…"}
+                  </Text>
+                  {adviceQuery !== "loading" && adviceQuery !== "changed" ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      style={styles.secondaryButton}
+                      onPress={() => setAdviceRetry((value) => value + 1)}
+                    >
+                      <Text style={styles.secondaryButtonText}>
+                        重新查询结构提示
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              )
+            ) : null}
             <View style={styles.practiceActions}>
               <Pressable
                 accessibilityRole="button"

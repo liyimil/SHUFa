@@ -29,7 +29,198 @@ import {
   waitForArtworkAnalysis,
   waitForArtworkDeletion,
   waitForPracticeAdvice,
+  PracticeChangedError,
+  switchPracticeGlyph,
+  type PracticeView,
 } from "../src/api";
+
+const pendingPractice: PracticeView = {
+  id: "session",
+  character: "永",
+  createdAt: "",
+  master: {
+    glyphId: "glyph",
+    calligrapherName: "fixture",
+    workTitle: "fixture",
+    imageUrl: null,
+  },
+  attempts: [
+    {
+      artworkId: "art",
+      sequence: 1,
+      imageUrl: "",
+      createdAt: "",
+      analysis: { status: "PENDING", failureCode: null },
+      advice: null,
+    },
+  ],
+};
+
+it("reconciles a lost switch response without repeating the mutation", async () => {
+  const calls: string[] = [];
+  const result = await switchPracticeGlyph(
+    "https://example.test",
+    "token",
+    pendingPractice,
+    "new",
+    async (url, init) => {
+      calls.push(String(init?.method));
+      assert.equal(
+        new Headers(init?.headers).get("Authorization"),
+        "Bearer token",
+      );
+      if (init?.method === "PATCH") {
+        assert.equal(
+          String(url),
+          "https://example.test/practices/session/glyph",
+        );
+        assert.deepEqual(JSON.parse(String(init.body)), { glyphId: "new" });
+        throw new Error("lost response");
+      }
+      return Response.json({
+        ...pendingPractice,
+        master: { ...pendingPractice.master, glyphId: "new" },
+      });
+    },
+  );
+  assert.equal(result.master.glyphId, "new");
+  assert.deepEqual(calls, ["PATCH", "GET"]);
+});
+
+it("rejects a switch when the glyph or attempt list does not match", async () => {
+  const updated = {
+    ...pendingPractice,
+    master: { ...pendingPractice.master, glyphId: "new" },
+  };
+  for (const invalid of [
+    pendingPractice,
+    { ...updated, attempts: [] },
+    { ...updated, id: "another" },
+  ]) {
+    await assert.rejects(
+      switchPracticeGlyph(
+        "https://example.test",
+        "token",
+        pendingPractice,
+        "new",
+        async () => Response.json(invalid),
+      ),
+      PracticeChangedError,
+    );
+  }
+});
+
+it("waits for earlier comparisons when the newest result arrives first", async () => {
+  let calls = 0;
+  const row = pendingPractice.attempts[0]!;
+  const result = await waitForPracticeAdvice(
+    "https://example.test",
+    "token",
+    "session",
+    3,
+    async () => {
+      calls++;
+      return Response.json({
+        ...pendingPractice,
+        attempts: [
+          calls === 1 ? row : { ...row, analysis: { status: "FAILED" } },
+          {
+            ...row,
+            sequence: 2,
+            artworkId: "second",
+            analysis: { status: "READY" },
+            advice: { status: "LOW_CONFIDENCE" },
+          },
+        ],
+      });
+    },
+    { delay: async () => {} },
+  );
+  assert.equal(calls, 2);
+  assert.equal(result.attempts[0]?.analysis?.status, "FAILED");
+});
+
+it("stops polling when the record, glyph or latest photo changes", async () => {
+  const expected = pendingPractice;
+  for (const change of [
+    { id: "other" },
+    { character: "水" },
+    { master: { ...expected.master, glyphId: "new" } },
+    { attempts: [] },
+    { attempts: [{ ...expected.attempts[0], artworkId: "new" }] },
+  ]) {
+    let calls = 0;
+    await assert.rejects(
+      waitForPracticeAdvice(
+        "https://example.test",
+        "token",
+        expected.id,
+        3,
+        async () => {
+          calls++;
+          return Response.json({ ...expected, ...change });
+        },
+        { expected },
+      ),
+      PracticeChangedError,
+    );
+    assert.equal(calls, 1);
+  }
+});
+
+it("bounds pending polls and permits a fresh read without a new upload", async () => {
+  const expected = pendingPractice;
+  let reads = 0;
+  const query = () =>
+    waitForPracticeAdvice(
+      "https://example.test",
+      "token",
+      expected.id,
+      2,
+      async (url, init) => {
+        assert.equal(String(url), "https://example.test/practices/session");
+        assert.equal(init?.method, "GET");
+        reads++;
+        return Response.json(
+          reads < 3
+            ? expected
+            : {
+                ...expected,
+                attempts: [
+                  {
+                    ...expected.attempts[0],
+                    analysis: { status: "READY" },
+                    advice: { status: "LOW_CONFIDENCE" },
+                  },
+                ],
+              },
+        );
+      },
+      { expected, delay: async () => {} },
+    );
+  assert.equal((await query()).attempts[0]?.analysis?.status, "PENDING");
+  assert.equal((await query()).attempts[0]?.advice?.status, "LOW_CONFIDENCE");
+  assert.equal(reads, 3);
+});
+
+it("ignores a late response on a cancelled practice query", async () => {
+  const controller = new AbortController();
+  await assert.rejects(
+    waitForPracticeAdvice(
+      "https://example.test",
+      "token",
+      "session",
+      1,
+      async (_url, init) => {
+        assert.equal(init?.signal, controller.signal);
+        controller.abort();
+        return Response.json(pendingPractice);
+      },
+      { signal: controller.signal, expected: pendingPractice },
+    ),
+    { name: "AbortError" },
+  );
+});
 
 it("keeps ranked choices separate from the corrected character used by public search", async () => {
   const base = "https://api.example.test/api/v1";

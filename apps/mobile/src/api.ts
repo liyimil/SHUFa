@@ -625,15 +625,63 @@ export async function createPracticeShare(
   );
 }
 
+export async function switchPracticeGlyph(
+  baseUrl: string,
+  token: string,
+  current: PracticeView,
+  glyphId: string,
+  fetcher: Fetcher = fetch,
+): Promise<PracticeView> {
+  if (!glyphId || current.master.glyphId === glyphId)
+    throw new Error("请选择不同的范字。");
+  const body: operations["PracticeController_switchGlyph"]["requestBody"]["content"]["application/json"] =
+    { glyphId };
+  let result: PracticeView;
+  try {
+    result = await requestJson<PracticeView>(
+      `${normalizeApiBaseUrl(baseUrl)}/practices/${encodeURIComponent(current.id)}/glyph`,
+      {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      },
+      fetcher,
+    );
+  } catch (error) {
+    // A lost response may follow a committed switch. Never replay the mutation automatically.
+    const persisted = await getPractice(baseUrl, token, current.id, fetcher);
+    if (persisted.master.glyphId !== glyphId) throw error;
+    result = persisted;
+  }
+  if (
+    result.id !== current.id ||
+    result.master.glyphId !== glyphId ||
+    result.character !== current.character ||
+    result.attempts.length !== current.attempts.length ||
+    result.attempts.some(
+      (attempt, i) =>
+        attempt.artworkId !== current.attempts[i]?.artworkId ||
+        attempt.sequence !== current.attempts[i]?.sequence,
+    )
+  )
+    throw new PracticeChangedError("练习记录已变化，请重新打开练习历史。");
+  return result;
+}
+
 export function getPractice(
   apiBaseUrl: string,
   accessToken: string,
   sessionId: string,
   fetcher: Fetcher = fetch,
+  signal?: AbortSignal,
 ): Promise<PracticeView> {
   return requestJson(
     `${normalizeApiBaseUrl(apiBaseUrl)}/practices/${encodeURIComponent(sessionId)}`,
     {
+      signal,
       headers: { Authorization: `Bearer ${accessToken}` },
       method: "GET",
     },
@@ -696,23 +744,56 @@ export function updatePrivacyPreferences(
   );
 }
 
+export class PracticeChangedError extends Error {}
+
+export function hasPendingAdvice(record: PracticeView): boolean {
+  return record.attempts.some(
+    (row) => !row.advice && row.analysis?.status !== "FAILED",
+  );
+}
+
 export async function waitForPracticeAdvice(
   apiBaseUrl: string,
   accessToken: string,
   sessionId: string,
   attempts = 20,
   fetcher: Fetcher = fetch,
+  options: {
+    signal?: AbortSignal;
+    expected?: PracticeView;
+    delay?: (ms: number) => Promise<void>;
+  } = {},
 ): Promise<PracticeView> {
-  let latest = await getPractice(apiBaseUrl, accessToken, sessionId, fetcher);
-  for (let attempt = 1; attempt < attempts; attempt += 1) {
-    const analysis = latest.attempts.at(-1);
-    if (analysis?.advice || analysis?.analysis?.status === "FAILED") {
-      return latest;
-    }
-    await new Promise<void>((resolve) => setTimeout(resolve, 1_000));
-    latest = await getPractice(apiBaseUrl, accessToken, sessionId, fetcher);
+  const { signal, expected } = options;
+  const delay =
+    options.delay ??
+    ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (attempt) await delay(1000);
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    const latest = await getPractice(
+      apiBaseUrl,
+      accessToken,
+      sessionId,
+      fetcher,
+      signal,
+    );
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    const row = latest.attempts.at(-1);
+    if (
+      latest.id !== sessionId ||
+      (expected &&
+        (expected.id !== sessionId ||
+          latest.character !== expected.character ||
+          latest.master.glyphId !== expected.master.glyphId ||
+          !row ||
+          row.artworkId !== expected.attempts.at(-1)?.artworkId ||
+          row.sequence !== expected.attempts.at(-1)?.sequence))
+    )
+      throw new PracticeChangedError("练习记录已变化，请重新打开练习历史。");
+    if (!hasPendingAdvice(latest) || attempt + 1 === attempts) return latest;
   }
-  return latest;
+  throw new Error("没有读取到练习记录。");
 }
 
 type AdviceCode = NonNullable<
