@@ -222,6 +222,8 @@ export class PrismaCatalogRepository implements CatalogRepository {
     const [glyphs, facetRows] = await this.prisma.$transaction([
       this.prisma.glyph.findMany({
         orderBy: [
+          // PostgreSQL AuthenticityGrade is declared in A/B/C order.
+          { authenticityGrade: "asc" },
           { beginnerWeight: "desc" },
           { imageQuality: "desc" },
           { id: "asc" },

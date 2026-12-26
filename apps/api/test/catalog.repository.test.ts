@@ -56,6 +56,27 @@ const glyphRecord = {
 };
 
 describe("PrismaCatalogRepository", () => {
+  it("orders by provenance before teaching weight, clarity and stable identifier", async () => {
+    const queries: Array<{ orderBy?: unknown }> = [];
+    const repo = new PrismaCatalogRepository({
+      character: { findFirst: async () => ({ id: "char", value: "永" }) },
+      glyph: {
+        findMany: async (query: { orderBy?: unknown }) => {
+          queries.push(query);
+          return [];
+        },
+      },
+      $transaction: (tasks: Promise<unknown>[]) => Promise.all(tasks),
+    } as never);
+    await repo.findPublishedGlyphsByCharacter("永", { scriptStyle: "REGULAR" });
+    assert.deepEqual(queries[0]?.orderBy, [
+      { authenticityGrade: "asc" },
+      { beginnerWeight: "desc" },
+      { imageQuality: "desc" },
+      { id: "asc" },
+    ]);
+  });
+
   const now = new Date("2026-07-19T00:00:00Z");
   function master(): Parameters<typeof masterImageKey>[0] {
     const crop = {

@@ -1,3 +1,4 @@
+import { authenticityLabels } from "@calligraphy/api-contract";
 import * as ImagePicker from "expo-image-picker";
 import * as SecureStore from "expo-secure-store";
 import { StatusBar } from "expo-status-bar";
@@ -2475,6 +2476,8 @@ export default function App() {
                   </Text>
                   <Text style={styles.helperText}>《{glyph.work.title}》</Text>
                   <Text style={styles.sourceText}>
+                    {authenticityLabels[glyph.authenticityGrade]}
+                    {"\n"}
                     来源：{glyph.rights.sourceName}
                   </Text>
                 </View>
@@ -2737,6 +2740,8 @@ export default function App() {
               </>
             )}
             <Text style={styles.sourceText}>
+              {authenticityLabels[selectedGlyph.authenticityGrade]}
+              {"\n"}
               范字出处：{selectedGlyph.calligrapher.name}《
               {selectedGlyph.work.title}》 ·{selectedGlyph.edition.name} ·{" "}
               {selectedGlyph.rights.sourceName}
@@ -2754,6 +2759,12 @@ export default function App() {
             {glyphDetail ? (
               <View style={styles.glyphDetailCard}>
                 <Text style={styles.glyphTitle}>范字出处详情</Text>
+                <Text style={styles.sourceText}>
+                  来源等级：{authenticityLabels[glyphDetail.authenticityGrade]}
+                  {glyphDetail.edition.holdingInstitution
+                    ? ` · ${glyphDetail.edition.holdingInstitution}`
+                    : ""}
+                </Text>
                 <Text style={styles.helperText}>
                   {glyphDetail.calligrapher.dynasty} ·{" "}
                   {glyphDetail.calligrapher.name}《{glyphDetail.work.title}》 ·{" "}

@@ -1,4 +1,7 @@
-import { apiRequestIdHint } from "@calligraphy/api-contract";
+import {
+  apiRequestIdHint,
+  authenticityLabels,
+} from "@calligraphy/api-contract";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -72,7 +75,7 @@ export default async function GlyphDetailPage({
         <div>
           {glyph.image ? (
             <img
-              alt={`${glyph.calligrapher.name}书${glyph.character}字`}
+              alt={`${glyph.calligrapher.name} · ${glyph.character}字 · ${authenticityLabels[glyph.authenticityGrade]}`}
               className="glyph-image"
               height={glyph.image.height}
               src={glyph.image.url}
@@ -94,6 +97,8 @@ export default async function GlyphDetailPage({
             </dd>
             <dt>作品</dt>
             <dd>{glyph.work.title}</dd>
+            <dt>来源等级</dt>
+            <dd>{authenticityLabels[glyph.authenticityGrade]}</dd>
             <dt>版本</dt>
             <dd>
               {glyph.edition.name}

@@ -74,6 +74,9 @@ test("查字、筛选并打开来源可追溯的范字详情", async ({ page }, 
     );
   });
   await expect(page.locator(".glyph-card")).toHaveCount(1);
+  await expect(page.locator(".glyph-card")).toContainText(
+    "B · 拓本、摹本或授权版本",
+  );
   await expect(page.getByRole("heading", { name: "欧阳询" })).toBeVisible();
   await expect(page.locator(".source-line")).toContainText(
     "来源：自动化测试夹具",
@@ -88,6 +91,7 @@ test("查字、筛选并打开来源可追溯的范字详情", async ({ page }, 
     page.getByRole("heading", { name: "永 · 欧阳询" }),
   ).toBeVisible();
   await expect(page.getByText(/测试页 1；框选坐标 x=120/)).toBeVisible();
+  await expect(page.getByText("B · 拓本、摹本或授权版本")).toBeVisible();
   await expect(page.getByText("仅用于自动化测试的合成夹具")).toBeVisible();
   await expectNoAccessibilityViolations(page);
 });
