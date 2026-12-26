@@ -116,9 +116,10 @@ async function main() {
   const ai = start(python, [
     "-m",
     "uvicorn",
-    "calligraphy_ai.main:app",
+    "worker_fixture:create_app",
+    "--factory",
     "--app-dir",
-    "apps/ai-service/src",
+    "apps/ai-service/tests",
     "--host",
     "127.0.0.1",
     "--port",
@@ -138,6 +139,7 @@ async function main() {
     "exec",
     "tsx",
     "scripts/worker-e2e.mjs",
+    "--ranked-fixture",
   ]);
 }
 

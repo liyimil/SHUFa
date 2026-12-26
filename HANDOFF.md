@@ -516,7 +516,7 @@ WEB_CACHE_INVALIDATION_URL
 
 以下均未完成：
 
-- Top-K 毛笔字识别及其持久化。
+- Top-K 毛笔字识别及其持久化。运行 `pnpm e2e:worker:local` 时，测试专用 FastAPI 工厂 `tests/worker_fixture.py` 只对一张指定的几何图执行相似度匹配，分别验证空候选与有序候选、用户确认与更正、删除清理。生产镜像不包含该工厂；不能把几何集成测试当成真实毛笔字模型或精度验收。
 - 真实授权种子字库和专业双人复核。
 - 专业部件比例/主方向规则。
 - App 真机、Staging/全链路性能和正式混沌报告；Web Lighthouse 与单 API 进程本地性能基线已经完成。

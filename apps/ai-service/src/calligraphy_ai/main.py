@@ -7,13 +7,13 @@ from time import perf_counter
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel
 
 from calligraphy_ai.component import ComponentAnalysisResult, analyze_components
 from calligraphy_ai.crop import crop_glyph_bytes
 from calligraphy_ai.quality import ImageQualityResult, InvalidImageError, analyze_image_bytes
-from calligraphy_ai.recognition import RecognitionResult, recognize_glyph
+from calligraphy_ai.recognition import RankedRecognition, RecognitionResult, recognize_glyph
 from calligraphy_ai.segmentation import SourceSegmentationResult, segment_source_bytes
 from calligraphy_ai.structure import (
     GlyphNormalizationPreview,
@@ -222,26 +222,30 @@ async def preview_glyph_normalization(
         ) from error
 
 
+type Recognizer = Callable[[bytes], RecognitionResult | RankedRecognition]
+
+
+def get_recognizer() -> Recognizer:
+    return recognize_glyph
+
+
 @app.post(
     "/v1/glyph-recognition",
-    response_model=RecognitionResult,
+    response_model=RecognitionResult | RankedRecognition,
     tags=["analysis"],
 )
 async def recognize_glyph_endpoint(
     file: Annotated[UploadFile, File()],
-) -> RecognitionResult:
-    """Degraded recognition endpoint.
-
-    Returns a DEGRADED status indicating the ML model is not yet available.
-    This allows the API to handle the response gracefully.
-    """
+    recognize: Annotated[Recognizer, Depends(get_recognizer)],
+) -> RecognitionResult | RankedRecognition:
+    """Return ranked candidates or an explicit degraded response."""
     if file.content_type not in {"image/jpeg", "image/png", "image/webp"}:
         raise HTTPException(status_code=415, detail={"code": "UNSUPPORTED_IMAGE_TYPE"})
     image_bytes = await file.read(10 * 1024 * 1024 + 1)
     if len(image_bytes) > 10 * 1024 * 1024:
         raise HTTPException(status_code=413, detail={"code": "IMAGE_TOO_LARGE"})
     try:
-        return recognize_glyph(image_bytes)
+        return recognize(image_bytes)
     except InvalidImageError as error:
         raise HTTPException(
             status_code=422,

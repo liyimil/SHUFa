@@ -122,7 +122,7 @@ async function poll(
 }
 
 // ─── Task 1: artwork-analysis ──────────────────────────────────────────────
-async function testArtworkAnalysis() {
+async function testArtworkAnalysis(ranked = false) {
   console.log(
     "\n[1/5] artwork-analysis (user upload \u2192 AI quality \u2192 callback)",
   );
@@ -142,7 +142,17 @@ async function testArtworkAnalysis() {
     log("Create anonymous session", "PASS", `userId=${userId}`);
 
     // 1b. Use a generated geometric fixture, not unlicensed calligraphy content.
-    const imageBytes = userArtworkFixture;
+    const imageBytes = ranked
+      ? execFileSync(
+          path.resolve(
+            __dirname,
+            "../../ai-service/.venv",
+            process.platform === "win32" ? "Scripts/python.exe" : "bin/python",
+          ),
+          [path.resolve(__dirname, "../../ai-service/tests/worker_fixture.py")],
+          { windowsHide: true },
+        )
+      : userArtworkFixture;
 
     // 1c. Create upload session
     const uploadRes = await fetch(`${API_BASE}/uploads`, {
@@ -227,12 +237,25 @@ async function testArtworkAnalysis() {
     );
     assert.equal(analysis.analysis.status, "PASSED");
     assert.equal(analysis.confirmedCharacter, null);
-    assert.deepEqual(analysis.analysis.recognition, {
-      status: "DEGRADED",
-      modelVersion: "degraded-v1",
-      candidates: [],
-    });
-    for (const character of ["永", "水"]) {
+    if (ranked) {
+      const recognition = analysis.analysis.recognition;
+      assert.equal(recognition.status, "AVAILABLE");
+      assert.match(recognition.modelVersion, /^e2e-shape-v1-[a-f0-9]{64}$/);
+      assert.deepEqual(
+        recognition.candidates.map((c) => c.character),
+        ["一", "丨"],
+      );
+      assert.ok(
+        recognition.candidates[0].confidence >
+          recognition.candidates[1].confidence,
+      );
+    } else
+      assert.deepEqual(analysis.analysis.recognition, {
+        status: "DEGRADED",
+        modelVersion: "degraded-v1",
+        candidates: [],
+      });
+    for (const character of ranked ? ["一", "水"] : ["永", "水"]) {
       const response = await fetch(
         `${API_BASE}/artworks/${artworkId}/character`,
         {
@@ -261,7 +284,7 @@ async function testArtworkAnalysis() {
     log(
       "Worker processed analysis and preserved recognition through manual correction",
       "PASS",
-      `status=${analysis.analysis.status}`,
+      `recognition=${analysis.analysis.recognition.status}`,
     );
 
     // Store for deletion test
@@ -989,6 +1012,9 @@ async function main() {
 
   // Task 2: artwork-deletion (depends on task 1)
   await testArtworkDeletion(artwork);
+  if (process.argv[2] === "--ranked-fixture") {
+    await testArtworkDeletion(await testArtworkAnalysis(true));
+  }
 
   // Task 3: glyph-crop
   await testGlyphCrop();
