@@ -14,18 +14,83 @@ import type {
 
 const localPublicAssetBaseUrl = "http://localhost:9000/calligraphy-public";
 
-export const catalogGlyphSelect = {
-  assets: {
-    where: { kind: { in: ["GLYPH_CROP", "THUMBNAIL"] } },
-    orderBy: { kind: "asc" },
+const publicAssets = {
+  where: { kind: { in: ["GLYPH_CROP", "THUMBNAIL"] } },
+  orderBy: [{ kind: "asc" }, { width: "desc" }, { id: "asc" }],
+  select: {
+    height: true,
+    id: true,
+    kind: true,
+    objectKey: true,
+    width: true,
+  },
+} satisfies Prisma.GlyphSelect["assets"];
+
+export const masterSelect = {
+  assets: publicAssets,
+  id: true,
+  contentStatus: true,
+  authenticityGrade: true,
+  sourceAsset: {
     select: {
-      height: true,
-      id: true,
-      kind: true,
-      objectKey: true,
-      width: true,
+      rightsRecord: {
+        select: {
+          status: true,
+          validFrom: true,
+          validUntil: true,
+          maxPublicWidth: true,
+        },
+      },
+      edition: {
+        select: {
+          isActive: true,
+          work: {
+            select: {
+              isActive: true,
+              calligrapher: { select: { name: true, isActive: true } },
+              title: true,
+            },
+          },
+        },
+      },
     },
   },
+} satisfies Prisma.GlyphSelect;
+
+type MasterRow = Prisma.GlyphGetPayload<{ select: typeof masterSelect }>;
+
+function publicAsset(assets: MasterRow["assets"], maximumWidth: number | null) {
+  return assets.find(
+    (asset) =>
+      (asset.kind === "GLYPH_CROP" || asset.kind === "THUMBNAIL") &&
+      asset.width > 0 &&
+      asset.height > 0 &&
+      (maximumWidth === null || asset.width <= maximumWidth),
+  );
+}
+
+// Historical records survive withdrawal, but their image must not be reissued.
+export function masterImageKey(
+  glyph: MasterRow,
+  now = new Date(),
+): string | null {
+  const { edition, rightsRecord: rights } = glyph.sourceAsset;
+  if (
+    glyph.contentStatus !== "PUBLISHED" ||
+    glyph.authenticityGrade === "D_AI_GENERATED" ||
+    !edition.isActive ||
+    !edition.work.isActive ||
+    !edition.work.calligrapher.isActive ||
+    rights.status !== "CLEARED_PUBLIC" ||
+    (rights.validFrom !== null && rights.validFrom > now) ||
+    (rights.validUntil !== null && rights.validUntil <= now)
+  )
+    return null;
+  return publicAsset(glyph.assets, rights.maxPublicWidth)?.objectKey ?? null;
+}
+
+export const catalogGlyphSelect = {
+  assets: publicAssets,
   authenticityGrade: true,
   bboxHeight: true,
   bboxWidth: true,
@@ -272,13 +337,10 @@ export class PrismaCatalogRepository implements CatalogRepository {
 }
 
 export function mapPublishedGlyph(glyph: CatalogGlyphRecord): PublishedGlyph {
-  const candidateAsset = glyph.assets[0];
-  const maximumWidth = glyph.sourceAsset.rightsRecord.maxPublicWidth;
-  const asset =
-    candidateAsset &&
-    (maximumWidth === null || candidateAsset.width <= maximumWidth)
-      ? candidateAsset
-      : undefined;
+  const asset = publicAsset(
+    glyph.assets,
+    glyph.sourceAsset.rightsRecord.maxPublicWidth,
+  );
   const assetKind = asset?.kind;
   if (glyph.authenticityGrade === "D_AI_GENERATED") {
     throw new Error(

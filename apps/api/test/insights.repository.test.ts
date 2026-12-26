@@ -18,11 +18,28 @@ const adviceRow = {
     character: { value: "永" },
     id: "session-id",
     selectedGlyph: {
-      assets: [{ objectKey: "content/glyphs/master.webp" }],
+      contentStatus: "PUBLISHED",
+      authenticityGrade: "A_ORIGINAL",
+      assets: [
+        {
+          objectKey: "content/glyphs/master.webp",
+          kind: "GLYPH_CROP",
+          width: 500,
+          height: 500,
+        },
+      ],
       sourceAsset: {
+        rightsRecord: {
+          status: "CLEARED_PUBLIC",
+          validFrom: null,
+          validUntil: null,
+          maxPublicWidth: 300,
+        },
         edition: {
+          isActive: true,
           work: {
-            calligrapher: { name: "欧阳询" },
+            isActive: true,
+            calligrapher: { name: "欧阳询", isActive: true },
             title: "九成宫醴泉铭",
           },
         },
@@ -94,6 +111,7 @@ describe("PrismaInsightsRepository", () => {
     });
 
     assert.equal(result?.review?.verdict, "APPROVED");
+    assert.equal(result?.master.imageObjectKey, null);
     assert.equal(
       (auditData as { action?: string } | null)?.action,
       "REVIEW_ADVICE",

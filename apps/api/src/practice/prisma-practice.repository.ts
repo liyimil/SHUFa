@@ -4,6 +4,8 @@ import { PrismaService } from "../database/prisma.service.js";
 import { Prisma } from "../generated/prisma/client.js";
 import {
   catalogGlyphSelect,
+  masterImageKey,
+  masterSelect,
   mapPublishedGlyph,
   publishedGlyphWhere,
 } from "../catalog/prisma-catalog.repository.js";
@@ -30,30 +32,7 @@ const practiceSelect = {
   character: { select: { value: true } },
   createdAt: true,
   id: true,
-  selectedGlyph: {
-    select: {
-      assets: {
-        orderBy: { kind: "asc" },
-        select: { objectKey: true },
-        where: { kind: { in: ["GLYPH_CROP", "THUMBNAIL"] } },
-      },
-      id: true,
-      sourceAsset: {
-        select: {
-          edition: {
-            select: {
-              work: {
-                select: {
-                  calligrapher: { select: { name: true } },
-                  title: true,
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-  },
+  selectedGlyph: { select: masterSelect },
 } satisfies Prisma.PracticeSessionSelect;
 
 type PracticeRow = Prisma.PracticeSessionGetPayload<{
@@ -79,7 +58,7 @@ function mapPractice(row: PracticeRow): PracticeRecord {
       calligrapherName:
         row.selectedGlyph.sourceAsset.edition.work.calligrapher.name,
       glyphId: row.selectedGlyph.id,
-      imageObjectKey: row.selectedGlyph.assets[0]?.objectKey ?? null,
+      imageObjectKey: masterImageKey(row.selectedGlyph),
       workTitle: row.selectedGlyph.sourceAsset.edition.work.title,
     },
   };
@@ -105,15 +84,11 @@ export class PrismaPracticeRepository implements PracticeRepository {
     const glyph = artwork
       ? await this.prisma.glyph.findFirst({
           where: {
-            characterId: artwork.confirmedCharacterId ?? undefined,
-            contentStatus: "PUBLISHED",
+            ...publishedGlyphWhere(
+              now,
+              artwork.confirmedCharacterId ?? undefined,
+            ),
             id: glyphId,
-            sourceAsset: {
-              rightsRecord: {
-                OR: [{ validUntil: null }, { validUntil: { gt: now } }],
-                status: "CLEARED_PUBLIC",
-              },
-            },
           },
           select: { id: true },
         })
@@ -810,15 +785,8 @@ export class PrismaPracticeRepository implements PracticeRepository {
 
     const glyph = await this.prisma.glyph.findFirst({
       where: {
-        characterId: session.characterId,
-        contentStatus: "PUBLISHED",
+        ...publishedGlyphWhere(now, session.characterId),
         id: glyphId,
-        sourceAsset: {
-          rightsRecord: {
-            OR: [{ validUntil: null }, { validUntil: { gt: now } }],
-            status: "CLEARED_PUBLIC",
-          },
-        },
       },
       select: { id: true },
     });

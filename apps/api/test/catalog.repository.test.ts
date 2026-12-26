@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { PrismaService } from "../src/database/prisma.service.js";
-import { PrismaCatalogRepository } from "../src/catalog/prisma-catalog.repository.js";
+import {
+  PrismaCatalogRepository,
+  masterImageKey,
+} from "../src/catalog/prisma-catalog.repository.js";
+import { PrismaPracticeRepository } from "../src/practice/prisma-practice.repository.js";
 
 const glyphRecord = {
   assets: [
@@ -52,6 +56,107 @@ const glyphRecord = {
 };
 
 describe("PrismaCatalogRepository", () => {
+  const now = new Date("2026-07-19T00:00:00Z");
+  function master(): Parameters<typeof masterImageKey>[0] {
+    const crop = {
+      height: 500,
+      width: 500,
+      kind: "GLYPH_CROP" as const,
+      objectKey: "oversized",
+      id: "crop",
+    };
+    return {
+      id: glyphRecord.id,
+      contentStatus: "PUBLISHED",
+      authenticityGrade: "A_ORIGINAL",
+      assets: [
+        crop,
+        {
+          ...crop,
+          kind: "THUMBNAIL",
+          id: "small",
+          width: 300,
+          height: 300,
+          objectKey: "small.webp",
+        },
+      ],
+      sourceAsset: {
+        rightsRecord: {
+          status: "CLEARED_PUBLIC",
+          validFrom: now,
+          validUntil: null,
+          maxPublicWidth: 300,
+        },
+        edition: {
+          isActive: true,
+          work: {
+            title: "test",
+            isActive: true,
+            calligrapher: { name: "test", isActive: true },
+          },
+        },
+      },
+    };
+  }
+
+  it("selects a permitted thumbnail at the exact width limit for catalog and practice", async () => {
+    const glyph = master();
+    assert.equal(masterImageKey(glyph, now), "small.webp");
+    const repo = new PrismaCatalogRepository({
+      glyph: {
+        findFirst: async () => ({ ...glyphRecord, assets: glyph.assets }),
+      },
+    } as never);
+    const detail = await repo.findPublishedGlyphById(glyph.id);
+    assert.equal(detail?.image?.kind, "THUMBNAIL");
+    assert.equal(detail?.image?.width, 300);
+    glyph.sourceAsset.rightsRecord.maxPublicWidth = 299;
+    assert.equal(masterImageKey(glyph, now), null);
+    glyph.sourceAsset.rightsRecord.maxPublicWidth = null;
+    assert.equal(masterImageKey(glyph, now), "oversized");
+  });
+
+  it("rechecks publication, lineage and both boundaries of the rights window", () => {
+    const glyph = master();
+    const { rightsRecord: rights, edition } = glyph.sourceAsset;
+    assert.equal(masterImageKey(glyph, new Date(now.getTime() - 1)), null);
+    rights.validUntil = now;
+    assert.equal(masterImageKey(glyph, now), null);
+    rights.validUntil = null;
+    for (const target of [edition, edition.work, edition.work.calligrapher]) {
+      target.isActive = false;
+      assert.equal(masterImageKey(glyph, now), null);
+      target.isActive = true;
+    }
+    glyph.authenticityGrade = "D_AI_GENERATED";
+    assert.equal(masterImageKey(glyph, now), null);
+    glyph.authenticityGrade = "A_ORIGINAL";
+    glyph.contentStatus = "DRAFT";
+    assert.equal(masterImageKey(glyph, now), null);
+  });
+
+  it("keeps withdrawn practice history without reissuing any master image key", async () => {
+    const selectedGlyph = master();
+    selectedGlyph.sourceAsset.rightsRecord.validFrom = null;
+    selectedGlyph.sourceAsset.rightsRecord.validUntil = new Date(0);
+    const repository = new PrismaPracticeRepository({
+      practiceSession: {
+        findMany: async () => [
+          {
+            attempts: [],
+            id: "session",
+            character: { value: "永" },
+            createdAt: now,
+            selectedGlyph,
+          },
+        ],
+      },
+    } as never);
+    const rows = await repository.listPractices("owner");
+    assert.equal(rows[0]?.id, "session");
+    assert.equal(rows[0]?.master.imageObjectKey, null);
+  });
+
   it("never exposes a crop wider than the rights limit or the private source key", async () => {
     let capturedWhere: unknown = null;
     const prisma = {
