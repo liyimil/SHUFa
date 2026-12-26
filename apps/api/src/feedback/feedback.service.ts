@@ -24,7 +24,7 @@ const requiredReferenceType: Partial<Record<FeedbackKind, string>> = {
   CONTENT_ERROR: "Glyph",
   QUALITY_RESULT: "Artwork",
   RECOGNITION_ERROR: "Artwork",
-  STRUCTURE_ADVICE: "PracticeSession",
+  STRUCTURE_ADVICE: "PracticeAnalysisRun",
 };
 
 function optionalMessage(value: unknown): string | null {

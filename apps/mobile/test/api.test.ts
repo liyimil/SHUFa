@@ -50,7 +50,7 @@ const pendingPractice: PracticeView = {
       sequence: 1,
       imageUrl: "",
       createdAt: "",
-      analysis: { status: "PENDING", failureCode: null },
+      analysis: { id: "run-1", status: "PENDING", failureCode: null },
       advice: null,
     },
   ],
@@ -313,15 +313,15 @@ describe("mobile API client", () => {
       await submitAdviceFeedback(
         "https://api.example.com",
         "token",
-        "session",
+        "run-2",
         input,
         fetcher,
       );
     }
     const base = {
       kind: "STRUCTURE_ADVICE",
-      referenceType: "PracticeSession",
-      referenceId: "session",
+      referenceType: "PracticeAnalysisRun",
+      referenceId: "run-2",
     };
     assert.deepEqual(bodies, [
       {

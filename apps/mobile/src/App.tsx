@@ -1816,11 +1816,14 @@ export default function App() {
   }
 
   async function sendAdviceFeedback(rating: AdviceRating): Promise<void> {
-    if (!practice) throw new Error("未打开练习记录");
+    const analysis = latestAttempt?.analysis;
+    if (!analysis?.id || analysis.status !== "READY") {
+      throw new Error("请刷新练习记录后再反馈。");
+    }
     await submitAdviceFeedback(
       apiBaseUrl,
       await getAccessToken(),
-      practice.id,
+      analysis.id,
       rating,
     );
     setFeedbackVisible(false);
@@ -3470,6 +3473,7 @@ export default function App() {
                       本次没有达到提示阈值的明显几何差异。
                     </Text>
                     <AdviceFeedback
+                      key={latestAttempt.analysis?.id}
                       code="NONE"
                       sequence={latestAttempt.sequence}
                       onSubmit={sendAdviceFeedback}
@@ -3477,7 +3481,10 @@ export default function App() {
                   </>
                 ) : null}
                 {latestStructureAdvice.suggestions.map((suggestion) => (
-                  <View key={suggestion.code} style={styles.suggestionItem}>
+                  <View
+                    key={`${latestAttempt.analysis?.id}:${suggestion.code}`}
+                    style={styles.suggestionItem}
+                  >
                     <Text style={styles.suggestionPhenomenon}>
                       {suggestion.phenomenon}
                     </Text>

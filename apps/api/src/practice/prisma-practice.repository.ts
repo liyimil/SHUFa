@@ -19,7 +19,7 @@ const practiceSelect = {
     orderBy: { sequence: "asc" },
     select: {
       adviceSnapshot: true,
-      analysisRun: { select: { failureCode: true, status: true } },
+      analysisRun: { select: { id: true, failureCode: true, status: true } },
       artwork: {
         select: { id: true, mimeType: true, originalObjectKey: true },
       },

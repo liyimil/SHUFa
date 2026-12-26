@@ -205,6 +205,7 @@ const practiceRepository: PracticeRepository = {
   recordAnalysisFailure: (input) => {
     if (input.attemptId !== practiceAttemptId) return Promise.resolve(false);
     practiceRecord.attempts[0]!.analysis = {
+      id: input.runId,
       failureCode: input.failureCode,
       status: "FAILED",
     };

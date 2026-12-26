@@ -57,8 +57,12 @@ export class PrismaFeedbackRepository implements FeedbackRepository {
     }
     if (kind === "STRUCTURE_ADVICE") {
       return Boolean(
-        await this.prisma.practiceSession.findFirst({
-          where: { id: referenceId, userId },
+        await this.prisma.practiceAnalysisRun.findFirst({
+          where: {
+            id: referenceId,
+            status: "READY",
+            attempt: { session: { userId }, artwork: { status: "READY" } },
+          },
           select: { id: true },
         }),
       );

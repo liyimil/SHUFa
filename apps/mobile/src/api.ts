@@ -810,7 +810,7 @@ const adviceLabels: Record<AdviceCode | "NONE", string> = {
 export async function submitAdviceFeedback(
   apiBaseUrl: string,
   accessToken: string,
-  practiceId: string,
+  runId: string,
   input: {
     accurate: boolean;
     sequence: number;
@@ -837,8 +837,8 @@ export async function submitAdviceFeedback(
       accurate: input.accurate,
       kind: "STRUCTURE_ADVICE",
       message: `第 ${input.sequence} 次 · ${label} · ${rating}${reason ? "\n说明：" + reason : ""}`,
-      referenceId: practiceId,
-      referenceType: "PracticeSession",
+      referenceId: runId,
+      referenceType: "PracticeAnalysisRun",
     },
     fetcher,
   );
@@ -852,7 +852,7 @@ export async function submitFeedback(
     kind: FeedbackKind;
     message?: string;
     referenceId?: string;
-    referenceType?: "Artwork" | "Glyph" | "PracticeSession";
+    referenceType?: "Artwork" | "Glyph" | "PracticeAnalysisRun";
   },
   fetcher: Fetcher = fetch,
 ): Promise<FeedbackCreatedResult> {

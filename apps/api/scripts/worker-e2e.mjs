@@ -15,6 +15,7 @@ import { PrismaClient } from "../src/generated/prisma/client.js";
 import { resolvePublishedCharacter } from "../src/catalog/prisma-catalog.repository.js";
 import { PrismaPracticeRepository } from "../src/practice/prisma-practice.repository.js";
 import { PrismaInsightsRepository } from "../src/insights/prisma-insights.repository.js";
+import { PrismaFeedbackRepository } from "../src/feedback/prisma-feedback.repository.js";
 import { BullPracticeAnalysisQueue } from "../src/practice/practice-analysis.queue.js";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Queue } from "bullmq";
@@ -1080,6 +1081,11 @@ async function testPracticeStructure() {
           verdict: "NOT_APPLICABLE",
           comment: "Synthetic integration fixture only",
         };
+        const feedback = new PrismaFeedbackRepository(tx);
+        const acceptsRating = (owner, id) =>
+          feedback.isValidReference(owner, "STRUCTURE_ADVICE", id);
+        assert.equal(await acceptsRating(userId, runId), true);
+        assert.equal(await acceptsRating(crypto.randomUUID(), runId), false);
         const first = await reviews.saveAdviceReview(input);
         assert.equal(first?.review?.verdict, input.verdict);
         await tx.practiceAnalysisRun.delete({ where: { id: runId } });
@@ -1092,6 +1098,8 @@ async function testPracticeStructure() {
             updatedAt: new Date(),
           },
         });
+        assert.equal(await acceptsRating(userId, runId), false);
+        assert.equal(await acceptsRating(userId, replacement.id), true);
         assert.equal(await reviews.saveAdviceReview(input), null);
         const previous = await tx.adviceReview.findFirstOrThrow({
           where: { attemptId: attempt.id },

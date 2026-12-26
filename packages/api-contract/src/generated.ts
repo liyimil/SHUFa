@@ -1716,7 +1716,7 @@ export interface components {
             /** Format: uuid */
             referenceId?: string;
             /** @enum {string} */
-            referenceType?: "Artwork" | "Glyph" | "PracticeSession";
+            referenceType?: "Artwork" | "Glyph" | "PracticeAnalysisRun";
         };
         GlyphDetail: components["schemas"]["PublishedGlyph"] & {
             character: string;
@@ -1799,6 +1799,8 @@ export interface components {
         };
         PracticeAnalysisState: {
             failureCode: string | null;
+            /** Format: uuid */
+            id: string;
             /** @enum {string} */
             status: "PENDING" | "READY" | "FAILED";
         };

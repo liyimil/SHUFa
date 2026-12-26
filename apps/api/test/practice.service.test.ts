@@ -392,6 +392,7 @@ describe("PracticeService", () => {
         attempts: record.attempts.map((attempt) => ({
           ...attempt,
           analysis: {
+            id: "failed-run",
             failureCode: "STRUCTURE_ANALYSIS_FAILED",
             status: "FAILED" as const,
           },

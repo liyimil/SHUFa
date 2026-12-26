@@ -329,7 +329,7 @@ const schemas: Record<string, SchemaObject> = {
       message: { maxLength: 2000, type: "string" },
       referenceId: { format: "uuid", type: "string" },
       referenceType: {
-        enum: ["Artwork", "Glyph", "PracticeSession"],
+        enum: ["Artwork", "Glyph", "PracticeAnalysisRun"],
         type: "string",
       },
     },
@@ -572,10 +572,11 @@ const schemas: Record<string, SchemaObject> = {
   },
   PracticeAnalysisState: {
     properties: {
+      id: { format: "uuid", type: "string" },
       failureCode: { nullable: true, type: "string" },
       status: { enum: ["PENDING", "READY", "FAILED"], type: "string" },
     },
-    required: ["failureCode", "status"],
+    required: ["id", "failureCode", "status"],
     type: "object",
   },
   PracticeAttempt: {

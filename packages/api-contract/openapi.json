@@ -2134,7 +2134,7 @@
             "enum": [
               "Artwork",
               "Glyph",
-              "PracticeSession"
+              "PracticeAnalysisRun"
             ],
             "type": "string"
           }
@@ -2446,6 +2446,10 @@
             "nullable": true,
             "type": "string"
           },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
           "status": {
             "enum": [
               "PENDING",
@@ -2456,6 +2460,7 @@
           }
         },
         "required": [
+          "id",
           "failureCode",
           "status"
         ],

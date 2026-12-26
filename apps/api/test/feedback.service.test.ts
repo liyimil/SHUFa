@@ -63,10 +63,19 @@ describe("FeedbackService", () => {
       accurate: false,
       kind: "STRUCTURE_ADVICE",
       referenceId: "53a3e68c-c38c-4b79-90b4-ab1212491184",
-      referenceType: "PracticeSession",
+      referenceType: "PracticeAnalysisRun",
     });
     assert.equal(repository.input?.accurate, false);
     assert.equal(repository.input?.kind, "STRUCTURE_ADVICE");
+    await assert.rejects(
+      service.submit("user-id", {
+        accurate: true,
+        kind: "STRUCTURE_ADVICE",
+        referenceType: "PracticeSession",
+        referenceId: ticket.id,
+      }),
+      BadRequestException,
+    );
   });
 
   it("requires a concrete message and typed target for content errors", async () => {

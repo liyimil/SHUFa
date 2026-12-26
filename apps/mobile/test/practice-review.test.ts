@@ -47,7 +47,7 @@ function attempt(
     artworkId: String(sequence),
     imageUrl: "",
     createdAt: "",
-    analysis: { status: "READY", failureCode: null },
+    analysis: { id: "run-1", status: "READY", failureCode: null },
     advice: {
       status: "OK",
       measurement_version: "structure-measurement-v2",
@@ -110,7 +110,11 @@ it("limits history to images when references or reliability differ", () => {
       null,
     );
   }
-  second.attempt.analysis = { status: "FAILED", failureCode: "FAILED" };
+  second.attempt.analysis = {
+    id: "run-1",
+    status: "FAILED",
+    failureCode: "FAILED",
+  };
   assert.equal(historicalReview([first, second])?.review, null);
   assert.equal(historicalReview([first, first]), null);
   assert.equal(historicalReview([first, { ...second, character: "水" }]), null);
@@ -162,8 +166,8 @@ it("distinguishes an empty valid result from uncertain, failed and pending analy
   assert.match(reviewMessage(row) ?? "", /无法可靠判断/);
   assert.equal(repeatReview([attempt(1), row]), null);
   row.advice = null;
-  row.analysis = { status: "FAILED", failureCode: "FAILED" };
+  row.analysis = { id: "run-1", status: "FAILED", failureCode: "FAILED" };
   assert.match(reviewMessage(row) ?? "", /失败/);
-  row.analysis = { status: "PENDING", failureCode: null };
+  row.analysis = { id: "run-2", status: "PENDING", failureCode: null };
   assert.match(reviewMessage(row) ?? "", /后台生成/);
 });

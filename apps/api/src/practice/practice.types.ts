@@ -3,6 +3,7 @@ export interface PracticeRecord {
     attemptId: string;
     advice: unknown | null;
     analysis: null | {
+      id: string;
       failureCode: string | null;
       status: "PENDING" | "READY" | "FAILED";
     };
@@ -27,6 +28,7 @@ export interface PracticeView {
   attempts: Array<{
     advice: unknown | null;
     analysis: null | {
+      id: string;
       failureCode: string | null;
       status: "PENDING" | "READY" | "FAILED";
     };
