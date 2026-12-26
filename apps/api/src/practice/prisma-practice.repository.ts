@@ -857,6 +857,7 @@ export class PrismaPracticeRepository implements PracticeRepository {
     userId: string,
     sessionId: string,
     glyphId: string,
+    expected: { glyphId: string; artworkIds: string[] },
   ) {
     const now = new Date();
     const session = await this.prisma.practiceSession.findFirst({
@@ -881,7 +882,15 @@ export class PrismaPracticeRepository implements PracticeRepository {
         select: practiceSelect,
       });
       if (!current) return null;
+      if (
+        current.attempts.length !== expected.artworkIds.length ||
+        current.attempts.some(
+          (row, i) => row.artwork.id !== expected.artworkIds[i],
+        )
+      )
+        return null;
       if (current.selectedGlyph.id === glyph.id) return mapPractice(current);
+      if (current.selectedGlyph.id !== expected.glyphId) return null;
       await tx.practiceAnalysisRun.deleteMany({
         where: { attempt: { sessionId } },
       });

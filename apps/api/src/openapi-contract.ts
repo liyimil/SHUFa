@@ -739,8 +739,17 @@ const schemas: Record<string, SchemaObject> = {
     type: "object",
   },
   SwitchPracticeGlyphRequest: {
-    properties: { glyphId: { format: "uuid", type: "string" } },
-    required: ["glyphId"],
+    properties: {
+      expectedGlyphId: { format: "uuid", type: "string" },
+      expectedArtworkIds: {
+        type: "array",
+        items: { format: "uuid", type: "string" },
+        minItems: 1,
+        uniqueItems: true,
+      },
+      glyphId: { format: "uuid", type: "string" },
+    },
+    required: ["glyphId", "expectedGlyphId", "expectedArtworkIds"],
     type: "object",
   },
   WebIdentitySession: {

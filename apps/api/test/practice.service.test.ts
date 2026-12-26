@@ -338,8 +338,21 @@ describe("PracticeService", () => {
       allowingPrivacyService,
     );
     const newGlyphId = "a1b2c3d4-e5f6-1234-abcd-ef1234567890";
+    for (const expectedArtworkIds of [undefined, [], [artworkId, artworkId]]) {
+      await assert.rejects(
+        service.switchGlyph("user-id", sessionId, {
+          glyphId: newGlyphId,
+          expectedGlyphId: glyphId,
+          expectedArtworkIds,
+        }),
+        (error: { response: { code: string } }) =>
+          error.response.code === "INVALID_PRACTICE_SNAPSHOT",
+      );
+    }
     const result = await service.switchGlyph("user-id", sessionId, {
       glyphId: newGlyphId,
+      expectedGlyphId: glyphId,
+      expectedArtworkIds: [artworkId],
     });
     assert.equal(result.id, sessionId);
     assert.equal(result.attempts[0]?.advice, null);
@@ -356,7 +369,11 @@ describe("PracticeService", () => {
       allowingPrivacyService,
     );
     await assert.rejects(() =>
-      service.switchGlyph("user-id", sessionId, { glyphId: "not-a-uuid" }),
+      service.switchGlyph("user-id", sessionId, {
+        glyphId: "not-a-uuid",
+        expectedGlyphId: glyphId,
+        expectedArtworkIds: [artworkId],
+      }),
     );
   });
 
@@ -375,6 +392,8 @@ describe("PracticeService", () => {
       () =>
         service.switchGlyph("user-id", sessionId, {
           glyphId: "a1b2c3d4-e5f6-1234-abcd-ef1234567890",
+          expectedGlyphId: glyphId,
+          expectedArtworkIds: [artworkId],
         }),
       (err: { status: number; response: { code: string } }) => {
         assert.equal(err.status, 400);

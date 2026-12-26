@@ -115,5 +115,6 @@ export interface PracticeRepository {
     userId: string,
     sessionId: string,
     glyphId: string,
+    expected: { glyphId: string; artworkIds: string[] },
   ): Promise<PracticeRecord | null>;
 }

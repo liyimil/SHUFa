@@ -2059,6 +2059,9 @@ export interface components {
             phenomenon: string;
         };
         SwitchPracticeGlyphRequest: {
+            expectedArtworkIds: string[];
+            /** Format: uuid */
+            expectedGlyphId: string;
             /** Format: uuid */
             glyphId: string;
         };

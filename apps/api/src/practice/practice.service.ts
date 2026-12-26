@@ -291,10 +291,21 @@ export class PracticeService {
     sessionId: string,
     raw: Record<string, unknown>,
   ): Promise<PracticeView> {
+    const artworkIds = raw.expectedArtworkIds;
+    if (
+      !Array.isArray(artworkIds) ||
+      !artworkIds.length ||
+      new Set(artworkIds).size !== artworkIds.length
+    )
+      throw new BadRequestException({ code: "INVALID_PRACTICE_SNAPSHOT" });
     const result = await this.repository.switchPracticeGlyph(
       userId,
       uuid(sessionId, "练习记录"),
       uuid(raw.glyphId, "范字"),
+      {
+        glyphId: uuid(raw.expectedGlyphId, "原范字"),
+        artworkIds: artworkIds.map((id) => uuid(id, "作品")),
+      },
     );
     if (!result) {
       throw new BadRequestException({

@@ -636,7 +636,11 @@ export async function switchPracticeGlyph(
   if (!glyphId || current.master.glyphId === glyphId)
     throw new Error("请选择不同的范字。");
   const body: operations["PracticeController_switchGlyph"]["requestBody"]["content"]["application/json"] =
-    { glyphId };
+    {
+      glyphId,
+      expectedGlyphId: current.master.glyphId,
+      expectedArtworkIds: current.attempts.map((row) => row.artworkId),
+    };
   let result: PracticeView;
   try {
     result = await requestJson<PracticeView>(

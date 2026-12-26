@@ -1190,14 +1190,46 @@ async function testPracticeStructure() {
         userObjectKey,
         masterObjectKey,
       });
+    const artworkIds = [artwork.id, repeatArtwork.id];
+    const expected = { glyphId: glyph.id, artworkIds };
+    for (const stale of [
+      { ...expected, glyphId: crypto.randomUUID() },
+      { ...expected, artworkIds: [artwork.id] },
+      { ...expected, artworkIds: [...artworkIds].reverse() },
+    ]) {
+      assert.equal(
+        await repo.switchPracticeGlyph(
+          userId,
+          practiceSession.id,
+          alternate.id,
+          stale,
+        ),
+        null,
+      );
+      assert.equal(
+        (
+          await prisma.practiceAnalysisRun.findUniqueOrThrow({
+            where: { id: runId },
+          })
+        ).status,
+        "READY",
+      );
+    }
     const switched = await repo.switchPracticeGlyph(
       userId,
       practiceSession.id,
       alternate.id,
+      expected,
     );
     assert.equal(switched?.attempts[0]?.advice, null);
     assert.equal(await prepare(), null);
-    await repo.switchPracticeGlyph(userId, practiceSession.id, glyph.id);
+    const previous = { glyphId: alternate.id, artworkIds };
+    await repo.switchPracticeGlyph(
+      userId,
+      practiceSession.id,
+      glyph.id,
+      previous,
+    );
     const fresh = await prepare();
     assert.ok(fresh && fresh !== runId);
     assert.equal(
@@ -1226,6 +1258,7 @@ async function testPracticeStructure() {
       userId,
       practiceSession.id,
       glyph.id,
+      previous,
     );
     assert.ok(replay?.attempts[0]?.advice);
     await prisma.glyph.delete({ where: { id: alternate.id } });

@@ -58,6 +58,7 @@ const pendingPractice: PracticeView = {
 
 it("reconciles a lost switch response without repeating the mutation", async () => {
   const calls: string[] = [];
+  let sent: unknown;
   const result = await switchPracticeGlyph(
     "https://example.test",
     "token",
@@ -74,7 +75,7 @@ it("reconciles a lost switch response without repeating the mutation", async () 
           String(url),
           "https://example.test/practices/session/glyph",
         );
-        assert.deepEqual(JSON.parse(String(init.body)), { glyphId: "new" });
+        sent = JSON.parse(String(init.body));
         throw new Error("lost response");
       }
       return Response.json({
@@ -83,6 +84,11 @@ it("reconciles a lost switch response without repeating the mutation", async () 
       });
     },
   );
+  assert.deepEqual(sent, {
+    glyphId: "new",
+    expectedGlyphId: "glyph",
+    expectedArtworkIds: ["art"],
+  });
   assert.equal(result.master.glyphId, "new");
   assert.deepEqual(calls, ["PATCH", "GET"]);
 });

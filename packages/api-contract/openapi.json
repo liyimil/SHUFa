@@ -3470,13 +3470,28 @@
       },
       "SwitchPracticeGlyphRequest": {
         "properties": {
+          "expectedArtworkIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "expectedGlyphId": {
+            "format": "uuid",
+            "type": "string"
+          },
           "glyphId": {
             "format": "uuid",
             "type": "string"
           }
         },
         "required": [
-          "glyphId"
+          "glyphId",
+          "expectedGlyphId",
+          "expectedArtworkIds"
         ],
         "type": "object"
       },
