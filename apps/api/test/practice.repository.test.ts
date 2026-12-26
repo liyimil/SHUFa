@@ -14,10 +14,16 @@ const provenance = {
   userObjectKey: "users/test/artwork.jpg",
 };
 
+function transaction(this: object, run: (tx: object) => unknown) {
+  return run(this);
+}
+
 describe("PrismaPracticeRepository analysis provenance", () => {
   it("requires a passed quality analysis before creating a practice", async () => {
     let artworkWhere: Record<string, unknown> | null = null;
     const repository = new PrismaPracticeRepository({
+      $transaction: transaction,
+      $queryRaw: async () => [],
       userArtwork: {
         findFirst: (input: { where: Record<string, unknown> }) => {
           artworkWhere = input.where;
@@ -39,6 +45,8 @@ describe("PrismaPracticeRepository analysis provenance", () => {
   it("requires a passed quality analysis before adding another attempt", async () => {
     let artworkWhere: Record<string, unknown> | null = null;
     const repository = new PrismaPracticeRepository({
+      $transaction: transaction,
+      $queryRaw: async () => [],
       practiceSession: {
         findFirst: () =>
           Promise.resolve({

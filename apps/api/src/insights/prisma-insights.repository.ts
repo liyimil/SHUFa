@@ -1,5 +1,9 @@
 import { Inject, Injectable } from "@nestjs/common";
 
+import {
+  masterImageKey,
+  masterSelect,
+} from "../catalog/prisma-catalog.repository.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { Prisma } from "../generated/prisma/client.js";
 import type { InsightsRepository } from "./insights.repository.js";
@@ -27,29 +31,7 @@ const adviceSampleSelect = {
     select: {
       character: { select: { value: true } },
       id: true,
-      selectedGlyph: {
-        select: {
-          assets: {
-            orderBy: { kind: "asc" },
-            select: { objectKey: true },
-            where: { kind: { in: ["GLYPH_CROP", "THUMBNAIL"] } },
-          },
-          sourceAsset: {
-            select: {
-              edition: {
-                select: {
-                  work: {
-                    select: {
-                      calligrapher: { select: { name: true } },
-                      title: true,
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
+      selectedGlyph: { select: masterSelect },
     },
   },
 } satisfies Prisma.PracticeAttemptSelect;
@@ -67,7 +49,7 @@ function mapAdviceSample(row: AdviceSampleRow): AdviceSampleRecord {
     character: row.session.character.value,
     master: {
       calligrapherName: work.calligrapher.name,
-      imageObjectKey: row.session.selectedGlyph.assets[0]?.objectKey ?? null,
+      imageObjectKey: masterImageKey(row.session.selectedGlyph),
       workTitle: work.title,
     },
     practiceSessionId: row.session.id,

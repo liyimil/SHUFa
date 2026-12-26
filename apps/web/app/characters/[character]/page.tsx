@@ -1,3 +1,7 @@
+import {
+  apiRequestIdHint,
+  authenticityLabels,
+} from "@calligraphy/api-contract";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -74,7 +78,8 @@ export default async function CharacterPage({
 
   try {
     result = await fetchCatalog(character, filters);
-  } catch {
+  } catch (error: unknown) {
+    const requestIdHint = apiRequestIdHint(error);
     return (
       <main className="result-shell">
         <div className="error-state">
@@ -82,6 +87,7 @@ export default async function CharacterPage({
           <p>
             你的查询没有丢失，请稍后再试。我们不会用未经核验的图片填充结果。
           </p>
+          {requestIdHint ? <p className="request-id">{requestIdHint}</p> : null}
           <Link className="back-link" href="/">
             返回查字
           </Link>
@@ -105,6 +111,10 @@ export default async function CharacterPage({
             {result.canonicalCharacter ?? character}
           </h1>
           <p className="result-subtitle">
+            {result.canonicalCharacter &&
+            result.canonicalCharacter !== character
+              ? `你查的是“${character}”，以下按规范字“${result.canonicalCharacter}”展示，字形可能不同。`
+              : null}
             只展示已审核并允许公开的真实来源内容。
           </p>
         </div>
@@ -167,12 +177,15 @@ export default async function CharacterPage({
           </p>
         </section>
       ) : (
-        <section aria-label={`${character}字的名家写法`} className="glyph-grid">
+        <section
+          aria-label={`${result.canonicalCharacter ?? character}字的名家写法`}
+          className="glyph-grid"
+        >
           {result.glyphs.map((glyph) => (
             <article className="glyph-card" key={glyph.id}>
               {glyph.image ? (
                 <img
-                  alt={`${glyph.calligrapher.name}书${character}字`}
+                  alt={`${glyph.calligrapher.name} · ${result.canonicalCharacter ?? character}字 · ${authenticityLabels[glyph.authenticityGrade]}`}
                   className="glyph-image"
                   height={glyph.image.height}
                   src={glyph.image.url}
@@ -182,14 +195,29 @@ export default async function CharacterPage({
                 <div className="glyph-placeholder">图片衍生处理中</div>
               )}
               <div className="glyph-copy">
-                <h2>{glyph.calligrapher.name}</h2>
+                <h2>
+                  {glyph.authenticityGrade === "C_MODERN_COPY"
+                    ? "临摹参照："
+                    : null}
+                  {glyph.calligrapher.name}
+                </h2>
                 <p>
                   {glyph.calligrapher.dynasty} · {glyph.work.title}
                 </p>
                 <p className="source-line">
+                  {authenticityLabels[glyph.authenticityGrade]}
+                  <br />
                   版本：{glyph.edition.name}
                   <br />
                   来源：{glyph.rights.sourceName}
+                  {glyph.authenticityGrade === "C_MODERN_COPY" ? (
+                    <>
+                      <br />
+                      {glyph.rights.attributionText}
+                      <br />
+                      许可：{glyph.rights.licenseName}
+                    </>
+                  ) : null}
                 </p>
                 <Link className="detail-link" href={`/glyphs/${glyph.id}`}>
                   查看出处与原帖位置

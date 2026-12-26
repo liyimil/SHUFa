@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { PrismaService } from "../src/database/prisma.service.js";
-import { PrismaCatalogRepository } from "../src/catalog/prisma-catalog.repository.js";
+import {
+  PrismaCatalogRepository,
+  masterImageKey,
+} from "../src/catalog/prisma-catalog.repository.js";
+import { PrismaPracticeRepository } from "../src/practice/prisma-practice.repository.js";
 
 const glyphRecord = {
   assets: [
@@ -52,6 +56,294 @@ const glyphRecord = {
 };
 
 describe("PrismaCatalogRepository", () => {
+  it("removes malformed legacy copy credits from results, filters and detail", async () => {
+    const copy = {
+      ...glyphRecord,
+      authenticityGrade: "C_MODERN_COPY",
+      sourceAsset: {
+        ...glyphRecord.sourceAsset,
+        rightsRecord: {
+          ...glyphRecord.sourceAsset.rightsRecord,
+          attributionText: "临摹者：测试署名",
+          licenseName: "   ",
+        },
+      },
+    };
+    const repo = new PrismaCatalogRepository({
+      character: { findFirst: async () => ({ id: "char", value: "永" }) },
+      glyph: { findMany: async () => [copy], findFirst: async () => copy },
+      $transaction: (queries: Promise<unknown>[]) => Promise.all(queries),
+    } as never);
+    const result = await repo.findPublishedGlyphsByCharacter("永", {});
+    assert.deepEqual(result.glyphs, []);
+    assert.deepEqual(result.facets, {
+      calligraphers: [],
+      works: [],
+      scriptStyles: [],
+    });
+    assert.equal(await repo.findPublishedGlyphById(copy.id), null);
+    copy.sourceAsset.rightsRecord.licenseName = "测试许可";
+    assert.equal(
+      (await repo.findPublishedGlyphsByCharacter("永", {})).glyphs.length,
+      1,
+    );
+  });
+
+  it("requires a public observed form and refuses ambiguous character mappings", async () => {
+    const matches = [
+      { id: "one", value: "發" },
+      { id: "two", value: "髮" },
+    ];
+    const repository = new PrismaCatalogRepository({
+      character: {
+        findFirst: async ({
+          where,
+        }: {
+          where: { value: string; glyphs: { some: { contentStatus: string } } };
+        }) => {
+          assert.equal(where.value, "发");
+          assert.equal(where.glyphs.some.contentStatus, "PUBLISHED");
+          return null;
+        },
+        findMany: async ({
+          where,
+          take,
+        }: {
+          where: {
+            variants: unknown;
+            glyphs: {
+              some: { observedCharacter: string; sourceAsset: unknown };
+            };
+          };
+          take: number;
+        }) => {
+          assert.equal(take, 2);
+          assert.deepEqual(where.variants, { some: { value: "发" } });
+          assert.equal(where.glyphs.some.observedCharacter, "发");
+          assert.match(
+            JSON.stringify(where.glyphs.some.sourceAsset),
+            /CLEARED_PUBLIC/,
+          );
+          return matches;
+        },
+      },
+    } as never);
+    for (const count of [2, 0]) {
+      matches.length = count;
+      const result = await repository.findPublishedGlyphsByCharacter("发", {});
+      assert.equal(result.canonicalCharacter, null);
+      assert.deepEqual(result.glyphs, []);
+    }
+  });
+
+  it("uses one published canonical character for lookup, practice and a repeat without rewriting the input", async () => {
+    const canonical = { id: "canonical", value: "書" };
+    const confirmedCharacter = { id: "input", value: "书" };
+    const row = {
+      attempts: [],
+      character: canonical,
+      createdAt: new Date(),
+      id: "session",
+      selectedGlyph: master(),
+    };
+    const prisma = {
+      character: {
+        findFirst: async () => null,
+        findMany: async () => [canonical],
+      },
+      userArtwork: { findFirst: async () => ({ confirmedCharacter }) },
+      glyph: {
+        findMany: async ({ where }: { where: { characterId: string } }) => {
+          assert.equal(where.characterId, canonical.id);
+          return [];
+        },
+        findFirst: async ({ where }: { where: { characterId: string } }) => {
+          assert.equal(where.characterId, canonical.id);
+          return { id: "glyph" };
+        },
+      },
+      $queryRaw: async () => [],
+      $transaction(
+        this: object,
+        tasks: Promise<unknown>[] | ((tx: object) => unknown),
+      ) {
+        return typeof tasks === "function" ? tasks(this) : Promise.all(tasks);
+      },
+      practiceSession: {
+        create: async ({ data }: { data: { characterId: string } }) => {
+          assert.equal(data.characterId, canonical.id);
+          return row;
+        },
+        findFirst: async () => ({
+          characterId: canonical.id,
+          _count: { attempts: 1 },
+        }),
+        update: async () => row,
+      },
+    };
+    const catalog = await new PrismaCatalogRepository(
+      prisma as never,
+    ).findPublishedGlyphsByCharacter("书", {});
+    assert.equal(catalog.query, "书");
+    assert.equal(catalog.canonicalCharacter, "書");
+    const repo = new PrismaPracticeRepository(prisma as never);
+    assert.equal(
+      (await repo.createPractice("user", "artwork", "glyph"))?.character,
+      "書",
+    );
+    assert.equal(
+      (await repo.addAttempt("user", "session", "second"))?.character,
+      "書",
+    );
+    prisma.character.findMany = async () => [{ id: "other", value: "別" }];
+    assert.equal(await repo.addAttempt("user", "session", "third"), null);
+  });
+
+  it("orders by provenance before teaching weight, clarity and stable identifier", async () => {
+    const queries: Array<{ orderBy?: unknown }> = [];
+    const repo = new PrismaCatalogRepository({
+      character: { findFirst: async () => ({ id: "char", value: "永" }) },
+      glyph: {
+        findMany: async (query: { orderBy?: unknown }) => {
+          queries.push(query);
+          return [];
+        },
+      },
+      $transaction: (tasks: Promise<unknown>[]) => Promise.all(tasks),
+    } as never);
+    await repo.findPublishedGlyphsByCharacter("永", { scriptStyle: "REGULAR" });
+    assert.deepEqual(queries[0]?.orderBy, [
+      { authenticityGrade: "asc" },
+      { beginnerWeight: "desc" },
+      { imageQuality: "desc" },
+      { id: "asc" },
+    ]);
+  });
+
+  const now = new Date("2026-07-19T00:00:00Z");
+  function master(): Parameters<typeof masterImageKey>[0] {
+    const crop = {
+      height: 500,
+      width: 500,
+      kind: "GLYPH_CROP" as const,
+      objectKey: "oversized",
+      id: "crop",
+    };
+    return {
+      id: glyphRecord.id,
+      contentStatus: "PUBLISHED",
+      authenticityGrade: "A_ORIGINAL",
+      assets: [
+        crop,
+        {
+          ...crop,
+          kind: "THUMBNAIL",
+          id: "small",
+          width: 300,
+          height: 300,
+          objectKey: "small.webp",
+        },
+      ],
+      sourceAsset: {
+        rightsRecord: {
+          status: "CLEARED_PUBLIC",
+          attributionText: null,
+          licenseName: null,
+          validFrom: now,
+          validUntil: null,
+          maxPublicWidth: 300,
+        },
+        edition: {
+          isActive: true,
+          work: {
+            title: "test",
+            isActive: true,
+            calligrapher: { name: "test", isActive: true },
+          },
+        },
+      },
+    };
+  }
+
+  it("selects a permitted thumbnail at the exact width limit for catalog and practice", async () => {
+    const glyph = master();
+    assert.equal(masterImageKey(glyph, now), "small.webp");
+    const repo = new PrismaCatalogRepository({
+      glyph: {
+        findFirst: async () => ({ ...glyphRecord, assets: glyph.assets }),
+      },
+    } as never);
+    const detail = await repo.findPublishedGlyphById(glyph.id);
+    assert.equal(detail?.image?.kind, "THUMBNAIL");
+    assert.equal(detail?.image?.width, 300);
+    glyph.sourceAsset.rightsRecord.maxPublicWidth = 299;
+    assert.equal(masterImageKey(glyph, now), null);
+    glyph.sourceAsset.rightsRecord.maxPublicWidth = null;
+    assert.equal(masterImageKey(glyph, now), "oversized");
+  });
+
+  it("rechecks publication, lineage and both boundaries of the rights window", () => {
+    const glyph = master();
+    const { rightsRecord: rights, edition } = glyph.sourceAsset;
+    assert.equal(masterImageKey(glyph, new Date(now.getTime() - 1)), null);
+    rights.validUntil = now;
+    assert.equal(masterImageKey(glyph, now), null);
+    rights.validUntil = null;
+    for (const target of [edition, edition.work, edition.work.calligrapher]) {
+      target.isActive = false;
+      assert.equal(masterImageKey(glyph, now), null);
+      target.isActive = true;
+    }
+    glyph.authenticityGrade = "D_AI_GENERATED";
+    assert.equal(masterImageKey(glyph, now), null);
+    glyph.authenticityGrade = "A_ORIGINAL";
+    glyph.contentStatus = "DRAFT";
+    assert.equal(masterImageKey(glyph, now), null);
+  });
+
+  it("withholds historical copy images without named credit and a license", () => {
+    const glyph = master();
+    glyph.authenticityGrade = "C_MODERN_COPY";
+    const rights = glyph.sourceAsset.rightsRecord;
+    rights.licenseName = "授权展示";
+    for (const credit of [
+      null,
+      "馆藏",
+      "临摹者：",
+      "临摹者：  ",
+      "临摹者：；来源说明",
+    ]) {
+      rights.attributionText = credit;
+      assert.equal(masterImageKey(glyph, now), null);
+    }
+    rights.attributionText = "临摹者：测试署名";
+    assert.equal(masterImageKey(glyph, now), "small.webp");
+    rights.licenseName = null;
+    assert.equal(masterImageKey(glyph, now), null);
+  });
+
+  it("keeps withdrawn practice history without reissuing any master image key", async () => {
+    const selectedGlyph = master();
+    selectedGlyph.sourceAsset.rightsRecord.validFrom = null;
+    selectedGlyph.sourceAsset.rightsRecord.validUntil = new Date(0);
+    const repository = new PrismaPracticeRepository({
+      practiceSession: {
+        findMany: async () => [
+          {
+            attempts: [],
+            id: "session",
+            character: { value: "永" },
+            createdAt: now,
+            selectedGlyph,
+          },
+        ],
+      },
+    } as never);
+    const rows = await repository.listPractices("owner");
+    assert.equal(rows[0]?.id, "session");
+    assert.equal(rows[0]?.master.imageObjectKey, null);
+  });
+
   it("never exposes a crop wider than the rights limit or the private source key", async () => {
     let capturedWhere: unknown = null;
     const prisma = {

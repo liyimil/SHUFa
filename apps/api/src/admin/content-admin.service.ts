@@ -975,7 +975,8 @@ export class ContentAdminService {
     ) {
       throw new BadRequestException({
         code: "GLYPH_NOT_PUBLISHABLE",
-        message: "发布需要审核通过、公开权利有效且公开裁切图完整。",
+        message:
+          "请核对审核状态、公开权利及裁切图。现代临摹还需填写许可名称，署名须以“临摹者：姓名”开头。",
       });
     }
     await this.publicCatalogInvalidator.invalidate();

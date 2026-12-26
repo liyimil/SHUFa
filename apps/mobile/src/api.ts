@@ -1,4 +1,6 @@
-import type { operations } from "@calligraphy/api-contract";
+import { readApiClientError, type operations } from "@calligraphy/api-contract";
+
+export { ApiClientError as ApiRequestError } from "@calligraphy/api-contract";
 
 export type ArtworkMimeType = "image/jpeg" | "image/png" | "image/webp";
 
@@ -111,16 +113,6 @@ type FeedbackCreatedResult =
 
 type Fetcher = typeof fetch;
 
-export class ApiRequestError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
-    super(message);
-    this.name = "ApiRequestError";
-  }
-}
-
 async function requestJson<T>(
   url: string,
   init: RequestInit,
@@ -128,14 +120,7 @@ async function requestJson<T>(
 ): Promise<T> {
   const response = await fetcher(url, init);
   if (!response.ok) {
-    let message = `请求失败（${response.status}）`;
-    try {
-      const body = (await response.json()) as { message?: string };
-      message = body.message ?? message;
-    } catch {
-      // A non-JSON gateway error still has a useful HTTP status above.
-    }
-    throw new ApiRequestError(message, response.status);
+    throw await readApiClientError(response);
   }
   return (await response.json()) as T;
 }
@@ -342,6 +327,41 @@ export async function waitForArtworkAnalysis(
   return latest;
 }
 
+// Invalid model output must not block manual entry for an otherwise good photo.
+export function candidateCharactersFor(
+  analysis: ArtworkAnalysisResponse["analysis"],
+): string[] {
+  const result = analysis?.recognition;
+  if (
+    analysis?.status !== "PASSED" ||
+    result?.status !== "AVAILABLE" ||
+    typeof result.modelVersion !== "string" ||
+    result.modelVersion === "degraded-v1" ||
+    !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(result.modelVersion) ||
+    !Array.isArray(result.candidates) ||
+    result.candidates.length > 5
+  )
+    return [];
+  const characters: string[] = [];
+  let previous = 1;
+  for (const candidate of result.candidates) {
+    if (
+      !candidate ||
+      typeof candidate.character !== "string" ||
+      !/^\p{Script=Han}$/u.test(candidate.character) ||
+      candidate.character !== candidate.character.normalize("NFC") ||
+      characters.includes(candidate.character) ||
+      !Number.isFinite(candidate.confidence) ||
+      candidate.confidence < 0 ||
+      candidate.confidence > previous
+    )
+      return [];
+    characters.push(candidate.character);
+    previous = candidate.confidence;
+  }
+  return characters;
+}
+
 export async function confirmArtworkCharacter(
   apiBaseUrl: string,
   accessToken: string,
@@ -365,6 +385,8 @@ export async function confirmArtworkCharacter(
     },
     fetcher,
   );
+  if (result?.character !== normalized)
+    throw new Error("确认结果与所选汉字不一致，请重新确认。");
   return result.character;
 }
 
@@ -693,19 +715,47 @@ export async function waitForPracticeAdvice(
   return latest;
 }
 
+type AdviceCode = NonNullable<
+  PracticeView["attempts"][number]["advice"]
+>["suggestions"][number]["code"];
+
+const adviceLabels: Record<AdviceCode | "NONE", string> = {
+  CENTER_X: "横向重心",
+  CENTER_Y: "纵向重心",
+  PROPORTION: "宽高比",
+  NONE: "未给出调整建议",
+};
+
 export async function submitAdviceFeedback(
   apiBaseUrl: string,
   accessToken: string,
   practiceId: string,
-  accurate: boolean,
+  input: {
+    accurate: boolean;
+    sequence: number;
+    code: AdviceCode | "NONE";
+    reason: string;
+  },
   fetcher: Fetcher = fetch,
 ): Promise<void> {
+  const reason = input.reason.trim();
+  const label = adviceLabels[input.code];
+  if (
+    !label ||
+    !Number.isSafeInteger(input.sequence) ||
+    input.sequence < 1 ||
+    reason.length > 500
+  ) {
+    throw new Error("请检查练习次数、提示类型和反馈长度。");
+  }
+  const rating = input.accurate ? "有帮助" : "不准确";
   await submitFeedback(
     apiBaseUrl,
     accessToken,
     {
-      accurate,
+      accurate: input.accurate,
       kind: "STRUCTURE_ADVICE",
+      message: `第 ${input.sequence} 次 · ${label} · ${rating}${reason ? "\n说明：" + reason : ""}`,
       referenceId: practiceId,
       referenceType: "PracticeSession",
     },

@@ -11,7 +11,7 @@
 3. [当前项目状态](PROJECT_STATUS.md)
 4. [实施目标与任务拆解](AI辅助书法学习产品-实施目标与任务拆解.md)
 
-交接文档包含架构、历史工作、配置矩阵、运行命令、验证证据、外部阻塞、禁止误报事项和下一步执行顺序。当前 Git `main` 尚无首个提交，不要在未检查 Secret、缓存和构建产物前直接全量暂存。
+交接文档包含架构、历史工作、配置矩阵、运行命令、验证证据、外部阻塞、禁止误报事项和下一步执行顺序。当前开发分支为 `codex/openapi-client-errors`；不要在未检查 Secret、缓存和构建产物前直接全量暂存。
 
 ## 应用目录
 
@@ -28,13 +28,14 @@
 - Node.js 24 LTS
 - pnpm 11
 - Python 3.12
+- uv 0.11.31
 - Docker（数据库、Redis 与对象存储里程碑需要）
 
 ## 快速开始
 
 ```powershell
-pnpm install
-Copy-Item .env.example .env
+pnpm install --frozen-lockfile
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
 pnpm typecheck
 pnpm test
 ```
@@ -42,11 +43,18 @@ pnpm test
 需要完整跨服务流程时，先启动 PostgreSQL、Redis 和 MinIO：
 
 ```powershell
-docker compose up -d
+docker compose up -d --wait
+docker compose exec -T object-storage sh -ec 'mc alias set fixture http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" && mc mb --ignore-existing fixture/calligraphy-private fixture/calligraphy-public'
 pnpm --filter @calligraphy/api db:generate
 pnpm --filter @calligraphy/api db:migrate
 pnpm --filter @calligraphy/api db:seed
 ```
+
+默认本地覆盖配置只监听回环地址，PostgreSQL 使用 15432、Redis 使用 16379、MinIO 使用 9000。已有 `.env` 需自行核对端口、桶名和凭据。上述初始化不开放匿名读取。仅在隔离测试环境执行 `uv sync --directory apps/ai-service --locked --extra dev` 和 `pnpm e2e:worker:local`；脚本会写入测试数据、核对公开查字接口并消费队列，不能指向共享环境。
+
+`db:migrate` 使用适合已有环境和 CI 的 `prisma migrate deploy`，不会创建迁移或要求开发库重置。只有在明确开发新 schema 迁移时才运行 `pnpm --filter @calligraphy/api db:migrate:dev`，并先确认它指向可重建的开发数据库。
+
+基础设施启动后，可用 `pnpm recovery:local` 在随机临时数据库和临时版本化 bucket 中执行恢复演练；结果口径见[本地隔离恢复基线](docs/local-recovery-baseline.md)。
 
 单独启动应用：
 
@@ -59,6 +67,21 @@ pnpm --filter @calligraphy/mobile dev
 ```
 
 AI 服务使用独立 Python 环境，具体命令见 `apps/ai-service/README.md`。
+
+### Windows 安卓真机预览（无需 Expo Go）
+
+已登录 GitHub CLI 的开发者可执行 `pwsh -File scripts/get-android-preview.ps1 -RunId <构建编号> -ExpectedCommit <已核实的40位提交SHA>`。脚本核对仓库、工作流和提交，下载到 `build/android-preview/<构建编号>/` 并检查文件摘要。摘要用于发现传输损坏，不代替对提交和构建来源的信任。脚本不会自动安装。
+
+也可在 GitHub Actions 的 **Android preview** 成功任务里下载 `calligraphy-android-arm64`，解压后按 `SHA256SUMS` 校验 APK。仅使用自己信任的提交生成的包。构建产物保留三天，使用测试签名，不包含服务地址。可以拍照、从相册选字、裁切、开关米字格、恢复和清除草稿。米字格不会写入图片。未连接后端时不展示上传、收藏、历史和反馈入口。
+
+安装依赖后，在 Android Studio 的 SDK Manager 勾选 Platform-Tools、Android SDK Platform 36、Build-Tools 36.0.0 和 NDK 27.1.12297006。用数据线连接手机，开启 USB 调试并确认电脑指纹。建议使用短英文路径检出仓库，避免 Windows 原生编译路径问题。
+
+```powershell
+pwsh -File scripts/android-preview.ps1 -CheckOnly
+pwsh -File scripts/android-preview.ps1
+```
+
+SDK 在其他目录时追加 `-Sdk D:\Android\Sdk`。脚本只列设备、构建并验签，不自动安装。将输出的 APK 复制到手机后打开安装。该包内嵌 JS，默认使用调试签名，仅供内部测试。未设置 `EXPO_PUBLIC_API_BASE_URL` 时可预览选图和裁切；联网流程需在打包前配置手机可访问的 HTTPS API，并保证签名图片地址也能访问。
 
 ## 当前能力边界
 

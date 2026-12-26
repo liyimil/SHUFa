@@ -1,6 +1,6 @@
 # AI 辅助书法学习产品：完整 AI 交接文档
 
-> 交接版本：2026-07-19  
+> 交接版本：2026-08-06
 > 仓库路径：`C:\Users\asus\Desktop\github\书法`  
 > 当前目标：完成《AI辅助书法学习产品-实施目标与任务拆解》中的阶段 0 技术验证和阶段 1 MVP  
 > 当前结论：核心工程闭环已实现并可本地构建；完整验收和公开上线尚未完成  
@@ -15,10 +15,10 @@
 1. 核心 App 流程已经有大量实现，不是只有脚手架。
 2. “识别”目前依靠用户手动确认；没有毛笔字 Top-K 模型，不能声称识别已完成。
 3. 目录、后台和权利门禁齐全，但仓库不含真实授权名家字库，不能把示例或任意网络图片当真迹。
-4. Compose、迁移、Dockerfile 和运维手册已存在，但本机没有 Docker，真实 PostgreSQL/Redis/MinIO/Staging 链路没有验收。
-5. Git 目录存在，但 `main` 没有任何提交；所有项目尚未形成可回退的版本基线。
+4. 五个生产镜像已在 GitHub Actions Linux runner 和本机 Docker 29.6.2 构建通过；本地 PostgreSQL/Redis/MinIO 跨服务冒烟（17/17）、五类 Worker E2E（19/19）、故障演练（8/8）、内容下架失败恢复（5/5）、单 API 进程性能基线和隔离恢复（2/2）也已通过，但 Staging/生产运行链路仍未验收。
+5. 当前功能分支为 `codex/openapi-client-errors`，实现提交 `3fc147d` 已推送并建立草稿 PR #1；继续开发应保留该分支上的契约、错误处理和离线草稿改动，不要退回旧 `main`。
 
-下一位 AI 的默认起点是完成 M2-14：补齐剩余 38 个管理端 OpenAPI 契约，让 Admin 使用生成类型。不要先做大规模重构。
+M2-04、M2-16、M2-14、三端错误追踪、App 离线草稿、App 内精确框选/方向修正、M5 公开 Web、Node 依赖公告修复、M7-06 练习内切换参照、M3-11 Web Cookie 会话、M7-10 部件分析降级端点、M9-09 安全边界扩展、Docker 本地跨服务冒烟（17/17）和五类 Worker E2E（19/19）已完成。2026-08-06 又重新验证故障演练 8/8，完成缓存失效 503 后的重复下架恢复 5/5、单 API 进程性能容量基线、随机隔离 PostgreSQL/版本化 MinIO 恢复 2/2，并在本机实际构建五个生产镜像。文档中可本地执行的工程验证已跑完；下一步依赖 App 真机、真实授权内容/模型、Staging/CDN/云备份和责任人验收，不要用本地结果替代这些外部条件。
 
 ## 1. 产品目标与不能改变的边界
 
@@ -55,22 +55,23 @@
 5. `PROJECT_STATUS.md`：已经实现的工程闭环、验证基线和外部阻塞。
 6. `TASK_CHECKLIST.md`：逐个任务的完成、部分完成和未完成状态。
 7. `docs/decisions/0001`～`0008`：隐私、收藏、分享、版权、脱敏、图片安全、失败降级和 OpenAPI 决策。
-8. `infrastructure/OPERATIONS.md`：发布、迁移、回滚、备份、删除、告警和上线门禁。
-9. `docs/content-import-runbook.md`：真实内容批量导入流程。
+8. `docs/dependency-security-baseline.md`：当前 Node 公告、精确版本覆盖和兼容性证据。
+9. `infrastructure/OPERATIONS.md`：发布、迁移、回滚、备份、删除、告警和上线门禁。
+10. `docs/content-import-runbook.md`：真实内容批量导入流程。
 
 ## 3. 仓库结构与职责
 
-| 路径                     | 技术                                        | 职责                                                                       | 当前状态                                                     |
-| ------------------------ | ------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `apps/mobile`            | Expo 57、React Native 0.86                  | 拍照、上传、确认、查字、对比、建议、再练、历史、收藏、分享、反馈、删除     | 核心工程流程已实现；无 Top-K、离线草稿和真机验收             |
-| `apps/web`               | Next.js 16、React 19                        | 公开查字、范字详情、分享页、OG/Metadata/JSON-LD                            | 功能和模块测试已完成；缺浏览器 E2E、性能与真实 CDN 验收      |
-| `apps/admin`             | Next.js 16、React 19                        | 内容录入、权利、原图、预切分、框选、标注、导入、审核、发布、反馈、教师抽检 | 工程功能已实现；OpenAPI 生成类型尚未接入，缺真实内容操作验收 |
-| `apps/api`               | NestJS 11、Prisma 7、PostgreSQL             | 模块化单体业务事实和权限边界                                               | 143 项测试通过；22 组迁移；真实数据库未迁移验收              |
-| `apps/worker`            | Node 24、BullMQ、AWS S3 SDK                 | 质量、裁切、预切分、结构分析和物理删除任务                                 | 12 项测试通过；真实 Redis/S3/AI 跨服务未验证                 |
-| `apps/ai-service`        | Python 3.12、FastAPI、OpenCV、NumPy、Pillow | 图片质量、裁切、预切分、归一化和几何结构比较                               | 12 项 pytest；没有 Top-K 模型和正式固定评测集                |
-| `packages/api-contract`  | OpenAPI、openapi-typescript                 | 稳定 OpenAPI 和跨客户端类型                                                | 73 个操作追踪，35 个具体强类型操作，6 项测试                 |
-| `packages/observability` | TypeScript                                  | API/Worker 共用路径和诊断脱敏                                              | 3 项测试通过                                                 |
-| `packages/domain-types`  | TypeScript                                  | 平台无关领域类型占位包                                                     | 可构建；暂无运行时测试和大规模复用                           |
+| 路径                     | 技术                                        | 职责                                                                         | 当前状态                                                              |
+| ------------------------ | ------------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `apps/mobile`            | Expo 57、React Native 0.86                  | 拍照、裁切、上传、确认、查字、对比、建议、再练、历史、收藏、分享、反馈、删除 | 核心工程流程、精确裁切和离线草稿已实现；无 Top-K 和真机验收           |
+| `apps/web`               | Next.js 16、React 19                        | 公开查字、范字详情、分享页、OG/Metadata/JSON-LD                              | 功能、E2E、axe 与本地 Lighthouse 预算已完成；缺真实 CDN/设备验收      |
+| `apps/admin`             | Next.js 16、React 19                        | 内容录入、权利、原图、预切分、框选、标注、导入、审核、发布、反馈、教师抽检   | 工程功能和生成类型已接入；缺真实内容操作验收                          |
+| `apps/api`               | NestJS 11、Prisma 7、PostgreSQL             | 模块化单体业务事实和权限边界                                                 | 209 项测试通过；22 组迁移已在本地 PostgreSQL 17 验证                  |
+| `apps/worker`            | Node 24、BullMQ、AWS S3 SDK                 | 质量、裁切、预切分、结构分析和物理删除任务                                   | 16 项测试通过；五类 Worker 端到端真实任务全通（19/19）                |
+| `apps/ai-service`        | Python 3.12、FastAPI、OpenCV、NumPy、Pillow | 图片质量、裁切、预切分、归一化和几何结构比较                                 | `uv.lock`、mypy strict、23 项 pytest；没有 Top-K 模型和正式固定评测集 |
+| `packages/api-contract`  | OpenAPI、openapi-typescript                 | 稳定 OpenAPI 和跨客户端类型                                                  | 80/80 个操作强类型，9 项契约测试                                      |
+| `packages/observability` | TypeScript                                  | API/Worker 共用路径和诊断脱敏                                                | 3 项测试通过                                                          |
+| `packages/domain-types`  | TypeScript                                  | 平台无关领域类型占位包                                                       | 可构建；暂无运行时测试和大规模复用                                    |
 
 主要版本：Node 24、pnpm 11.9、TypeScript 5.9、Next 16.2、React 19.2、NestJS 11.1、Prisma 7.8、Expo 57、React Native 0.86、Python 3.12。
 
@@ -78,7 +79,8 @@
 
 ### 4.1 移动端
 
-- 相机/相册选择、系统图片裁切和权限拒绝提示。
+- 相机/相册选择和权限拒绝提示；独立 App 工作台以原图像素坐标完成方形框选、拖动、按钮精确移动、边界缩放和 90° 方向修正。
+- `expo-image-manipulator` 生成真实裁切结果后复制到 Expo 持久文档目录；最小元数据和稳定上传请求 ID 可离线恢复，替换、放弃、提交与损坏状态会清理，取消或失败不覆盖原草稿，避免依赖相册临时 URI 或重复提交。
 - 匿名会话、SecureStore 持久化、Access/Refresh Token 轮换、撤销和旧 Access Token 会话升级。
 - 带 `clientRequestId` 的上传预约、S3 签名直传、完成、取消、丢失响应重试和服务器清理提示。
 - 图片质量轮询；`PASSED`、`NEEDS_RETAKE`、`FAILED` 均有终态处理。
@@ -87,9 +89,18 @@
 - 并排对比；叠加对比支持移动、缩放、旋转、透明度和恢复默认。
 - 中心线、外框和重心辅助线与 AI 几何参数一致。
 - 创建练习、异步结构建议、失败终态、再练一次和前后尝试关联。
+- 手机端弱网复测：首次练习分别在私有图片 PUT 成功后的完成确认和质检轮询阶段断网，等待重试按钮出现再强退重启。恢复网络后手动点击“重试确认上传”应复用原 uploadId，“重新查询质检结果”只读取原 artworkId。核对请求次数，不记录签名链接、令牌或原图。若服务端明确返回 UPLOAD_OBJECT_NOT_FOUND，下一次允许重新传图。换图后不得沿用上一张的进度。需配置后端，离线预览包不具备网络流程。
+- 恢复边界：首次练习和复练沿用本机草稿，PENDING 绑定请求、用户和 API 地址，复练另存 practiceId；重启后用户继续时先读取原练习，编号不符或无法取得时不得按首次练习继续。进度写入满 24 小时后下次恢复时清除，质检终态标记 SUBMITTED 后下次启动清除。放弃草稿不删除云端作品。PUT 中途、进度写盘前被杀或写盘失败不保证跨重启恢复。移动端 52 项测试含模拟两次重启，尚未完成联网真机强退验证。
+- 复练真机验收：重复上述两种断网操作，恢复后检查原字、范字及练习编号，确认后只追加一次。另测首次保存成功但收藏响应丢失：应显示已保存，点击“重试收藏范字”只重试收藏，不新增练习；此按钮状态仅保留在当前进程中。
+- 首次或复练保存响应丢失时，使用原作品与原范字或复练会话重试。事务按作品、练习会话顺序加锁，已绑定作品只接受原字确认。提交 8dbeb7f 的 [Worker E2E 30/30](https://github.com/liyimil/SHUFa/actions/runs/51931594138/job/160561667535) 已验证并发首次与复练保存、空候选与有序候选、人工纠错及删除清理。
+- 历史复盘复测：在同一记录中先点第 7 次，再点第 2 次，检查图片及可靠的结构变化均按 2 → 7 排列。跨记录同字只看原图，范字不可用或分析不可靠不显示变化数值。离线 APK 不覆盖此流程。
+- 移动端删除复测：将最近作品加入历史对比，删除后检查预览、对比和练习列表立即移除相应图片；断开轮询、模拟重新排队失败，确认不误报物理删除。只有服务端返回匹配的 DELETED 才显示服务器原图已清理。重试入口仅保留在当前进程内；本机移除的是应用草稿，不会删除系统相册原件。仍需联网真机验收。
+- 繁简异体：作品保留用户确认字，练习会话使用匹配到的规范字。查字、创建练习和异体再练共用 `resolvePublishedCharacter`。先查有合规公开范字的精确字；没有时需异体关系及同一规范字下公开范字的 observedCharacter 双重匹配。无候选或多义时不猜字，返回空结果。验收时需在授权数据环境核对精确命中、唯一映射、映射撤销、多义、筛选与再练；本地仓储测试和 Web 模拟接口不代表真实字库验收。
+- 手机端再练复盘：同一练习记录最近两次均有可靠分析，且版本和范字参照指标一致时，展示相对范字的横纵重心偏移、宽高比偏差及方向变化。离线草稿不计算；低置信度不展示建议和数值，失败不提示继续等待。真机验收时用同一范字分别拍摄偏左、偏右的练习，核查方向、次数与原图一致，再检查换范字和分析失败时不沿用旧值。入口见 `apps/mobile/src/practice-review.ts`。
 - 历史列表、同字筛选和任意两次同字作品并排复盘。
 - 收藏、取消、分组、移动、上下排序、删除分组和从收藏进入练习。
 - 主动分享、撤销分享、反馈提交/进度和作品删除终态轮询。
+- 结构提示支持逐条评价：选择“有帮助”或“不准确”，可填 500 字以内说明，再点“提交反馈”。工单仍以 PracticeSession 校验归属，练习序号和提示维度写入 message，属于用户反馈而非服务端核验的标注；不自动进入评测集。真机验收需覆盖同一遍两条不同提示、下一遍独立提交、切换记录不带出草稿及“反馈处理进度”回查。
 - 固定事件名、幂等事件 ID 和练习会话所有权约束的埋点。
 
 ### 4.2 公开 Web/H5
@@ -102,6 +113,9 @@
 - 动态 Metadata、Open Graph、Twitter Card 和无内部 ID 的 JSON-LD。
 - 公开分享页面、撤销/过期失效页面。
 - 分享 OG PNG 只使用不含用户图片地址的最小摘要。
+- Playwright 通过受控合成 Mock API，在桌面 Chromium 和 Pixel 7 视口回归查字、筛选、详情、来源坐标、有效分享及同一 token 撤销失效；CI 失败时保留 trace、截图和视频。
+- axe-core 在两种视口覆盖首页、App 引导、未筛选/已筛选单字页、详情、有效/撤销分享七种状态；Lighthouse 13 对生产构建的首页和单字页各运行三次并按中位数执行 3 秒首屏及 TTFB/TBT/CLS 预算，方法和基线见 `docs/web-performance-accessibility-baseline.md`。Linux/CI 使用 standalone，Windows 使用同一构建的 `next start`。
+- 首页和静态 `/app` 引导页明确区分 Web 的公开查字/来源核验与 App 的拍摄、对比、建议、复练和记录能力；真实内测渠道没有验收前只显示“内测准备中”，不伪造下载按钮或商店链接。
 
 ### 4.3 内容管理后台
 
@@ -117,6 +131,7 @@
 - 异步 Glyph 裁切、双人审核、发布权利门禁、纠错重裁、带原因下架。
 - 不可变内容历史、字段差异和通过正常更新链路恢复前一版本。
 - 反馈分派、用户可见处理说明、关闭和审计。
+- 现代临摹（C 级）发布要求：权利记录填写许可名称，署名以“临摹者：姓名”开头，姓名应替换为经核验的实际署名。不要把参照书家填成临摹者。已有记录升级前逐条复核；移除许可或有效署名会触发下架及衍生图清理。字段格式校验不能代替授权凭证与人工核验。Web 详情、列表、分享摘要及 JSON-LD 要区分原作和临摹。
 - 教师建议抽检、意见、审计和闭环漏斗。
 
 ### 4.4 API 与数据库
@@ -152,11 +167,13 @@ AI HTTP 边界：
 - `POST /v1/glyph-normalization`
 - `POST /v1/structure-comparison`
 
-AI 当前没有 `/recognition` 或 Top-K 接口。`glyph-normalization-v1` 保持原比例放入 512×512 白底画布；`structure-measurement-v2` 输出外框、高宽比、重心、空间分布、置信度和异常。低置信度不输出动作建议；部件比例和主方向明确标为没有验证规则。
+AI 已提供 `/v1/glyph-recognition` 降级接口，但没有 Top-K 模型：它会安全解析图片并返回 `DEGRADED` 空候选，不得据此声称识别完成。`glyph-normalization-v1` 保持原比例放入 512×512 白底画布；`structure-measurement-v2` 输出外框、高宽比、重心、空间分布、置信度和异常。低置信度不输出动作建议；部件比例和主方向明确标为没有验证规则。
 
 ### 4.6 安全、隐私、版权与可观测性
 
 - API 安全头、CORS、请求 ID、结构化完成日志和生产配置快速失败。
+- 五类 Worker 任务把 analysis/attempt/segmentation/glyph/deletion UUID 作为同一 `X-Request-Id` 传给 AI 与 API 回调；AI 只记录方法、固定路径、状态、耗时和关联 ID，非法头会替换为新 UUID。
+- CI 对中危以上 Node 依赖公告快速失败；2026-08-06 又精确修复 fast-uri、brace-expansion、PostCSS 和 Hono 新公告，当前基线为零；`pnpm-workspace.yaml` 的安全覆盖、公告和跨版本兼容证据见 `docs/dependency-security-baseline.md`。
 - 共享脱敏器移除签名 URL、Bearer/JWT、常见凭据、用户对象键、邮箱、手机号和长 Token。
 - 公开分享路径在日志中固定替换为 `:shareToken`，查询串不记录。
 - 后台角色和内部 Worker Token 分开；用户数据操作验证所有权。
@@ -169,37 +186,63 @@ AI 当前没有 `/recognition` 或 Top-K 接口。`glyph-normalization-v1` 保�
 - `apps/api/src/openapi-contract.ts` 在 Nest 路由扫描上补充真实 Schema。
 - `apps/api/scripts/generate-openapi.mts` 稳定排序并写 `packages/api-contract/openapi.json`。
 - `openapi-typescript` 生成 `packages/api-contract/src/generated.ts`。
-- 已结构化 35/73：身份、目录、上传、质检、隐私、练习、收藏、分享、删除、反馈、埋点和健康。
-- 未结构化 38/73：`ContentAdminController` 32、`AdminInsightsController` 3、`AdminFeedbackController` 2、`AdminSessionController` 1。
+- 已结构化 80/80：身份（含手机号和 Web Cookie 会话）、目录、上传、质检、隐私、练习（含切换范字）、收藏、分享、删除、反馈、埋点、健康和全部管理端操作。
+- 管理端 38 个操作均具有请求/响应、鉴权、UUID/查询参数和 CSV 契约。
 - Mobile 已消费身份、上传、质检、隐私、练习、收藏、删除、反馈和事件类型；Web 已消费目录类型。
-- Admin 仍维护 `apps/admin/lib/api.ts` 手写类型，是下一批迁移对象。
+- Admin 的响应、教师抽检和反馈请求已消费 `@calligraphy/api-contract` 生成类型。
 
 ## 5. 当前验证基线
 
-最近一次本地全量验证：2026-07-18。结果：
+最近一次已记录的全量验证：2026-08-06。结果：
 
-| 范围          | 结果                                                            |
-| ------------- | --------------------------------------------------------------- |
-| API           | 143/143 Node 测试；类型和生产构建通过                           |
-| API 契约      | 6/6；73 个操作唯一，35 个标记操作均有 JSON Schema，漂移检查通过 |
-| Worker        | 12/12；生产构建通过                                             |
-| Mobile        | 23/23；类型检查和 Expo Android 静态导出通过                     |
-| Web           | 11/11；Next.js standalone 构建通过                              |
-| Admin         | 10/10；Next.js standalone 构建通过                              |
-| AI            | 12 项 pytest；Ruff 和 FastAPI 边界通过                          |
-| Observability | 3/3 脱敏测试                                                    |
-| 全仓          | Prettier、ESLint、Turbo 类型/测试/构建通过                      |
+| 范围          | 结果                                                                                                |
+| ------------- | --------------------------------------------------------------------------------------------------- |
+| API           | 209/209 Node 测试；类型和生产构建通过                                                               |
+| API 契约      | 9/9；80 个操作均标记且有响应 Schema，后台鉴权、请求、参数与 CSV 契约通过                            |
+| Worker        | 16/16；生产构建通过                                                                                 |
+| Mobile        | 35/35；类型检查和 Expo Android 静态导出通过；自包含 APK 已在 Android Studio 模拟器安装启动          |
+| Web           | 14/14 模块测试；桌面/Pixel 7 Chromium 4/4 含 axe E2E；首页/单字页 Lighthouse 三轮预算；生产构建通过 |
+| Admin         | 11/11；Next.js standalone 构建通过                                                                  |
+| AI            | locked 安装、Ruff、mypy strict（15 个文件）和 23 项 pytest 通过                                     |
+| Observability | 3/3 脱敏测试                                                                                        |
+| 镜像          | GitHub Actions Linux runner 与本机 Docker 29.6.2 中五个生产镜像全部构建通过；AI 运行层导入冒烟通过  |
+| 全仓          | Prettier、ESLint、Node 中危以上依赖审计、Turbo 类型/测试/构建通过                                   |
 
-已知测试现象：一次全仓运行中 `apps/api/test/app.e2e.test.ts` 子进程整体退出但没有失败断言；单独运行 17/17，通过再次执行全仓测试后 API 143/143。若复现，优先检查 Node 测试并发、资源和子进程退出原因，不要直接放宽业务断言。
+历史上曾出现一次 `apps/api/test/app.e2e.test.ts` 子进程整体退出但没有失败断言；当前连续全量执行已通过 API 209/209。若复现，优先检查 Node 测试并发、资源和子进程退出原因，不要直接放宽业务断言。
 
 ## 6. 本地环境和启动方法
+
+### Android 预览与真机验收
+
+GitHub Actions 的 Android preview 构建 ARM64 离线包（无 API 地址），取包方法见 README。普通 CI 与 APK 构建分开；前者通过不等于 APK 已生成。仅使用测试作品，记录提交号、机型、系统版本和每项实际结果，不记录序列号或个人照片。
+
+1. 断网冷启动，确认首页标记“本地预览”，无上传按钮；相册选图、旋转、裁切，开关米字格，确认原图不变。
+2. 强制关闭后重启，检查草稿；另选图片后取消裁切，确认旧草稿仍在；放弃草稿再重启，应不再恢复。
+3. 拒绝相机权限后改选相册。系统不再询问时，从提示打开设置授权，返回后主动重新拍照，不能自动触发相机。
+4. Android 测试机可临时开启“不保留活动”，拍照或选图返回时检查是否只出现一次裁切页，取消时保留原草稿；完成后恢复原设置。此项及第 3 项需使用包含选图恢复改动的新包，不适用于首次离线构建 f097b09。
+5. 联网闭环另用预先配置测试 API 的构建验证，不能以本地预览或几何测试夹具代替真机、真实模型和授权内容验收。
+
+删除隐私修复：升级已有系统时，先应用迁移 023，再切换到包含删除时清空确认字逻辑的 API，旧 API 停止写入后应用迁移 024。024 在事务中清除待删除和已删除作品的确认字关联并增加检查约束，不删除共享字典。升级期间暂停删除写入，避免旧实例触发约束。新库可顺序执行全部 24 份迁移。隔离 PostgreSQL 17 已验证旧数据清理、正常作品保留和非法回写拒绝。新版 Worker E2E 还需在完整环境重新执行。
+
+识别链路更新：先部署迁移 `202607180023_artwork_recognition`，再更新 API、Worker 和客户端。23 份迁移 SQL 已在隔离的 PostgreSQL 17 空库验证，不代表现有部署已迁移。旧记录的 `recognition` 为空，不回填。质检通过后 Worker 复用图片调用识别接口（3 秒超时）；API 在 `artwork_analyses.recognition` 保存结果，不修改用户确认字。当前 AI 返回 `DEGRADED`，超时或非法响应记为 `UNAVAILABLE`，两者均继续手动输入。只有将来模型返回 `AVAILABLE` 和 1–5 个不重复、置信度降序的汉字时才展示候选。真实模型、评测、真机点选仍需验证。
+
+以下 Android 环境是历史快照。当前工作区复查未找到 SDK 和历史 APK，按 README 的 Windows 预览说明运行 `pwsh -File scripts/android-preview.ps1 -CheckOnly` 重新检查。
+
+### 6.0 2026-07-26 Android 本地验证快照
+
+- Android SDK：`C:\Users\asus\AppData\Local\Android\Sdk`；ADB 37.0.0，Java 17。
+- 自包含内部测试 APK：`C:\sf\artifacts\calligraphy-universal-release-test.apk`，支持 `arm64-v8a` 与 `x86_64`，SHA-256 为 `8ADC8545E410C04F555D75D9F65AF5D492892F6573354484C94B817493B85E88`。
+- APK 使用 Android Debug 证书和 v2 签名，只可用于内部设备验证，不能作为商店生产包。
+- `emulator-5554` 已安装并冷启动 `com.calligraphy.learning/.MainActivity`；已人工验证首页、系统照片选择器、裁切移动/缩放/旋转、确认裁切后草稿状态。截图位于 `C:\sf\artifacts\calligraphy-*.png`。
+- 实体 vivo 手机仍未出现在 `adb devices -l`；必须先在手机启用开发者选项、USB 调试，切换“传输文件”，并接受电脑 RSA 指纹授权。出现实体序列号后再安装上述 APK，不能把模拟器结果记作真机验收。
+- Docker Desktop 已恢复；PostgreSQL 17、Redis 8、MinIO 均健康，22 组迁移无待执行项，17 项基础设施冒烟和 19 项五类 Worker E2E 已于 2026-07-26 再次通过。实体机到 API/Worker/AI 的完整闭环仍需手机 ADB 授权后验证。
 
 ### 6.1 必需工具
 
 - Node.js 24+
 - pnpm 11.9.0
 - Python 3.12（必须 `<3.13`）
-- Docker / Docker Compose：当前机器没有；跨服务验收必须换环境
+- Docker / Docker Compose：Docker 29.6.2 已安装；当前仓库中文路径下 Compose 已验证可直接运行
 
 当前机器已有 `node_modules` 和 `.venv`，但交接者应以锁文件/配置重建，不依赖缓存目录。
 
@@ -212,8 +255,9 @@ $env:NODE_ENV='development'
 pnpm install --frozen-lockfile
 Copy-Item .env.example .env
 
-py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install -e ".\apps\ai-service[dev]"
+Set-Location apps/ai-service
+uv sync --locked --extra dev
+Set-Location ..\..
 ```
 
 本项目曾因 `NODE_ENV=production` 导致 pnpm 忽略开发依赖，因此执行开发命令前显式设为 `development`。
@@ -221,21 +265,62 @@ py -3.12 -m venv .venv
 ### 6.3 基础设施（需要 Docker）
 
 ```powershell
-docker compose up -d
-docker compose ps
+# 使用 ASCII 路径别名（中文路径导致 docker compose 报 project name must not be empty）
+cd "C:\Users\asus\Desktop\github\shufa-junction"
+# compose.override.yaml 将 PG 端口改为 15432、Redis 改为 16379，避免与和宠项目冲突
+docker compose -f compose.yaml -f compose.override.yaml up -d
+docker compose -f compose.yaml -f compose.override.yaml ps
+
+# MinIO 桶初始化（通过 mc 容器执行）
+docker run --rm --network calligraphy-learning_default `
+  -e MC_HOST_local=http://calligraphy:change-me-now@object-storage:9000 `
+  minio/mc:latest mb local/calligraphy-private --ignore-existing
+docker run --rm --network calligraphy-learning_default `
+  -e MC_HOST_local=http://calligraphy:change-me-now@object-storage:9000 `
+  minio/mc:latest mb local/calligraphy-public --ignore-existing
+docker run --rm --network calligraphy-learning_default `
+  -e MC_HOST_local=http://calligraphy:change-me-now@object-storage:9000 `
+  minio/mc:latest anonymous set download local/calligraphy-public
+docker run --rm --network calligraphy-learning_default `
+  -e MC_HOST_local=http://calligraphy:change-me-now@object-storage:9000 `
+  minio/mc:latest anonymous set none local/calligraphy-private
+
+# 数据库迁移和 Prisma Client 生成
 pnpm --filter @calligraphy/api db:generate
-pnpm --filter @calligraphy/api db:validate
 pnpm --filter @calligraphy/api db:migrate
 pnpm --filter @calligraphy/api db:seed
+
+# 跨服务冒烟（PG + Redis + BullMQ + MinIO 私有/公开桶）
+cd apps/api && npx tsx scripts/smoke-test.mjs
+
+# 五类 Worker 端到端真实任务：自动构建、迁移、启动并清理 AI/API/Worker
+cd ../..
+pnpm e2e:worker:local
+
+# 本地故障演练：断响应、MinIO/Redis 故障、AI 超时、回调丢失/迟到、完成/取消竞争
+pnpm chaos:local
+
+# 本地内容下架：API 可见性、Next 标签缓存、旧公开图片 URL
+pnpm content:unpublish:local
+
+# 单 API 进程本地性能容量基线
+pnpm performance:local
+
+# 随机隔离 PostgreSQL 快照恢复 + 版本化 MinIO 误删恢复
+pnpm recovery:local
 ```
 
-注意：Compose 只定义 PostgreSQL、Redis 和 MinIO 服务，没有应用容器，也没有自动创建 `calligraphy-private`/`calligraphy-public` 桶的初始化任务。接手者必须补桶初始化或手工创建，并验证私有/公开桶策略。
+`db:migrate` 固定使用 `prisma migrate deploy`，适合已有本地库、CI 和部署环境；创建或开发新迁移才使用 `db:migrate:dev`，且只能指向允许重建的开发数据库。不要因 `migrate dev` 检测到历史迁移校验和变化而重置当前 `calligraphy` 数据库。
+
+桶初始化已于 2026-07-23 完成：`calligraphy-private`（private）和 `calligraphy-public`（download）已创建并设置策略。17 项跨服务冒烟全绿：PG 34 表 / Redis PING / BullMQ 入队+取出+清空 / 私有桶预签名上传+下载+匿名拒绝 / 公开桶 SDK 上传+匿名读+删除。五类 Worker 端到端真实任务全通（19/19）：artwork-analysis（匿名上传→AI 质检→回调）、artwork-deletion（DELETE→S3 物理删除→回调并严格确认 `artworkStatus=DELETED`）、glyph-crop（DB+S3→AI 裁切→公开桶上传→回调）、source-segmentation（DB→AI 预切分→候选持久化→回调）、practice-structure（DB+S3→AI 几何比较→建议回调）。E2E 使用脚本动态生成的纯几何夹具，不依赖外部图片，也不冒充名家书法。`.env` 已配置于项目根目录，端口为 15432/16379/9000。
+
+2026-08-06 本地故障演练 8/8 通过：丢失客户端响应后使用同一上传会话恢复；对象缺失返回稳定错误且补传后可继续；MinIO 停机返回脱敏 500 且上传保持待处理，恢复后可继续；Redis 停止时约 2.1 秒返回 `QUEUE_UNAVAILABLE`，恢复后以同一分析 ID 入队；挂起 AI 由 Worker HTTP 截止时间终止并在四次尝试后持久化 `FAILED`；API 已落库但回调响应丢失时，Worker 重试产生两次回调但只持久化一次结果；迟到的相反失败回调不覆盖成功终态；上传完成与取消并发只有一个赢家。内容下架真实链路 5/5 通过：预热 Next 数据缓存后注入首次失效 503，API 返回脱敏 500，但归档、单条审计和对象删除已落地；重复下架安全重试失效，API/Web/旧公开 URL 均在首次请求起 393 ms 内不可见。单 API 进程完成 2200 个请求且零失败：health P95 26 ms / 2178.1 RPS，空授权目录查询 P95 195 ms / 128.5 RPS，隐私读取 P95 89 ms / 280.1 RPS，匿名会话写入 P95 48 ms / 294.3 RPS。随机隔离 PostgreSQL 快照恢复保留 22 组迁移、35 张表（含夹具表）和 SHA-256，观测 RTO 1,093 ms、快照内 RPO 0 行；版本化 MinIO delete marker 恢复观测 RTO 22 ms、RPO 0 bytes。详细边界见 `docs/local-recovery-baseline.md`。这些都只是本机开发基线，不代表 Staging/生产容量、CDN 时延、PITR 或批准的 RPO/RTO。
 
 ### 6.4 启动顺序
 
 ```powershell
 # 1. AI
-.venv\Scripts\python -m uvicorn calligraphy_ai.main:app --app-dir apps/ai-service/src --reload --port 8000
+uv run --project apps/ai-service uvicorn calligraphy_ai.main:app --app-dir apps/ai-service/src --reload --port 8000
 
 # 2. API
 pnpm --filter @calligraphy/api dev
@@ -266,11 +351,17 @@ pnpm contract:check
 pnpm typecheck
 pnpm test
 pnpm build
+pnpm --filter @calligraphy/web exec playwright install chromium
+pnpm --filter @calligraphy/web e2e
 
 Set-Location apps/ai-service
-..\..\.venv\Scripts\python -m ruff check .
-..\..\.venv\Scripts\python -m pytest
+uv run ruff format --check .
+uv run ruff check .
+uv run mypy
+uv run pytest
 ```
+
+Web 本地 `e2e` 会先生产构建，再由统一助手启动：Linux/CI 复制 standalone 静态资源并运行生成的 `server.js`，Windows 因符号链接权限限制使用 `next start` 加载同一生产构建。CI 已在全仓构建后调用 `e2e:ci`，不要在未构建 `.next` 时单独执行 `e2e:ci`。Mock API 仅监听 `127.0.0.1:3101`。
 
 ## 7. 配置矩阵
 
@@ -287,15 +378,19 @@ Set-Location apps/ai-service
 | `POSTGRES_DB/USER/PASSWORD`                | Compose            | 本地 PostgreSQL                   | 有，仅开发值                  |
 | `REDIS_URL`                                | API/Worker         | BullMQ 与 Redis                   | 有                            |
 | `JWT_SECRET`                               | API                | 用户和后台签名                    | 有占位，生产必须替换为 32+ 位 |
+| `PHONE_HASH_PEPPER`                        | API                | 手机号 HMAC 去标识化              | 有占位，生产必须独立替换      |
 | `ADMIN_ACCOUNTS_JSON`                      | API                | 后台账号、scrypt 哈希和角色       | 有无效占位；用哈希脚本生成    |
 | `INTERNAL_WORKER_TOKEN`                    | API/Worker         | 内部回调                          | 有占位，生产必须替换          |
 | `ARTWORK_DELETION_DELAY_SECONDS`           | API                | 物理删除延迟 0～2592000 秒        | 有，默认 0                    |
 | `WEB_CACHE_INVALIDATION_URL/TOKEN`         | API/Web            | 目录标签失效                      | 有占位 Token                  |
 | `PUBLIC_WEB_URL`                           | API/Web            | 分享链接和卡片 Origin             | 有                            |
+| `PUBLIC_ASSET_BASE_URL`                    | API                | 公开 Glyph/CDN Origin             | 有本地值，生产必须替换        |
+| `CORS_ORIGINS`                             | API                | 允许的 Web/Admin Origin           | 有本地值，生产必须明确配置    |
 | `S3_ENDPOINT/REGION/ACCESS_KEY/SECRET_KEY` | API/Worker         | S3 兼容存储                       | 有本地值                      |
 | `S3_BUCKET_PRIVATE/PUBLIC`                 | API/Worker         | 私有用户图/公开内容图             | 有                            |
 | `MINIO_ROOT_USER/PASSWORD`                 | Compose            | MinIO 管理账号                    | 有开发值                      |
 | `AI_SERVICE_URL`                           | Worker             | AI HTTP Origin                    | 有                            |
+| `WORKER_HTTP_TIMEOUT_MS`                   | Worker             | AI/API 请求截止时间，250～120000  | 有，默认 15000                |
 
 生成后台密码：
 
@@ -305,14 +400,12 @@ pnpm --filter @calligraphy/api admin:hash-password -- 'replace-with-a-strong-pas
 
 把输出放入 `ADMIN_ACCOUNTS_JSON`，角色只能使用 `EDITOR`、`REVIEWER`、`RIGHTS`、`ADMIN`。
 
-### 7.2 代码支持但 `.env.example` 尚未列出的变量
+### 7.2 其他可选运行变量
 
-| 变量                    | 用途                                               | 下一步                               |
-| ----------------------- | -------------------------------------------------- | ------------------------------------ |
-| `CORS_ORIGINS`          | 逗号分隔 API 允许 Origin；缺省只允许本地 Web/Admin | 应补入模板并在生产明确配置           |
-| `ENABLE_API_DOCS`       | 生产临时开启 Swagger                               | 正常生产保持未设置/false             |
-| `PUBLIC_ASSET_BASE_URL` | 构造公开 Glyph 图片 URL                            | 生产应设置为 CDN/公开桶 HTTPS 根地址 |
-| `PORT`                  | Next standalone 运行端口                           | Dockerfile 已设置，不必放客户端环境  |
+| 变量              | 用途                     | 下一步                              |
+| ----------------- | ------------------------ | ----------------------------------- |
+| `ENABLE_API_DOCS` | 生产临时开启 Swagger     | 正常生产保持未设置/false            |
+| `PORT`            | Next standalone 运行端口 | Dockerfile 已设置，不必放客户端环境 |
 
 ### 7.3 尚不存在、不能凭空填写的配置
 
@@ -332,9 +425,12 @@ pnpm --filter @calligraphy/api admin:hash-password -- 'replace-with-a-strong-pas
 
 ```text
 ADMIN_ACCOUNTS_JSON
+CORS_ORIGINS
 DATABASE_URL
 INTERNAL_WORKER_TOKEN
 JWT_SECRET
+PHONE_HASH_PEPPER
+PUBLIC_ASSET_BASE_URL
 PUBLIC_WEB_URL
 REDIS_URL
 S3_BUCKET_PRIVATE
@@ -344,13 +440,15 @@ WEB_CACHE_INVALIDATION_TOKEN
 WEB_CACHE_INVALIDATION_URL
 ```
 
-`JWT_SECRET`、`INTERNAL_WORKER_TOKEN`、`WEB_CACHE_INVALIDATION_TOKEN` 必须至少 32 位且不能包含占位片段。生产默认关闭 Swagger。
+`JWT_SECRET`、`PHONE_HASH_PEPPER`、`INTERNAL_WORKER_TOKEN`、`WEB_CACHE_INVALIDATION_TOKEN` 必须至少 32 位且不能包含占位片段。生产默认关闭 Swagger。
 
-当前快速失败门禁仍有边界：它没有强制要求 `CORS_ORIGINS`、`PUBLIC_ASSET_BASE_URL`、S3 凭证/工作负载身份和 Worker 的 `AI_SERVICE_URL`/`API_BASE_URL`。API 可能启动成功但浏览器 Origin、公开图片或 Worker 链路仍不可用；部署清单必须额外校验这些变量。Worker 自身会在启动时拒绝缺少 `AI_SERVICE_URL`、`API_BASE_URL` 或 `INTERNAL_WORKER_TOKEN`。
+当前快速失败门禁仍有边界：它不能判断 S3 应使用静态凭证还是工作负载身份，也不能替 API 校验独立 Worker 进程的 `AI_SERVICE_URL`/`API_BASE_URL`。部署清单必须额外校验云身份与跨服务连通性；Worker 自身会在启动时拒绝缺少 `AI_SERVICE_URL`、`API_BASE_URL` 或 `INTERNAL_WORKER_TOKEN`，并拒绝超出范围的 `WORKER_HTTP_TIMEOUT_MS`。
 
 ## 8. 数据、示例内容和版权警告
 
 `apps/api/prisma/seed.ts` 只能用于工程/本地数据结构验证。接手者必须检查 seed 内容的权利状态，不得把它宣传为真实名家真迹，也不得把其存在当作 M0-02/M0-03/M4-13 完成证据。
+
+`apps/web/e2e/mock-api.mjs` 只包含明确标注的合成浏览器测试夹具和 `E2E TEST` 占位图；它不属于产品内容源，不得导入数据库、公开发布或作为版权/字库验收证据。
 
 真实内容上线必须经过：
 
@@ -371,9 +469,8 @@ WEB_CACHE_INVALIDATION_URL
 
 ## 9. Git、生成文件和工作区注意事项
 
-- `.git` 存在，当前分支 `main`，但没有任何提交。
-- `git status --short` 显示整个项目为未跟踪；不要直接 `git add -A`。
-- 建立首个提交前检查 `.env`、`.venv`、`node_modules`、`.next`、`dist`、`.turbo`、临时 deploy 目录、Prisma 生成文件和真实图片是否被 `.gitignore` 覆盖。
+- 远端为 `https://github.com/liyimil/SHUFa.git`；当前 `codex/openapi-client-errors` 已推送并对应草稿 PR #1，新改动继续遵循 `CONTRIBUTING.md`，合并前不要直接写入 `main`。
+- 提交前仍须检查 `.env`、`.venv`、`node_modules`、`.next`、`dist`、`.turbo`、临时 deploy 目录、Prisma 生成文件和真实图片是否被 `.gitignore` 覆盖。
 - 当前存在 `.tmp-api-deploy`、`.tmp-worker-deploy`、`.ruff_cache`、`.turbo` 等本地产物；不要把它们当源码。
 - `packages/api-contract/openapi.json` 和 `packages/api-contract/src/generated.ts` 是受版本控制的生成制品，不得手工修改或用 Prettier 改格式。
 - 修改 API 契约后运行 `pnpm contract:generate`，再运行 `pnpm contract:check`。
@@ -381,74 +478,65 @@ WEB_CACHE_INVALIDATION_URL
 
 ## 10. 下一位 AI 的明确实施顺序
 
-### 10.1 第一批：完成 M2-14
+### 10.1 第一批：客户端质量
 
-剩余 38 个操作分类：
-
-1. `AdminSessionController` 1 个：后台登录请求和令牌/角色响应。
-2. `AdminFeedbackController` 2 个：查询过滤和处理更新。
-3. `AdminInsightsController` 3 个：教师样本、意见、漏斗和查询参数。
-4. `ContentAdminController` 32 个：主数据、权利、Glyph、原图、预切分、导入、审核、发布、下架和历史。
-
-每完成一组必须：
-
-- 从 Controller → Service → Repository 的真实输入和返回形状推导 Schema。
-- 核对 Nest 实际 HTTP 状态码；POST 默认通常是 201。
-- 补后台 Bearer 鉴权、UUID 路径参数、查询参数和文件/CSV 响应。
-- 加入 `typedClientOperationIds`，生成后应带 `x-client-contract: true`。
-- 让 `apps/admin/lib/api.ts` 逐组消费 `@calligraphy/api-contract` 类型。
-- 扩展 `packages/api-contract/test/contract.test.mjs`，不要只改预期数量。
-- 运行 API/契约/Admin 类型和测试，再跑全仓门禁。
-- 达到 73/73 后更新 ADR-0008、`PROJECT_STATUS.md`、`TASK_CHECKLIST.md`；此时才可判定 M2-14 工程完成。
+- 在 Android/iOS 真机验证 App 裁切拖动、方向修正、大图内存、权限和弱网竞争状态；记录设备与系统版本。
 
 ### 10.2 第二批：工程可交接质量
 
-- 确认 `.gitignore` 和敏感数据后，由用户授权建立首个 Git 基线提交。
-- 为公开 Web 引入浏览器 E2E，覆盖查字、筛选、详情、分享和撤销失效。
-- 补 App 未提交图片/裁切草稿持久化和弱网恢复。
-- 补 App 内精确单字框选/方向修正，避免只依赖系统 `allowsEditing`。
-- 为客户端统一解析 API 错误码和 `X-Request-Id`，显示可提供给客服的追踪 ID。
-- 为 AI 日志接入来自 Worker/API 的关联 ID。
+- 按 `CONTRIBUTING.md` 在功能分支提交并通过 PR 评审。
+- 保持 `X-Request-Id` 传播测试覆盖新增 Worker/AI 路径，并在真实 Staging 日志平台验证检索。
 
-### 10.3 第三批：有 Docker/云资源后
+### 10.3 第三批：Docker 本地冒烟（Docker 29.6.2 已安装）
 
-- 初始化两个 S3 桶和桶策略，验证私有对象没有永久公开 URL。
-- 在空 PostgreSQL 18 执行 22 组迁移和 seed，并验证从备份恢复。
-- 启动 Redis，走通五类 BullMQ 任务和最终失败回调。
-- 运行上传格式伪装、截断、超大像素、并发完成/取消和拒绝对象清理。
-- 验证下架后 API、Web 标签、CDN 和旧公开图片 URL 的失效时间。
-- 演练 AI 503/超时、Redis 断连、S3 失败、API 回调断连和迟到重复回调。
+已完成项（2026-07-23）：
+
+- [x] 初始化两个 S3 桶和桶策略，验证私有对象没有永久公开 URL（`calligraphy-private`=private, `calligraphy-public`=download，匿名 403/200 已验证）。
+- [x] 在 PostgreSQL 17 执行 22 组迁移全部成功（端口 15432，Prisma `migrate deploy`）。
+- [x] 启动 Redis（端口 16379），走通 BullMQ 入队/取出/清空。
+- [x] 真实对象存储验证：私有桶预签名上传+HEAD+下载+内容比对+匿名拒绝+删除；公开桶 SDK 上传+匿名读+删除。
+- [x] 五类 Worker 端到端真实任务全通（19/19）：artwork-analysis（匿名上传→AI 质检→回调）、artwork-deletion（DELETE→S3 物理删除→回调）、glyph-crop（DB+S3→AI 裁切→公开桶上传→回调）、source-segmentation（DB→AI 预切分→候选持久化→回调）、practice-structure（DB+S3→AI 几何比较→建议回调）。
+
+仍需执行项：
+
+- [x] 上传格式伪装、截断、超大像素和拒绝对象清理已有 API 自动测试；并发完成/取消已通过真实本地竞争演练。
+- [x] 本地内容下架恢复 5/5：API 目录/详情、Next 标签缓存和 MinIO 旧公开图片 URL 均已真实验证失效；首次缓存失效 503 后重复下架保持单条审计并完成恢复。
+- [ ] 在 Staging 验证真实 CDN 厂商 purge、TTL 和旧公开图片 URL 的失效时间。
+- [x] 本地故障演练 8/8：断响应、缺失对象、MinIO/Redis 断连恢复、挂起 AI 超时、API 回调响应丢失、迟到相反回调和上传完成/取消竞争；Staging 故障矩阵仍属外部验收。
+- [x] 走通五类 Worker 真实任务（质量分析/裁切/预切分/结构分析/物理删除）端到端（19/19 全通）。
+- [x] 本机实际构建 API、Worker、AI、Web、Admin 五个生产镜像；AI 运行层完成应用导入冒烟。
+- [x] 随机隔离 PostgreSQL 快照恢复和版本化 MinIO delete marker 恢复 2/2 通过；生产 PITR、云备份和批准目标仍属外部验收。
 
 ### 10.4 外部人员/数据到位后
 
-- 确认 50～100 个种子字、书家、碑帖、授权范围和双人复核人。
-- 建立毛笔字 Top-K 模型、固定评测集、错误样本和真实阈值报告。
+- 从 [首批名家字库来源](docs/seed-glyph-sources.md) 的六件馆藏和 60 个候选字开始，逐图核对许可、标注并安排双人复核。
+- 建立毛笔字 Top-K 模型、固定评测集、错误样本和真实阈值报告。离线字形基线可用 `calligraphy_ai.calibrate_recognition` 做分组隔离、验证集选阈值和留出集测试，操作见 `apps/ai-service/README.md`。当前只用几何夹具测流程，不能把阈值示例或测试通过当作真实精度。
 - 让书法老师复核结构测量、建议规则、字符适用范围和禁用表达。
-- 完成 Android/iOS 真机、弱网、低端机和商店内测。
+- 完成 Android/iOS 真机、弱网、低端机和商店内测；已有模拟器安装证据不能替代本项。
 - 完成未成年人、隐私、版权、备份、告警、发布和回滚签字。
 
 ## 11. 已知缺口和禁止误报
 
 以下均未完成：
 
-- Top-K 毛笔字识别及其持久化。
+- Top-K 毛笔字识别及其持久化。运行 `pnpm e2e:worker:local` 时，测试专用 FastAPI 工厂 `tests/worker_fixture.py` 只对一张指定的几何图执行相似度匹配，分别验证空候选与有序候选、用户确认与更正、删除清理。生产镜像不包含该工厂；不能把几何集成测试当成真实毛笔字模型或精度验收。
 - 真实授权种子字库和专业双人复核。
 - 专业部件比例/主方向规则。
-- Web 浏览器 E2E、App 真机、性能和正式混沌报告。
-- Docker 跨服务冒烟、Staging、生产、域名/TLS。
-- 数据库/对象存储真实恢复演练和监控告警平台。
-- 手机号/微信登录、Web HttpOnly Cookie、未成年人方案。
+- App 真机、Staging/全链路性能和正式混沌报告；Web Lighthouse 与单 API 进程本地性能基线已经完成。
+- Docker 本地跨服务冒烟已通过（17 项全绿：PG/Redis/BullMQ/MinIO 私有+公开桶），五类 Worker 端到端真实任务全通（19/19）；Staging、生产、域名/TLS 仍需云资源。
+- 生产自动备份/WAL/PITR、云对象版本/跨区域恢复、正式 RPO/RTO 签字和监控告警平台；本地隔离恢复 2/2 不能替代这些项目。
+- 生产短信供应商、实际投递验收、微信登录和未成年人方案仍待完成。生产验证码存储使用 Redis，开发和测试默认使用进程内存。
 - App 商店内测和公测上线评审。
 
 不要用下面这些替代完成证据：
 
 - 不能用手动输入页面声称 Top-K 识别已完成。
 - 不能用 seed 或后台工具声称真实种子字库已完成。
-- 不能用单元测试声称真实 S3/Redis/PostgreSQL 已验收。
-- 不能用 Dockerfile 存在声称镜像已在本机成功构建。
-- 不能用运维手册声称备份恢复、滚动回滚或告警已演练。
+- 不能用单元测试声称真实 S3/Redis/PostgreSQL 已验收。（本地冒烟已通过 17 项，五类 Worker 端到端真实任务已全通 19/19，但仍不等同于 Staging/生产验收。）
+- 不能用 Dockerfile 存在声称镜像成功；当前五个镜像已在 CI 和本机实际构建，但仍不能外推为 Registry、签名、部署或生产运行验收。
+- 不能用运维手册或本地临时夹具恢复声称生产备份/PITR、滚动回退或告警已演练。
 - 不能用通用几何建议声称书法专家规则已通过。
-- 不能用 Android 静态导出声称 iOS/Android 内测包已发布。
+- 不能用 Android 静态导出或 Debug 证书 APK 声称 iOS/Android 内测包已正式发布。
 
 ## 12. 交接完成判定
 
@@ -461,6 +549,6 @@ WEB_CACHE_INVALIDATION_URL
 - 如何配置、生成契约、运行测试和启动服务。
 - 哪些配置已有模板，哪些必须由用户/云平台/专业人员提供。
 - 为什么当前不能公开上线。
-- 下一步为何是 38 个管理端 OpenAPI 契约，而不是重构或换技术栈。
+- 下一步为何依赖 App 真机、真实授权内容/模型、Staging/CDN/云恢复和责任人验收，而不是重构或换技术栈。
 
 如果以上任何一点仍不清楚，先查本文列出的权威文件和代码，不要猜测。

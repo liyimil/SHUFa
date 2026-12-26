@@ -106,12 +106,22 @@ describe("AnalysisService", () => {
           width: 512,
         },
         status: "PASS",
+        recognition: {
+          status: "AVAILABLE",
+          candidates: [{ character: "永", confidence: 0.8, extra: "ignored" }],
+          model_version: "fixture-v1",
+        },
         threshold_version: "quality-v1",
       },
     );
 
     assert.equal(result.status, "PASSED");
     assert.equal(repository.result?.threshold_version, "quality-v1");
+    assert.deepEqual(repository.result?.recognition, {
+      status: "AVAILABLE",
+      candidates: [{ character: "永", confidence: 0.8 }],
+      modelVersion: "fixture-v1",
+    });
   });
 
   it("sanitizes and records a terminal worker failure", async () => {

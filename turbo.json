@@ -11,6 +11,7 @@
     },
     "test": {
       "dependsOn": ["^build"],
+      "env": ["VERIFICATION_TEST_REDIS_URL", "QUEUE_TEST_REDIS_URL"],
       "outputs": []
     },
     "typecheck": {

@@ -10,6 +10,7 @@ import type {
   QualityFinding,
   QualityMetrics,
   QualityResultInput,
+  Recognition,
 } from "./analysis.types.js";
 
 @Injectable()
@@ -22,25 +23,37 @@ export class PrismaAnalysisRepository implements AnalysisRepository {
     character: string,
     unicodeCodePoint: string,
   ): Promise<{ character: string } | null> {
-    const artwork = await this.prisma.userArtwork.findFirst({
-      where: { id: artworkId, status: "READY", userId },
-      select: { id: true },
-    });
-    if (!artwork) {
-      return null;
-    }
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM user_artworks WHERE id = ${artworkId}::uuid AND user_id = ${userId}::uuid FOR UPDATE`;
+      const artwork = await tx.userArtwork.findFirst({
+        where: { id: artworkId, status: "READY", userId },
+        select: {
+          id: true,
+          practiceAttempt: { select: { id: true } },
+          confirmedCharacter: { select: { value: true } },
+        },
+      });
+      if (!artwork) {
+        return null;
+      }
 
-    const confirmedCharacter = await this.prisma.character.upsert({
-      create: { unicodeCodePoint, value: character },
-      update: {},
-      where: { value: character },
-      select: { id: true, value: true },
+      if (artwork.practiceAttempt)
+        return artwork.confirmedCharacter?.value === character
+          ? { character }
+          : null;
+      const confirmedCharacter = await tx.character.upsert({
+        create: { unicodeCodePoint, value: character },
+        update: {},
+        where: { value: character },
+        select: { id: true, value: true },
+      });
+      const confirmed = await tx.userArtwork.updateMany({
+        data: { confirmedCharacterId: confirmedCharacter.id },
+        where: { id: artwork.id, userId, status: "READY" },
+      });
+      if (confirmed.count !== 1) return null;
+      return { character: confirmedCharacter.value };
     });
-    await this.prisma.userArtwork.update({
-      data: { confirmedCharacterId: confirmedCharacter.id },
-      where: { id: artwork.id },
-    });
-    return { character: confirmedCharacter.value };
   }
 
   async findOwnedArtwork(
@@ -48,12 +61,17 @@ export class PrismaAnalysisRepository implements AnalysisRepository {
     userId: string,
   ): Promise<ArtworkAnalysisView | null> {
     const artwork = await this.prisma.userArtwork.findFirst({
-      where: { id: artworkId, userId },
+      where: {
+        id: artworkId,
+        userId,
+        status: { notIn: ["DELETION_PENDING", "DELETED"] },
+      },
       select: {
         analysis: {
           select: {
             findings: true,
             metrics: true,
+            recognition: true,
             status: true,
             thresholdVersion: true,
           },
@@ -76,6 +94,7 @@ export class PrismaAnalysisRepository implements AnalysisRepository {
             metrics: artwork.analysis
               .metrics as unknown as QualityMetrics | null,
             status: artwork.analysis.status as AnalysisStatus,
+            recognition: artwork.analysis.recognition as Recognition | null,
             thresholdVersion: artwork.analysis.thresholdVersion,
           }
         : null,
@@ -150,6 +169,7 @@ export class PrismaAnalysisRepository implements AnalysisRepository {
           failureMessage: null,
           findings: input.findings as unknown as Prisma.InputJsonValue,
           metrics: input.metrics as unknown as Prisma.InputJsonValue,
+          recognition: input.recognition,
           status,
           thresholdVersion: input.threshold_version,
         },
@@ -159,12 +179,12 @@ export class PrismaAnalysisRepository implements AnalysisRepository {
         },
       });
       if (claimed.count !== 1) return null;
-      await transaction.userArtwork.update({
+      await transaction.userArtwork.updateMany({
         data: {
           failureCode: input.status === "RETAKE" ? "QUALITY_RETAKE" : null,
           status: input.status === "PASS" ? "READY" : "FAILED",
         },
-        where: { id: analysis.artworkId },
+        where: { id: analysis.artworkId, status: "PROCESSING" },
       });
       return { artworkId: analysis.artworkId, status };
     });

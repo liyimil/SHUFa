@@ -8,18 +8,27 @@
 4. 内容、版权、隐私、未成年人规则和结构建议阈值分别由责任人签字。
 5. 镜像以 Git 提交 SHA 标记；保留上一个已验证镜像及对应数据库迁移记录。
 
+本地五类 Worker 联调可在仓库根目录执行 `pnpm e2e:worker:local`。该命令构建 API/Worker，启动并等待 Docker 基础设施、执行迁移，临时启动 API/Worker/AI，使用脚本生成的无版权几何夹具执行 19 项 E2E，并在成功或失败后清理临时应用进程；若 3001 或 8000 已被占用会直接拒绝运行。
+
 ## 生产配置
 
 API 在 `NODE_ENV=production` 时会校验必需配置并拒绝示例 Secret。至少通过 Secret 管理服务注入：
 
 - `DATABASE_URL`、`REDIS_URL`
-- `JWT_SECRET`、`INTERNAL_WORKER_TOKEN`、`ADMIN_ACCOUNTS_JSON`
-- `PUBLIC_WEB_URL`；必须是公开 Web 的 HTTP/HTTPS Origin，用于生成可访问的分享链接与结果卡地址
+- `JWT_SECRET`、`PHONE_HASH_PEPPER`、`INTERNAL_WORKER_TOKEN`、`ADMIN_ACCOUNTS_JSON`；Pepper 必须与签名密钥分离
+- `PUBLIC_WEB_URL`、`PUBLIC_ASSET_BASE_URL`；必须是公开 Web/资源的 HTTP/HTTPS Origin
+- `CORS_ORIGINS`；只允许逗号分隔的精确 HTTP/HTTPS Origin，不允许路径
 - `WEB_CACHE_INVALIDATION_URL`、`WEB_CACHE_INVALIDATION_TOKEN`；URL 指向公开 Web 的 `/api/internal/catalog-cache`，Token 至少 32 位且仅供 API 与 Web 使用
 - `S3_REGION`、`S3_BUCKET_PRIVATE`、`S3_BUCKET_PUBLIC`
 - 云厂商使用静态密钥时的 S3 凭证；支持工作负载身份时不落盘静态密钥
 
 Web 和后台的 `NEXT_PUBLIC_API_BASE_URL` 是构建参数。生产默认不公开 Swagger；临时诊断需显式设置 `ENABLE_API_DOCS=true`，结束后关闭。
+
+### 短信验证码
+
+生产 API 实例必须共享 `REDIS_URL` 和 `PHONE_HASH_PEPPER`。验证码有效期 5 分钟，错误 5 次锁定至过期或重新签发，核销后立即失效。Redis 不可用时返回 503，不降级为本地验证码。当前短信提供方只支持开发环境，生产仍禁止发送。
+
+集成测试使用独立临时 Redis，将 `VERIFICATION_TEST_REDIS_URL` 指向该实例后执行 `pnpm --filter @calligraphy/api test`，确认没有跳过测试。禁止指向生产。
 
 ## 发布顺序
 
@@ -38,6 +47,7 @@ Web 和后台的 `NEXT_PUBLIC_API_BASE_URL` 是构建参数。生产默认不公
 - AI 故障：停止生成新建议；查字、手动确认和历史记录继续可用。
 - 内容问题：后台下架 Glyph；API 归档并审计、删除公开衍生对象，再调用 Web 标签失效端点。重复下架可安全重试未完成的对象删除或缓存失效。
 - 生产 CDN 必须配置对象删除后的 purge 或不缓存缺失的公开对象；供应商接入后用旧图片 URL 验证下架生效时间，不能只验证查字列表消失。
+- 本地发布前可运行 `pnpm content:unpublish:local`，用真实 API、Next 数据缓存和 MinIO 验证目录、详情及旧公开图片 URL 下架；脚本还会注入首次缓存失效 503，确认重复下架以单条审计安全完成失效重试。该结果不替代 CDN 验收。
 - 分享撤销：API 不再签发私有图片 URL。已经签出的图片 URL 最长仍可能在 5 分钟内有效，生产 CDN 不得延长该响应缓存。
 
 ## 备份与恢复演练
@@ -46,6 +56,7 @@ Web 和后台的 `NEXT_PUBLIC_API_BASE_URL` 是构建参数。生产默认不公
 - 私有对象：启用版本控制、服务端加密和生命周期策略；删除流程先撤销业务访问，再按隐私保留策略物理清理。
 - 公开内容：保留源资产和不可变衍生版本；误删恢复后校验 SHA-256 与数据库对象键。
 - 演练证据包含开始/结束时间、恢复点、校验结果、偏差和责任人，不以“已开启备份”替代恢复验证。
+- 本地可运行 `pnpm recovery:local`，只对随机命名的临时数据库和临时版本化 bucket 执行快照恢复、delete marker 恢复与 SHA-256 校验。2026-08-06 的结果和限制记录于 `docs/local-recovery-baseline.md`；该演练不接触现有业务库/bucket，也不能替代生产 PITR、云备份和批准后的 RPO/RTO。
 
 ## 用户作品删除队列
 
@@ -69,11 +80,11 @@ Web 和后台的 `NEXT_PUBLIC_API_BASE_URL` 是构建参数。生产默认不公
 - `artwork-analysis-v1` 在最后一次重试失败后必须调用内部失败端点；API 把分析置为 `FAILED`，不得长期停留在 `PENDING`/`PROCESSING`。
 - 质检技术失败不等于图片质量通过。作品只开放手动确认、查字和本地对比，创建练习、再次练习及结构建议仍要求质量状态为 `PASSED`。
 - 值班时按 analysis ID 关联 Worker 失败日志与数据库终态，检查失败回调是否成功；禁止直接把失败分析改成 `PASSED`。恢复服务后由用户重新拍摄，后续若增加显式重试必须创建可审计的新一轮任务。
-- 迟到的成功与失败回调都不得覆盖先到达的终态；发布前需要用 AI 503、超时、API 回调断连和重复回调验证该约束。
+- 迟到的成功与失败回调都不得覆盖先到达的终态；本地 8/8 演练已覆盖挂起 AI 超时、API 回调响应丢失和迟到相反回调，发布前仍需在 Staging 重复故障矩阵。
 
 ## 日志与告警
 
-API 返回 `X-Request-Id`，并输出不记录查询串、请求体、令牌、签名 URL 或图片内容的完成日志；公开分享路径中的持有者令牌固定显示为 `:shareToken`。Worker 输出任务 ID 和领域对象 ID。API 与 Worker 在记录异常、持久化失败原因或发送终态失败回调前，统一脱敏 URL、Bearer/JWT、常见凭据、用户对象键、邮箱、手机号和长不透明令牌，并限制诊断文本长度。脱敏器不能作为记录请求头、请求体或查询串的理由。
+API 返回 `X-Request-Id`，并输出不记录查询串、请求体、令牌、签名 URL 或图片内容的完成日志；公开分享路径中的持有者令牌固定显示为 `:shareToken`。五类 Worker 任务以稳定领域 UUID 作为 `X-Request-Id`，在 Worker 完成/失败日志、AI 请求与 API 回调日志中保持一致。AI 验证该头并只记录方法、固定路径、状态、耗时和关联 ID；非法值替换为随机 UUID。API 与 Worker 在记录异常、持久化失败原因或发送终态失败回调前，统一脱敏 URL、Bearer/JWT、常见凭据、用户对象键、邮箱、手机号和长不透明令牌，并限制诊断文本长度。脱敏器不能作为记录请求头、请求体或查询串的理由。
 
 生产日志平台需要按 request/job/artwork/analysis ID 建立检索，并对以下情况告警：
 
@@ -83,4 +94,4 @@ API 返回 `X-Request-Id`，并输出不记录查询串、请求体、令牌、�
 - AI 超时、无效输出和建议生成失败
 - 对象存储 4xx/5xx、数据库连接耗尽和磁盘/备份异常
 
-真实 Staging、TLS、告警接收人、备份恢复演练和滚动回退只有在云环境与负责人确定后才能验收。
+真实 Staging、TLS、告警接收人、生产备份/PITR 恢复演练和滚动回退只有在云环境与负责人确定后才能验收。

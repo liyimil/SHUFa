@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  ApiRequestError,
   cancelArtworkUpload,
+  candidateCharactersFor,
+  confirmArtworkCharacter,
   createFavoriteGroup,
   createAnonymousSession,
   createArtworkUpload,
@@ -18,6 +21,7 @@ import {
   placeFavoriteGlyph,
   reorderFavoriteGlyph,
   reorderFavoriteGroup,
+  submitAdviceFeedback,
   submitFeedback,
   upgradeAnonymousSession,
   updatePrivacyPreferences,
@@ -26,6 +30,68 @@ import {
   waitForArtworkDeletion,
   waitForPracticeAdvice,
 } from "../src/api";
+
+it("keeps ranked choices separate from the corrected character used by public search", async () => {
+  const base = "https://api.example.test/api/v1";
+  const candidates = [
+    { character: "永", confidence: 0.84 },
+    { character: "水", confidence: 0.71 },
+  ];
+  const analysis = {
+    status: "PASSED" as const,
+    metrics: null,
+    findings: [],
+    thresholdVersion: null,
+    recognition: {
+      status: "AVAILABLE" as const,
+      modelVersion: "fixture-v1",
+      candidates,
+    },
+  };
+  assert.deepEqual(candidateCharactersFor(analysis), ["永", "水"]);
+  assert.deepEqual(
+    candidateCharactersFor({ ...analysis, status: "NEEDS_RETAKE" }),
+    [],
+  );
+  for (const malformed of [
+    [...candidates].reverse(),
+    [...candidates, ...candidates],
+    [{ character: "木", confidence: NaN }],
+  ]) {
+    assert.deepEqual(
+      candidateCharactersFor({
+        ...analysis,
+        recognition: { ...analysis.recognition, candidates: malformed },
+      }),
+      [],
+    );
+  }
+  const confirmed = await confirmArtworkCharacter(
+    base,
+    "private",
+    "art",
+    " 水 ",
+    async (url, init) => {
+      assert.equal(String(url), base + "/artworks/art/character");
+      assert.deepEqual(JSON.parse(String(init?.body)), { character: "水" });
+      return Response.json({ character: "水" });
+    },
+  );
+  await fetchCatalog(base, confirmed, {}, async (url, init) => {
+    assert.equal(
+      String(url),
+      base + "/characters/" + encodeURIComponent("水") + "/glyphs",
+    );
+    assert.equal(new Headers(init?.headers).has("Authorization"), false);
+    return Response.json({ glyphs: [] });
+  });
+  await assert.rejects(
+    confirmArtworkCharacter(base, "private", "art", "水", async () =>
+      Response.json({ character: "永" }),
+    ),
+    /不一致/,
+  );
+});
 
 const identitySession = {
   accessToken: "signed-token",
@@ -37,6 +103,65 @@ const identitySession = {
 };
 
 describe("mobile API client", () => {
+  it("keeps advice tickets scoped to the attempt and dimension without copying images", async () => {
+    const bodies: unknown[] = [];
+    const fetcher: typeof fetch = async (_, init) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ id: "ticket" }), { status: 201 });
+    };
+    for (const input of [
+      {
+        sequence: 2,
+        code: "CENTER_X",
+        accurate: false,
+        reason: "  实际偏左  ",
+      },
+      { sequence: 2, code: "PROPORTION", accurate: true, reason: "   " },
+      { sequence: 3, code: "NONE", accurate: false, reason: "没有提示" },
+    ] as const) {
+      await submitAdviceFeedback(
+        "https://api.example.com",
+        "token",
+        "session",
+        input,
+        fetcher,
+      );
+    }
+    const base = {
+      kind: "STRUCTURE_ADVICE",
+      referenceType: "PracticeSession",
+      referenceId: "session",
+    };
+    assert.deepEqual(bodies, [
+      {
+        ...base,
+        accurate: false,
+        message: "第 2 次 · 横向重心 · 不准确\n说明：实际偏左",
+      },
+      { ...base, accurate: true, message: "第 2 次 · 宽高比 · 有帮助" },
+      {
+        ...base,
+        accurate: false,
+        message: "第 3 次 · 未给出调整建议 · 不准确\n说明：没有提示",
+      },
+    ]);
+    for (const [sequence, reason] of [
+      [0, ""],
+      [1, "长".repeat(501)],
+    ] as const) {
+      await assert.rejects(
+        submitAdviceFeedback(
+          "https://api.example.com",
+          "token",
+          "session",
+          { sequence, code: "CENTER_Y", accurate: false, reason },
+          fetcher,
+        ),
+      );
+    }
+    assert.equal(bodies.length, 3);
+  });
+
   it("normalizes the configured API base URL", () => {
     assert.equal(
       normalizeApiBaseUrl(" https://api.example.com/api/v1/ "),
@@ -58,6 +183,27 @@ describe("mobile API client", () => {
     );
 
     assert.deepEqual(session, identitySession);
+  });
+
+  it("surfaces a validated API request id with structured errors", async () => {
+    const requestId = "mobile-request-123";
+    await assert.rejects(
+      createAnonymousSession("https://api.example.com/api/v1", async () =>
+        Response.json(
+          { code: "SERVICE_BUSY", message: "服务暂时繁忙。" },
+          { headers: { "X-Request-Id": requestId }, status: 503 },
+        ),
+      ),
+      (error: unknown) => {
+        assert.ok(error instanceof ApiRequestError);
+        assert.equal(error.status, 503);
+        assert.equal(error.code, "SERVICE_BUSY");
+        assert.equal(error.requestId, requestId);
+        assert.match(error.message, /错误代码：SERVICE_BUSY/);
+        assert.match(error.message, new RegExp(requestId));
+        return true;
+      },
+    );
   });
 
   it("calls the favorite copybook grouping and ordering endpoints", async () => {

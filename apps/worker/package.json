@@ -13,7 +13,8 @@
   "dependencies": {
     "@calligraphy/observability": "workspace:*",
     "@aws-sdk/client-s3": "3.1090.0",
-    "bullmq": "^5.58.5"
+    "bullmq": "6.9.1",
+    "ioredis": "5.11.1"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",

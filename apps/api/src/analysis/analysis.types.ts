@@ -1,3 +1,9 @@
+export type Recognition = {
+  status: "DEGRADED" | "AVAILABLE" | "UNAVAILABLE";
+  modelVersion: string | null;
+  candidates: { character: string; confidence: number }[];
+};
+
 export type AnalysisStatus =
   "PENDING" | "PROCESSING" | "PASSED" | "NEEDS_RETAKE" | "FAILED";
 
@@ -24,6 +30,7 @@ export interface QualityMetrics {
 }
 
 export interface QualityResultInput {
+  recognition?: Recognition;
   findings: QualityFinding[];
   metrics: QualityMetrics;
   status: "PASS" | "RETAKE";
@@ -37,6 +44,7 @@ export interface QualityFailureInput {
 
 export interface ArtworkAnalysisView {
   analysis: null | {
+    recognition?: Recognition | null;
     findings: QualityFinding[];
     metrics: QualityMetrics | null;
     status: AnalysisStatus;
