@@ -1,5 +1,34 @@
 # AI 推理服务
 
+## 离线建议评测
+
+在本目录执行 `uv run python -m calligraphy_ai.evaluate_suggestions reviews.json images`。输入和报告留在仓库外受控目录，图片命名、大小和授权核验要求同下方结构测量。一张练习图固定配一张同字范字，人工核对字形、范字版本和两图评测权限。每组至少两位不同教师独立标注，不提前展示系统输出；仅使用匿名代号，另行保管身份与授权记录。下例仅演示格式：
+
+```json
+{
+  "version": "advice-v1",
+  "samples": [
+    {
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "master_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "character": "永",
+      "cohort": "paper",
+      "evaluation_authorized": true,
+      "master_evaluation_authorized": true,
+      "reviewed": true,
+      "reviews": [
+        { "reviewer": "r1", "actions": ["LEFT", "NARROW"] },
+        { "reviewer": "r2", "actions": ["LEFT", "NARROW"] }
+      ]
+    }
+  ]
+}
+```
+
+按下次练习的调整优先级填动作，不是描述当前偏差。LEFT/RIGHT 表示向左/右调，UP/DOWN 表示向上/下调，NARROW/WIDEN 表示收窄/放宽。每个维度最多一个动作。空数组表示可判断但无需调整，null 表示图像不足以判断，均不能表示未标注。
+
+程序重跑应用的结构比较，核对现象和动作模板、依据非空及低置信度禁发建议。按整体和分组统计教师两两完全一致率；只有全体教师顺序和内容一致的样本进入动作精确率、召回率、首条命中率、顺序完全匹配率和降级误判统计。by_action 的 reversed 按期望动作统计反向建议次数。分歧及不匹配样本按练习图摘要升序给出从零开始的索引。无分母时比率为 null；全无共识时退出码为 1，输入或模板校验失败为 2。SCORED 不代表通过验收；还需核查分歧占比、样本覆盖、依据正确性和初学者能否理解执行，不能据此宣称教学效果。
+
 ## 离线结构测量评测
 
 在本目录执行 `uv run python -m calligraphy_ai.evaluate_structure labels.json images`（参数替换为仓库外受控路径）。图片按原始字节的 SHA-256 小写摘要命名，无扩展名，每张不超过 10 MiB。负责人需独立核验评测授权和复核记录；布尔声明不代替授权凭证。下面仅为格式示例：
