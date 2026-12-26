@@ -129,16 +129,25 @@ export class PrismaPracticeRepository implements PracticeRepository {
     });
   }
 
-  async addAttempt(userId: string, sessionId: string, artworkId: string) {
+  async addAttempt(
+    userId: string,
+    sessionId: string,
+    artworkId: string,
+    expectedGlyphId: string,
+  ) {
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM user_artworks WHERE id = ${artworkId}::uuid AND user_id = ${userId}::uuid FOR UPDATE`;
       // Serialize sequence allocation even for different artworks in the same session.
       await tx.$queryRaw`SELECT id FROM practice_sessions WHERE id = ${sessionId}::uuid AND user_id = ${userId}::uuid FOR UPDATE`;
       const session = await tx.practiceSession.findFirst({
         where: { id: sessionId, userId },
-        select: { characterId: true, _count: { select: { attempts: true } } },
+        select: {
+          characterId: true,
+          selectedGlyphId: true,
+          _count: { select: { attempts: true } },
+        },
       });
-      if (!session) return null;
+      if (!session || session.selectedGlyphId !== expectedGlyphId) return null;
       const artwork = await tx.userArtwork.findFirst({
         where: {
           confirmedCharacterId: { not: null },

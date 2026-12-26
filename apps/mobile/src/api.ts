@@ -447,12 +447,13 @@ export function addPracticeAttempt(
   accessToken: string,
   sessionId: string,
   artworkId: string,
+  expectedGlyphId: string,
   fetcher: Fetcher = fetch,
 ): Promise<PracticeView> {
   return requestJson<PracticeView>(
     `${normalizeApiBaseUrl(apiBaseUrl)}/practices/${encodeURIComponent(sessionId)}/attempts`,
     {
-      body: JSON.stringify({ artworkId }),
+      body: JSON.stringify({ artworkId, expectedGlyphId }),
       headers: {
         Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json",

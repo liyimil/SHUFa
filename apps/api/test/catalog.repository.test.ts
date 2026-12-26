@@ -176,6 +176,7 @@ describe("PrismaCatalogRepository", () => {
         },
         findFirst: async () => ({
           characterId: canonical.id,
+          selectedGlyphId: "glyph",
           _count: { attempts: 1 },
         }),
         update: async () => row,
@@ -192,11 +193,14 @@ describe("PrismaCatalogRepository", () => {
       "書",
     );
     assert.equal(
-      (await repo.addAttempt("user", "session", "second"))?.character,
+      (await repo.addAttempt("user", "session", "second", "glyph"))?.character,
       "書",
     );
     prisma.character.findMany = async () => [{ id: "other", value: "別" }];
-    assert.equal(await repo.addAttempt("user", "session", "third"), null);
+    assert.equal(
+      await repo.addAttempt("user", "session", "third", "glyph"),
+      null,
+    );
   });
 
   it("orders by provenance before teaching weight, clarity and stable identifier", async () => {

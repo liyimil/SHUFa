@@ -895,7 +895,7 @@ async function testPracticeStructure() {
         );
         assert.deepEqual(replay, saved);
         assert.equal(
-          await practiceRepo.addAttempt(userId, saved.id, artwork.id),
+          await practiceRepo.addAttempt(userId, saved.id, artwork.id, glyph.id),
           null,
         );
         const repeat = await tx.userArtwork.create({
@@ -911,14 +911,28 @@ async function testPracticeStructure() {
             analysis: { create: { status: "PASSED" } },
           },
         });
+        assert.equal(
+          await practiceRepo.addAttempt(
+            userId,
+            saved.id,
+            repeat.id,
+            crypto.randomUUID(),
+          ),
+          null,
+        );
+        assert.equal(
+          await tx.practiceAttempt.count({ where: { sessionId: saved.id } }),
+          1,
+        );
         const appended = await practiceRepo.addAttempt(
           userId,
           saved.id,
           repeat.id,
+          glyph.id,
         );
         assert.equal(appended?.attempts.length, 2);
         assert.deepEqual(
-          await practiceRepo.addAttempt(userId, saved.id, repeat.id),
+          await practiceRepo.addAttempt(userId, saved.id, repeat.id, glyph.id),
           appended,
         );
         assert.equal(
@@ -1007,7 +1021,7 @@ async function testPracticeStructure() {
     });
     const [repeat, repeated] = await Promise.all(
       [0, 1].map(() =>
-        repo.addAttempt(userId, practiceSession.id, repeatArtwork.id),
+        repo.addAttempt(userId, practiceSession.id, repeatArtwork.id, glyph.id),
       ),
     );
     assert.deepEqual(

@@ -273,11 +273,13 @@ export class PracticeService {
       userId,
       uuid(sessionId, "练习记录"),
       uuid(raw.artworkId, "作品"),
+      uuid(raw.expectedGlyphId, "原范字"),
     );
     if (!result) {
       throw new BadRequestException({
         code: "ATTEMPT_NOT_CREATABLE",
-        message: "新作品必须属于本人、质检通过且与练习汉字一致。",
+        message:
+          "请检查作品归属、质检和练习汉字。若已切换范字，请重新打开练习。",
       });
     }
     await this.scheduleAnalysis(result);

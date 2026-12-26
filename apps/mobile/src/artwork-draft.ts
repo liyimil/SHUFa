@@ -41,6 +41,10 @@ function validPending(
   return (
     !!p &&
     p.requestId === requestId &&
+    (p.expectedGlyphId === undefined ||
+      (!!p.practiceId &&
+        typeof p.expectedGlyphId === "string" &&
+        /^[a-zA-Z0-9_-]{1,200}$/.test(p.expectedGlyphId))) &&
     (p.practiceId === undefined ||
       (typeof p.practiceId === "string" &&
         /^[a-zA-Z0-9_-]{1,200}$/.test(p.practiceId))) &&
@@ -185,11 +189,20 @@ export async function savePendingUpload(
   validateInput(draft);
   if (!validPending(p, draft.uploadRequestId) || !store.isOwnedImage(draft.uri))
     throw new Error("上传恢复信息无效。");
-  const { requestId, stage, id, owner, baseUrl, practiceId } = p;
+  const { requestId, stage, id, owner, baseUrl, practiceId, expectedGlyphId } =
+    p;
   await store.writeMetadata(
     JSON.stringify({
       ...toMetadata(draft, "PENDING"),
-      pending: { requestId, stage, id, owner, baseUrl, practiceId },
+      pending: {
+        requestId,
+        stage,
+        id,
+        owner,
+        baseUrl,
+        practiceId,
+        expectedGlyphId,
+      },
     }),
   );
 }

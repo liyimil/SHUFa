@@ -2516,10 +2516,15 @@
           "artworkId": {
             "format": "uuid",
             "type": "string"
+          },
+          "expectedGlyphId": {
+            "format": "uuid",
+            "type": "string"
           }
         },
         "required": [
-          "artworkId"
+          "artworkId",
+          "expectedGlyphId"
         ],
         "type": "object"
       },

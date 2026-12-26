@@ -1327,6 +1327,7 @@ export default function App() {
         requestId: artwork.uploadRequestId,
         checkpoint,
         practiceId: practice?.id,
+        expectedGlyphId: practice?.master.glyphId,
         restorePractice: (original) => {
           setPractice(visiblePractice(original));
           setCharacterInput(original.character);
@@ -1360,6 +1361,9 @@ export default function App() {
             throw new Error("无法读取所选图片，请重新选择。");
           }
           const fileBody = await localFileResponse.blob();
+          if (fileBody.size !== artwork.fileSize) {
+            throw new Error("本地草稿大小已变化，请重新选择作品。");
+          }
           const mimeType = artwork.mimeType ?? fileBody.type;
           if (!isArtworkMimeType(mimeType)) {
             throw new Error("仅支持 JPEG、PNG 或 WebP 图片。");
@@ -1369,7 +1373,7 @@ export default function App() {
             clientRequestId: artwork.uploadRequestId,
             height: artwork.height,
             mimeType,
-            sizeBytes: artwork.fileSize ?? fileBody.size,
+            sizeBytes: artwork.fileSize,
             width: artwork.width,
           });
           run.uploadId = upload.uploadId;
@@ -1592,6 +1596,7 @@ export default function App() {
         checkpoint.stage !== "analysis" ||
         checkpoint.id !== artworkId ||
         checkpoint.practiceId !== practice?.id ||
+        checkpoint.expectedGlyphId !== practice?.master.glyphId ||
         owner !== uploadOwnerRef.current
       ) {
         setStatusMessage("当前账号或练习已变化，请重新选择作品。");
@@ -1610,6 +1615,7 @@ export default function App() {
           accessToken,
           practice.id,
           artworkId,
+          practice.master.glyphId,
         );
         pendingAdviceEvents.current.add(artworkId);
         setPractice(visiblePractice(updated));

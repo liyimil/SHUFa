@@ -12,6 +12,7 @@ export interface UploadCheckpoint {
   stage: "confirm" | "analysis";
   id: string;
   practiceId?: string;
+  expectedGlyphId?: string;
 }
 
 export async function resumeSubmission(input: {
@@ -21,6 +22,7 @@ export async function resumeSubmission(input: {
   signal: AbortSignal;
   checkpoint: UploadCheckpoint | null;
   practiceId?: string;
+  expectedGlyphId?: string;
   restorePractice?: (practice: PracticeView) => void;
   transfer: () => Promise<string>;
   save: (checkpoint: UploadCheckpoint | null) => void | Promise<void>;
@@ -29,6 +31,15 @@ export async function resumeSubmission(input: {
   attempts?: number;
 }) {
   let current = input.checkpoint;
+  if (input.practiceId && !input.expectedGlyphId)
+    throw new Error("无法核对复练范字，请重新打开练习。");
+  if (
+    current?.requestId === input.requestId &&
+    current.practiceId &&
+    (!current.expectedGlyphId ||
+      (input.practiceId && input.expectedGlyphId !== current.expectedGlyphId))
+  )
+    throw new Error("复练范字已变化或无法核对，请重新打开原练习并选择作品。");
   if (
     current &&
     current.requestId === input.requestId &&
@@ -45,7 +56,8 @@ export async function resumeSubmission(input: {
     if (
       original.id !== current.practiceId ||
       !original.character ||
-      !original.master?.glyphId
+      !original.master?.glyphId ||
+      original.master.glyphId !== current.expectedGlyphId
     )
       throw new Error("无法核对原练习记录。");
     input.restorePractice(original);
@@ -53,7 +65,10 @@ export async function resumeSubmission(input: {
   if (!current || current.requestId !== input.requestId) {
     const uploadId = await input.transfer();
     current = { requestId: input.requestId, stage: "confirm", id: uploadId };
-    if (input.practiceId) current.practiceId = input.practiceId;
+    if (input.practiceId) {
+      current.practiceId = input.practiceId;
+      current.expectedGlyphId = input.expectedGlyphId;
+    }
     await input.save(current);
   }
   if (current.stage === "confirm") {

@@ -1818,6 +1818,8 @@ export interface components {
         PracticeAttemptRequest: {
             /** Format: uuid */
             artworkId: string;
+            /** Format: uuid */
+            expectedGlyphId: string;
         };
         PracticeMaster: {
             calligrapherName: string;

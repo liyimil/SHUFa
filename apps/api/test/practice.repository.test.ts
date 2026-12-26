@@ -87,6 +87,7 @@ describe("PrismaPracticeRepository analysis provenance", () => {
           Promise.resolve({
             _count: { attempts: 1 },
             characterId: "character-id",
+            selectedGlyphId: "glyph",
           }),
       },
       userArtwork: {
@@ -98,7 +99,22 @@ describe("PrismaPracticeRepository analysis provenance", () => {
     } as never);
 
     assert.equal(
-      await repository.addAttempt("user-id", "session-id", "artwork-id"),
+      await repository.addAttempt(
+        "user-id",
+        "session-id",
+        "artwork-id",
+        "stale",
+      ),
+      null,
+    );
+    assert.equal(artworkWhere, null);
+    assert.equal(
+      await repository.addAttempt(
+        "user-id",
+        "session-id",
+        "artwork-id",
+        "glyph",
+      ),
       null,
     );
     assert.deepEqual(

@@ -605,8 +605,11 @@ const schemas: Record<string, SchemaObject> = {
     type: "object",
   },
   PracticeAttemptRequest: {
-    properties: { artworkId: { format: "uuid", type: "string" } },
-    required: ["artworkId"],
+    properties: {
+      artworkId: { format: "uuid", type: "string" },
+      expectedGlyphId: { format: "uuid", type: "string" },
+    },
+    required: ["artworkId", "expectedGlyphId"],
     type: "object",
   },
   PracticeMaster: {

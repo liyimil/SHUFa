@@ -78,7 +78,11 @@ describe("mobile artwork draft", () => {
       character: "永",
       master: { glyphId: "glyph" },
     };
-    async function launch(practiceId?: string, returnedId = "repeat") {
+    async function launch(
+      practiceId?: string,
+      returnedId = "repeat",
+      glyphId = "glyph",
+    ) {
       let checkpoint: UploadCheckpoint | null = null;
       await restoreArtworkDraft(store, async (p) => {
         checkpoint = p;
@@ -91,6 +95,7 @@ describe("mobile artwork draft", () => {
         requestId: draft.uploadRequestId,
         checkpoint,
         practiceId,
+        expectedGlyphId: practiceId ? original.master.glyphId : undefined,
         attempts: 1,
         transfer: async () => {
           calls.push("PUT");
@@ -98,6 +103,7 @@ describe("mobile artwork draft", () => {
         },
         save: async (next) => {
           assert.equal(next?.practiceId, original.id);
+          assert.equal(next?.expectedGlyphId, original.master.glyphId);
           assert.ok(next);
           await savePendingUpload(store, draft, { ...next, owner, baseUrl });
         },
@@ -110,7 +116,11 @@ describe("mobile artwork draft", () => {
           const path = String(url).slice(baseUrl.length);
           calls.push(path);
           if (path === "/practices/repeat")
-            return Response.json({ ...original, id: returnedId });
+            return Response.json({
+              ...original,
+              id: returnedId,
+              master: { glyphId },
+            });
           if (
             calls.length === 2 ||
             (path === "/artworks/art" &&
@@ -127,11 +137,20 @@ describe("mobile artwork draft", () => {
     await assert.rejects(launch("repeat"), /offline/);
     await assert.rejects(launch("another"), /不一致/);
     await assert.rejects(launch(undefined, "another"), /核对/);
+    await assert.rejects(launch(undefined, "repeat", "switched"), /核对/);
+    const metadata = store.metadata!;
+    const legacy = JSON.parse(metadata);
+    delete legacy.pending.expectedGlyphId;
+    store.metadata = JSON.stringify(legacy);
+    await assert.rejects(launch(), /无法核对/);
+    assert.equal(store.files.has(draft.uri), true);
+    store.metadata = metadata;
     await assert.rejects(launch(), /offline/);
     assert.equal((await launch()).analysis?.status, "PASSED");
     assert.deepEqual(calls, [
       "PUT",
       "/uploads/upload/complete",
+      "/practices/repeat",
       "/practices/repeat",
       "/practices/repeat",
       "restore",

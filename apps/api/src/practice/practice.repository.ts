@@ -12,6 +12,7 @@ export interface PracticeRepository {
     userId: string,
     sessionId: string,
     artworkId: string,
+    expectedGlyphId: string,
   ): Promise<PracticeRecord | null>;
   createFavorite(
     userId: string,
