@@ -57,7 +57,7 @@ class MemoryDraftStore implements ArtworkDraftStore {
 
 function selectedInput(uploadRequestId = "mobile-request-1") {
   return {
-    fileSize: null,
+    fileSize: 1_024,
     height: 1_200,
     mimeType: "image/jpeg",
     uploadRequestId,
@@ -255,6 +255,33 @@ describe("mobile artwork draft", () => {
       (await restoreArtworkDraft(store))?.uploadRequestId,
       "request-two",
     );
+  });
+
+  it("keeps the previous draft when a replacement is short or reuses its id", async () => {
+    const store = new MemoryDraftStore();
+    const first = await saveArtworkDraft(store, selectedInput());
+    store.sourceSize = 32;
+    await assert.rejects(
+      saveArtworkDraft(store, selectedInput("new")),
+      /不完整/,
+    );
+    await assert.rejects(saveArtworkDraft(store, selectedInput()), /编号重复/);
+    assert.deepEqual([...store.files], [[first.uri, first.fileSize]]);
+    assert.deepEqual(await restoreArtworkDraft(store), first);
+  });
+
+  it("does not renew or restore truncated or enlarged local drafts", async () => {
+    for (const size of [1, 2048]) {
+      const store = new MemoryDraftStore();
+      const first = await saveArtworkDraft(store, selectedInput());
+      store.files.set(first.uri, size);
+      await assert.rejects(
+        updateArtworkDraft(store, { ...first, uploadRequestId: "retry" }),
+        /大小已变化/,
+      );
+      assert.equal(await restoreArtworkDraft(store), null);
+      assert.equal(store.files.size, 0);
+    }
   });
 
   it("persists a renewed request id after a cancelled upload", async () => {

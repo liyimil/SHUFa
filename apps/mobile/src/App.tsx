@@ -898,7 +898,7 @@ export default function App() {
       );
       temporaryUri = cropped.uri;
       const savedArtwork = await saveArtworkDraft(artworkDraftStore, {
-        fileSize: null,
+        fileSize: cropped.fileSize,
         height: cropped.height,
         mimeType: cropped.mimeType,
         uploadRequestId: createUploadRequestId(),

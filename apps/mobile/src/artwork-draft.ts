@@ -9,15 +9,6 @@ export interface ArtworkDraft {
   width: number;
 }
 
-export interface ArtworkDraftInput {
-  fileSize: number | null;
-  height: number;
-  mimeType: string | null;
-  uploadRequestId: string;
-  uri: string;
-  width: number;
-}
-
 export interface ArtworkDraftStore {
   clear(): Promise<void>;
   copyImage(
@@ -110,7 +101,7 @@ function parseMetadata(value: string): ArtworkDraftMetadata | null {
   return metadata as unknown as ArtworkDraftMetadata;
 }
 
-function extensionFor(input: ArtworkDraftInput): string {
+function extensionFor(input: ArtworkDraft): string {
   if (input.mimeType === "image/png") return "png";
   if (input.mimeType === "image/webp") return "webp";
   if (input.mimeType === "image/jpeg") return "jpg";
@@ -119,12 +110,12 @@ function extensionFor(input: ArtworkDraftInput): string {
   return "jpg";
 }
 
-function validateInput(input: ArtworkDraftInput): void {
+function validateInput(input: ArtworkDraft): void {
   if (
     !input.uri ||
     !isFinitePositiveInteger(input.height) ||
     !isFinitePositiveInteger(input.width) ||
-    (input.fileSize !== null && !isFinitePositiveInteger(input.fileSize)) ||
+    !isFinitePositiveInteger(input.fileSize) ||
     !isNullableMimeType(input.mimeType) ||
     !/^[A-Za-z0-9_-]{1,200}$/.test(input.uploadRequestId)
   ) {
@@ -146,19 +137,21 @@ function toMetadata(
 
 export async function saveArtworkDraft(
   store: ArtworkDraftStore,
-  input: ArtworkDraftInput,
+  input: ArtworkDraft,
 ): Promise<ArtworkDraft> {
   validateInput(input);
   const previousRaw = await store.readMetadata();
   const previous = previousRaw ? parseMetadata(previousRaw) : null;
   const fileName = `draft-${input.uploadRequestId}.${extensionFor(input)}`;
+  if (previous?.uploadRequestId === input.uploadRequestId) {
+    throw new Error("草稿编号重复，请重新裁切。");
+  }
   const copied = await store.copyImage(input.uri, fileName);
-  if (
-    !isFinitePositiveInteger(copied.size) ||
-    !store.isOwnedImage(copied.uri)
-  ) {
-    await store.deleteImage(copied.uri).catch(() => undefined);
-    throw new Error("本地图片草稿为空或存储位置无效，请重新选择。");
+  if (input.fileSize !== copied.size || !store.isOwnedImage(copied.uri)) {
+    if (store.isOwnedImage(copied.uri) && previous?.uri !== copied.uri) {
+      await store.deleteImage(copied.uri).catch(() => undefined);
+    }
+    throw new Error("本地图片草稿不完整或存储位置无效，请重新选择。");
   }
   const draft: ArtworkDraft = {
     fileSize: copied.size,
@@ -217,7 +210,7 @@ export async function restoreArtworkDraft(
     return null;
   }
   const actualSize = await store.getImageSize(metadata.uri);
-  if (!actualSize || !isFinitePositiveInteger(actualSize)) {
+  if (actualSize !== metadata.fileSize) {
     await store.clear();
     return null;
   }
@@ -225,7 +218,6 @@ export async function restoreArtworkDraft(
     const age = Date.now() - Date.parse(metadata.savedAt);
     if (
       !validPending(metadata.pending, metadata.uploadRequestId) ||
-      actualSize !== metadata.fileSize ||
       age < 0 ||
       age >= 86_400_000
     ) {
@@ -253,8 +245,8 @@ export async function updateArtworkDraft(
     throw new Error("本地图片草稿存储位置无效。");
   }
   const size = await store.getImageSize(draft.uri);
-  if (!size || !isFinitePositiveInteger(size)) {
-    throw new Error("本地图片草稿已丢失。");
+  if (size !== draft.fileSize) {
+    throw new Error("本地图片草稿已丢失或大小已变化。");
   }
   await store.writeMetadata(
     JSON.stringify(toMetadata({ ...draft, fileSize: size }, "DRAFT")),

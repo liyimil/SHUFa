@@ -20,6 +20,7 @@ function metadataFile(directory = draftDirectory()): File {
 }
 
 export function createExpoArtworkDraftStore(): ArtworkDraftStore {
+  const copying = new Set<string>();
   return {
     async clear() {
       const directory = draftDirectory();
@@ -30,8 +31,20 @@ export function createExpoArtworkDraftStore(): ArtworkDraftStore {
       const source = new File(sourceUri);
       if (!source.exists) throw new Error("无法读取所选图片，请重新选择。");
       const destination = new File(directory, fileName);
-      await source.copy(destination, { overwrite: true });
-      return { size: destination.size, uri: destination.uri };
+      if (destination.exists || copying.has(fileName)) {
+        throw new Error("本地草稿已存在，请重新裁切。");
+      }
+      copying.add(fileName);
+      try {
+        await source.copy(destination, { overwrite: false });
+        return { size: destination.size, uri: destination.uri };
+      } catch (error) {
+        // A failed native copy may leave a partial file without metadata.
+        await this.deleteImage(destination.uri).catch(() => undefined);
+        throw error;
+      } finally {
+        copying.delete(fileName);
+      }
     },
     async deleteImage(uri) {
       if (!this.isOwnedImage(uri)) return;

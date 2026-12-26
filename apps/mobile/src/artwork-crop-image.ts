@@ -4,6 +4,7 @@ import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import type { PixelCropRect, QuarterTurn } from "./artwork-crop";
 
 export interface CroppedArtworkImage {
+  fileSize: number;
   height: number;
   mimeType: "image/jpeg" | "image/png" | "image/webp";
   uri: string;
@@ -38,6 +39,7 @@ export async function renderCroppedArtwork(
     format: output.format,
   });
   return {
+    fileSize: new File(saved.uri).size,
     height: saved.height,
     mimeType: output.mimeType,
     uri: saved.uri,
