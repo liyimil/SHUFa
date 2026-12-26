@@ -2,6 +2,50 @@ import type { PracticeView, StructureMetrics } from "./api";
 
 type Attempt = PracticeView["attempts"][number];
 
+export interface HistoricalAttemptView {
+  artworkId: string;
+  attempt: Attempt;
+  character: string;
+  practiceId: string;
+  master: PracticeView["master"];
+}
+
+export function historicalReview(selected: HistoricalAttemptView[]) {
+  const [a, b] = selected;
+  if (
+    selected.length !== 2 ||
+    !a ||
+    !b ||
+    a.character !== b.character ||
+    a.artworkId === b.artworkId ||
+    a.artworkId !== a.attempt.artworkId ||
+    b.artworkId !== b.attempt.artworkId
+  )
+    return null;
+  const sameSession = a.practiceId === b.practiceId;
+  const reversed = sameSession
+    ? a.attempt.sequence > b.attempt.sequence
+    : Date.parse(a.attempt.createdAt) > Date.parse(b.attempt.createdAt);
+  const pair = reversed ? [b, a] : [a, b];
+  const comparable =
+    sameSession &&
+    !!a.master.glyphId &&
+    a.master.glyphId === b.master.glyphId &&
+    !!a.master.imageUrl &&
+    !!b.master.imageUrl;
+  const review = comparable
+    ? repeatReview(pair.map((item) => item.attempt))
+    : null;
+  const note = !sameSession
+    ? "两次作品来自不同练习记录，仅并排看原图，不计算结构变化。"
+    : !comparable
+      ? "无法核对同一范字，仅展示两次作品。"
+      : !review
+        ? "两次分析尚未完成或测量条件不一致，仅展示原图。"
+        : null;
+  return { pair, review, note };
+}
+
 function isStructureMetrics(value: unknown): value is StructureMetrics {
   if (!value || typeof value !== "object") return false;
   const metrics = value as Record<string, unknown>;

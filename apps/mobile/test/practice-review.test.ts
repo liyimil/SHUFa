@@ -3,6 +3,7 @@ import { it } from "node:test";
 
 import type { PracticeView, StructureMetrics } from "../src/api";
 import {
+  historicalReview,
   repeatReview,
   reviewMessage,
   usableAdvice,
@@ -60,6 +61,60 @@ function attempt(
     },
   };
 }
+
+function selected(sequence: number) {
+  const row = attempt(sequence);
+  row.createdAt = new Date(sequence * 1000).toISOString();
+  return {
+    artworkId: row.artworkId,
+    attempt: row,
+    character: "永",
+    practiceId: "practice",
+    master: {
+      glyphId: "glyph",
+      imageUrl: "master",
+      calligrapherName: "fixture",
+      workTitle: "fixture",
+    },
+  };
+}
+
+it("orders arbitrary history selections without changing the selection queue", () => {
+  const picks = [selected(7), selected(2)];
+  const history = historicalReview(picks);
+  assert.equal(history?.review?.title, "第 2 次 → 第 7 次");
+  assert.deepEqual(
+    history?.pair.map((p) => p.artworkId),
+    ["2", "7"],
+  );
+  assert.deepEqual(
+    picks.map((p) => p.artworkId),
+    ["7", "2"],
+  );
+  assert.equal(history?.note, null);
+});
+
+it("limits history to images when references or reliability differ", () => {
+  const first = selected(1);
+  const second = selected(2);
+  const other = historicalReview([{ ...second, practiceId: "other" }, first]);
+  assert.equal(other?.review, null);
+  assert.equal(other?.pair[0]?.artworkId, "1");
+  assert.match(other?.note ?? "", /不同练习/);
+  for (const master of [
+    { ...first.master, imageUrl: null },
+    { ...first.master, glyphId: "other" },
+  ]) {
+    assert.equal(
+      historicalReview([{ ...first, master }, second])?.review,
+      null,
+    );
+  }
+  second.attempt.analysis = { status: "FAILED", failureCode: "FAILED" };
+  assert.equal(historicalReview([first, second])?.review, null);
+  assert.equal(historicalReview([first, first]), null);
+  assert.equal(historicalReview([first, { ...second, character: "水" }]), null);
+});
 
 it("uses the last two retained sequences and preserves changes in direction", () => {
   const review = repeatReview([

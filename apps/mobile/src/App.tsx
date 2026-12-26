@@ -98,7 +98,13 @@ import {
 } from "./comparison-transform";
 import { toggleHistoricalAttempt } from "./history-comparison";
 import { cleanArtwork, withoutArtwork } from "./artwork-deletion";
-import { repeatReview, reviewMessage, usableAdvice } from "./practice-review";
+import {
+  historicalReview,
+  type HistoricalAttemptView,
+  repeatReview,
+  reviewMessage,
+  usableAdvice,
+} from "./practice-review";
 
 const accessTokenKey = "calligraphy-access-token";
 const identitySessionKey = "calligraphy-identity-session-v1";
@@ -129,11 +135,24 @@ interface StoredIdentitySession {
   refreshToken: string;
 }
 
-interface HistoricalAttemptView {
-  artworkId: string;
-  attempt: PracticeView["attempts"][number];
-  character: string;
-  practiceId: string;
+function ReviewCard({
+  review,
+}: {
+  review: NonNullable<ReturnType<typeof repeatReview>>;
+}) {
+  return (
+    <View style={styles.adviceCard}>
+      <Text style={styles.adviceTitle}>{review.title}</Text>
+      {review.rows.map((row) => (
+        <Text key={row} style={styles.suggestionAction}>
+          {row}
+        </Text>
+      ))}
+      <Text style={styles.adviceDisclaimer}>
+        两次都以范字为参照。重心偏移按画布边长计算，宽高比按范字比例计算。拍摄和裁剪也会影响数值。
+      </Text>
+    </View>
+  );
 }
 
 type UploadState =
@@ -1795,7 +1814,10 @@ export default function App() {
   const latestAdviceLowConfidence =
     latestAttempt?.advice?.status === "LOW_CONFIDENCE";
   const latestStructureAdvice = usableAdvice(latestAttempt);
-  const repeat = practice ? repeatReview(practice.attempts) : null;
+  const repeat = practice?.master.imageUrl
+    ? repeatReview(practice.attempts)
+    : null;
+  const historyReview = historicalReview(historicalComparison);
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -1854,7 +1876,7 @@ export default function App() {
               {practiceHistory.length === 0 ? (
                 <Text style={styles.helperText}>还没有保存过练习。</Text>
               ) : null}
-              {historicalComparison.length === 2 ? (
+              {historyReview ? (
                 <View style={styles.historyComparisonCard}>
                   <View style={styles.historyComparisonHeader}>
                     <Text style={styles.glyphTitle}>
@@ -1869,16 +1891,23 @@ export default function App() {
                     </Pressable>
                   </View>
                   <View style={styles.historyComparisonImages}>
-                    {historicalComparison.map((selection, index) => (
+                    {historyReview.pair.map((selection) => (
                       <View
                         key={selection.artworkId}
                         style={styles.historyComparisonCell}
                       >
                         <Image
-                          accessibilityLabel={`历史对比作品${index + 1}`}
+                          accessibilityLabel={`${selection.character}字第${selection.attempt.sequence}次练习`}
                           source={{ uri: selection.attempt.imageUrl }}
                           style={styles.historyComparisonImage}
                         />
+                        <Text style={styles.caption}>
+                          第 {selection.attempt.sequence} 次
+                        </Text>
+                        <Text style={styles.caption}>
+                          {selection.master.calligrapherName}《
+                          {selection.master.workTitle}》
+                        </Text>
                         <Text style={styles.caption}>
                           {new Date(selection.attempt.createdAt).toLocaleString(
                             "zh-CN",
@@ -1887,6 +1916,11 @@ export default function App() {
                       </View>
                     ))}
                   </View>
+                  {historyReview.review ? (
+                    <ReviewCard review={historyReview.review} />
+                  ) : (
+                    <Text style={styles.helperText}>{historyReview.note}</Text>
+                  )}
                 </View>
               ) : historicalComparison.length === 1 ? (
                 <Text style={styles.helperText}>
@@ -1928,6 +1962,7 @@ export default function App() {
                         return (
                           <Pressable
                             accessibilityLabel={`选择${item.character}第${attempt.sequence}次练习进行对比`}
+                            accessibilityState={{ selected }}
                             accessibilityRole="button"
                             key={attempt.artworkId}
                             onPress={() =>
@@ -1936,6 +1971,7 @@ export default function App() {
                                 attempt,
                                 character: item.character,
                                 practiceId: item.id,
+                                master: item.master,
                               })
                             }
                             style={[
@@ -3182,19 +3218,7 @@ export default function App() {
                 ))}
               </View>
             </ScrollView>
-            {repeat ? (
-              <View style={styles.adviceCard}>
-                <Text style={styles.adviceTitle}>{repeat.title}</Text>
-                {repeat.rows.map((row) => (
-                  <Text key={row} style={styles.suggestionAction}>
-                    {row}
-                  </Text>
-                ))}
-                <Text style={styles.adviceDisclaimer}>
-                  两次都以范字为参照。重心偏移按画布边长计算，宽高比按范字比例计算。拍摄和裁剪也会影响数值。
-                </Text>
-              </View>
-            ) : null}
+            {repeat ? <ReviewCard review={repeat} /> : null}
             {!latestAttempt ? (
               <Text style={styles.helperText}>
                 当前记录没有保留的作品。可以沿用范字再练一次。
