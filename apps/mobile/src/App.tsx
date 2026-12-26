@@ -30,7 +30,6 @@ import {
   createAnonymousSession,
   createArtworkUpload,
   createFavoriteGroup,
-  deleteArtwork,
   deleteFavoriteGroup,
   createPractice,
   createPracticeShare,
@@ -67,7 +66,6 @@ import {
   updatePrivacyPreferences,
   placeFavoriteGlyph,
   unfavoriteGlyph,
-  waitForArtworkDeletion,
   waitForPracticeAdvice,
 } from "./api";
 import { resumeSubmission, type UploadCheckpoint } from "./upload-resume";
@@ -99,6 +97,7 @@ import {
   updateComparisonGesture,
 } from "./comparison-transform";
 import { toggleHistoricalAttempt } from "./history-comparison";
+import { cleanArtwork, withoutArtwork } from "./artwork-deletion";
 import { repeatReview, reviewMessage, usableAdvice } from "./practice-review";
 
 const accessTokenKey = "calligraphy-access-token";
@@ -409,6 +408,17 @@ export default function App() {
   const [practice, setPractice] = useState<PracticeView | null>(null);
   const [currentArtworkSaved, setCurrentArtworkSaved] = useState(false);
   const [activeShareId, setActiveShareId] = useState<string | null>(null);
+  const revokedIds = useRef(new Set<string>());
+  const deletingRef = useRef(false);
+  const [cleanup, setCleanup] = useState<{
+    id: string;
+    busy: boolean;
+    message: string;
+  } | null>(null);
+  function visiblePractice(record: PracticeView) {
+    for (const id of revokedIds.current) record = withoutArtwork(record, id);
+    return record;
+  }
   const [feedbackMessage, setFeedbackMessage] = useState("");
   const [feedbackTickets, setFeedbackTickets] = useState<FeedbackTicket[]>([]);
   const [feedbackVisible, setFeedbackVisible] = useState(false);
@@ -575,7 +585,9 @@ export default function App() {
     setHistoryLoading(true);
     try {
       const accessToken = await getAccessToken();
-      setPracticeHistory(await listPractices(apiBaseUrl, accessToken));
+      setPracticeHistory(
+        (await listPractices(apiBaseUrl, accessToken)).map(visiblePractice),
+      );
       setHistoricalComparison([]);
       setHistoryVisible(true);
     } catch (error: unknown) {
@@ -685,6 +697,9 @@ export default function App() {
       if (activeUploadRunRef.current) return;
       if (practice) {
         void clearArtworkDraft(artworkDraftStore);
+        uploadCheckpointRef.current = null;
+        uploadOwnerRef.current = null;
+        setRetryStage(null);
         setPractice(null);
         setArtwork(null);
         setArtworkId(null);
@@ -736,8 +751,14 @@ export default function App() {
 
   function openHistoricalPractice(item: PracticeView): void {
     if (activeUploadRunRef.current) return;
+    uploadCheckpointRef.current = null;
+    uploadOwnerRef.current = null;
+    setRetryStage(null);
+    setUploadState("idle");
+    setQualityFindings([]);
+    setCandidateCharacters([]);
     void clearArtworkDraft(artworkDraftStore);
-    setPractice(item);
+    setPractice(visiblePractice(item));
     clearCatalog();
     setCharacterInput(item.character);
     setArtwork(null);
@@ -1056,6 +1077,8 @@ export default function App() {
     advised: PracticeView,
     completesRepeatLoop: boolean,
   ): void {
+    if (advised.attempts.some((a) => revokedIds.current.has(a.artworkId)))
+      return;
     setPractice((current) =>
       current?.id === advised.id &&
       current.attempts.at(-1)?.artworkId === advised.attempts.at(-1)?.artworkId
@@ -1141,7 +1164,7 @@ export default function App() {
         checkpoint,
         practiceId: practice?.id,
         restorePractice: (original) => {
-          setPractice(original);
+          setPractice(visiblePractice(original));
           setCharacterInput(original.character);
           clearCatalog();
         },
@@ -1424,7 +1447,7 @@ export default function App() {
           practice.id,
           artworkId,
         );
-        setPractice(updated);
+        setPractice(visiblePractice(updated));
         void waitForPracticeAdvice(apiBaseUrl, accessToken, updated.id)
           .then((advised) => applyPracticeAnalysisResult(advised, true))
           .catch(() => undefined);
@@ -1537,7 +1560,7 @@ export default function App() {
         artworkId,
         selectedGlyph.id,
       );
-      setPractice(saved);
+      setPractice(visiblePractice(saved));
       setCurrentArtworkSaved(true);
       setPendingFavorite(null);
       trackEvent("PRACTICE_CREATED", saved.id);
@@ -1594,7 +1617,7 @@ export default function App() {
   }
 
   async function sharePractice(): Promise<void> {
-    if (!practice) return;
+    if (!practice?.attempts.length || deletingRef.current) return;
     try {
       const accessToken = await getAccessToken();
       const share = await createPracticeShare(
@@ -1602,6 +1625,13 @@ export default function App() {
         accessToken,
         practice.id,
       );
+      if (
+        deletingRef.current ||
+        practice.attempts.some((a) => revokedIds.current.has(a.artworkId))
+      ) {
+        await revokePracticeShare(apiBaseUrl, accessToken, share.id);
+        return;
+      }
       setActiveShareId(share.id);
       await Share.share({
         message: `看看我的“${practice.character}”字练习：${share.url}`,
@@ -1689,68 +1719,75 @@ export default function App() {
     );
   }
 
-  async function removeArtwork(artworkToDelete: string): Promise<void> {
-    if (!practice) return;
+  async function removeArtwork(id: string): Promise<void> {
+    if (deletingRef.current) return;
+    deletingRef.current = true;
+    setCleanup({ id, busy: true, message: "正在核对原图清理状态…" });
     try {
-      const accessToken = await getAccessToken();
-      let deletion = await deleteArtwork(
-        apiBaseUrl,
-        accessToken,
-        artworkToDelete,
-      );
-      setPractice({
-        ...practice,
-        attempts: practice.attempts.filter(
-          (attempt) => attempt.artworkId !== artworkToDelete,
-        ),
-      });
-      setActiveShareId(null);
-      if (deletion.status === "FAILED") {
-        deletion = await deleteArtwork(
-          apiBaseUrl,
-          accessToken,
-          artworkToDelete,
-        );
-      }
-      setStatusMessage(
-        deletion.status === "DELETED"
-          ? "原图已完成物理清理，相关分享保持失效。"
-          : deletion.status === "FAILED"
-            ? "原图仍不可访问，但清理任务暂时无法排队；请稍后重试。"
-            : "原图访问和相关分享已撤销，正在后台安全清理。",
-      );
-      if (deletion.status === "DELETION_PENDING") {
-        void waitForArtworkDeletion(
-          apiBaseUrl,
-          accessToken,
-          deletion.deletionId,
-        )
-          .then(async (result) => {
-            if (result.status === "DELETED") {
-              setStatusMessage("原图已完成物理清理，相关分享保持失效。");
-              return;
-            }
-            if (result.status === "FAILED") {
-              const retried = await deleteArtwork(
-                apiBaseUrl,
-                accessToken,
-                artworkToDelete,
-              );
-              setStatusMessage(
-                retried.status === "DELETION_PENDING"
-                  ? "原图仍不可访问，物理清理已自动重新排队。"
-                  : "原图已完成物理清理，相关分享保持失效。",
-              );
-            }
-          })
-          .catch(() =>
-            setStatusMessage(
-              "原图仍不可访问；后台清理状态暂时无法读取，稍后会继续处理。",
-            ),
+      const token = await getAccessToken();
+      const status = await cleanArtwork({
+        baseUrl: apiBaseUrl,
+        token,
+        artworkId: id,
+        onRevoked: () => {
+          if (revokedIds.current.has(id)) return;
+          revokedIds.current.add(id);
+          setPractice((current) =>
+            current ? withoutArtwork(current, id) : null,
           );
+          setPracticeHistory((current) =>
+            current.map((item) => withoutArtwork(item, id)),
+          );
+          setHistoricalComparison((current) =>
+            current.filter((item) => item.artworkId !== id),
+          );
+          setActiveShareId(null);
+          const checkpoint = uploadCheckpointRef.current;
+          if (checkpoint?.stage === "analysis" && checkpoint.id === id) {
+            uploadCheckpointRef.current = null;
+            uploadOwnerRef.current = null;
+            setRetryStage(null);
+            setArtwork(null);
+            setArtworkId(null);
+            setUploadState("idle");
+            setCandidateCharacters([]);
+            setQualityFindings([]);
+            setFeedbackMessage("");
+            setCurrentArtworkSaved(false);
+            void clearArtworkDraft(artworkDraftStore).catch(() =>
+              Alert.alert("本地副本清理失败", "请检查本机存储后重启应用。"),
+            );
+          }
+          setCleanup({
+            id,
+            busy: true,
+            message: "原图访问和相关分享已撤销，正在核对后台清理进度。",
+          });
+        },
+      });
+      if (status === "DELETED") {
+        setCleanup(null);
+        setStatusMessage("服务器原图已完成物理清理，相关分享保持失效。");
+      } else {
+        setCleanup({
+          id,
+          busy: false,
+          message:
+            status === "FAILED"
+              ? "原图访问已撤销，后台清理失败。"
+              : "原图访问已撤销，后台清理尚未完成。",
+        });
       }
-    } catch (error: unknown) {
-      setStatusMessage(error instanceof Error ? error.message : "删除失败。");
+    } catch {
+      setCleanup({
+        id,
+        busy: false,
+        message: revokedIds.current.has(id)
+          ? "原图访问已撤销，暂时无法核对物理清理状态。"
+          : "暂时无法确认删除请求是否成功。",
+      });
+    } finally {
+      deletingRef.current = false;
     }
   }
 
@@ -2474,6 +2511,22 @@ export default function App() {
             {statusMessage}
           </Text>
         ) : null}
+        {cleanup ? (
+          <View style={styles.findingsCard}>
+            <Text accessibilityLiveRegion="polite" style={styles.helperText}>
+              {cleanup.message}
+            </Text>
+            {!cleanup.busy ? (
+              <Pressable
+                accessibilityRole="button"
+                style={styles.secondaryButton}
+                onPress={() => void removeArtwork(cleanup.id)}
+              >
+                <Text style={styles.secondaryButtonText}>重试原图清理</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
         {qualityFindings.length > 0 ? (
           <View style={styles.findingsCard}>
             {qualityFindings.map((finding) => (
@@ -3142,7 +3195,11 @@ export default function App() {
                 </Text>
               </View>
             ) : null}
-            {latestStructureAdvice && latestAttempt ? (
+            {!latestAttempt ? (
+              <Text style={styles.helperText}>
+                当前记录没有保留的作品。可以沿用范字再练一次。
+              </Text>
+            ) : latestStructureAdvice ? (
               <View
                 key={`${practice.id}:${practice.master.glyphId}:${latestAttempt.artworkId}`}
                 style={styles.adviceCard}
@@ -3193,13 +3250,15 @@ export default function App() {
               >
                 <Text style={styles.primaryButtonText}>再练一次</Text>
               </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={sharePractice}
-                style={styles.secondaryButton}
-              >
-                <Text style={styles.secondaryButtonText}>主动分享</Text>
-              </Pressable>
+              {practice.attempts.length > 0 && !cleanup?.busy ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={sharePractice}
+                  style={styles.secondaryButton}
+                >
+                  <Text style={styles.secondaryButtonText}>主动分享</Text>
+                </Pressable>
+              ) : null}
               {activeShareId ? (
                 <Pressable
                   accessibilityRole="button"
@@ -3209,7 +3268,7 @@ export default function App() {
                   <Text style={styles.textButtonText}>撤销最近一次分享</Text>
                 </Pressable>
               ) : null}
-              {practice.attempts.length > 0 ? (
+              {practice.attempts.length > 0 && !cleanup ? (
                 <Pressable
                   accessibilityRole="button"
                   onPress={confirmDeleteLatestArtwork}
