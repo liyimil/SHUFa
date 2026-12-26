@@ -71,82 +71,119 @@ export class PrismaPracticeRepository implements PracticeRepository {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   async createPractice(userId: string, artworkId: string, glyphId: string) {
-    const now = new Date();
-    const artwork = await this.prisma.userArtwork.findFirst({
-      where: {
-        confirmedCharacterId: { not: null },
-        id: artworkId,
-        analysis: { status: "PASSED" },
-        practiceAttempt: null,
-        status: "READY",
-        userId,
-      },
-      select: { confirmedCharacter: { select: { value: true } } },
-    });
-    if (!artwork?.confirmedCharacter) return null;
-    const canonical = await resolvePublishedCharacter(
-      this.prisma,
-      artwork.confirmedCharacter.value,
-      now,
-    );
-    if (!canonical) return null;
-    const glyph = await this.prisma.glyph.findFirst({
-      where: {
-        ...publishedGlyphWhere(now, canonical.id),
-        id: glyphId,
-      },
-      select: { id: true },
-    });
-    if (!glyph) return null;
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM user_artworks WHERE id = ${artworkId}::uuid AND user_id = ${userId}::uuid FOR UPDATE`;
+      const now = new Date();
+      const artwork = await tx.userArtwork.findFirst({
+        where: {
+          confirmedCharacterId: { not: null },
+          id: artworkId,
+          analysis: { status: "PASSED" },
+          status: "READY",
+          userId,
+        },
+        select: {
+          confirmedCharacter: { select: { value: true } },
+          practiceAttempt: { select: { sequence: true, sessionId: true } },
+        },
+      });
+      if (!artwork?.confirmedCharacter) return null;
+      const canonical = await resolvePublishedCharacter(
+        tx,
+        artwork.confirmedCharacter.value,
+        now,
+      );
+      if (!canonical) return null;
+      const glyph = await tx.glyph.findFirst({
+        where: {
+          ...publishedGlyphWhere(now, canonical.id),
+          id: glyphId,
+        },
+        select: { id: true },
+      });
+      if (!glyph) return null;
 
-    const created = await this.prisma.practiceSession.create({
-      data: {
-        attempts: { create: { artworkId, sequence: 1 } },
-        characterId: canonical.id,
-        selectedGlyphId: glyph.id,
-        userId,
-      },
-      select: practiceSelect,
+      if (artwork.practiceAttempt) {
+        if (artwork.practiceAttempt.sequence !== 1) return null;
+        const existing = await tx.practiceSession.findFirst({
+          where: {
+            id: artwork.practiceAttempt.sessionId,
+            userId,
+            characterId: canonical.id,
+            selectedGlyphId: glyph.id,
+          },
+          select: practiceSelect,
+        });
+        return existing ? mapPractice(existing) : null;
+      }
+      const created = await tx.practiceSession.create({
+        data: {
+          attempts: { create: { artworkId, sequence: 1 } },
+          characterId: canonical.id,
+          selectedGlyphId: glyph.id,
+          userId,
+        },
+        select: practiceSelect,
+      });
+      return mapPractice(created);
     });
-    return mapPractice(created);
   }
 
   async addAttempt(userId: string, sessionId: string, artworkId: string) {
-    const session = await this.prisma.practiceSession.findFirst({
-      where: { id: sessionId, userId },
-      select: { characterId: true, _count: { select: { attempts: true } } },
-    });
-    if (!session) return null;
-    const artwork = await this.prisma.userArtwork.findFirst({
-      where: {
-        confirmedCharacterId: { not: null },
-        id: artworkId,
-        analysis: { status: "PASSED" },
-        practiceAttempt: null,
-        status: "READY",
-        userId,
-      },
-      select: { confirmedCharacter: { select: { id: true, value: true } } },
-    });
-    if (!artwork?.confirmedCharacter) return null;
-    if (artwork.confirmedCharacter.id !== session.characterId) {
-      const canonical = await resolvePublishedCharacter(
-        this.prisma,
-        artwork.confirmedCharacter.value,
-        new Date(),
-      );
-      if (canonical?.id !== session.characterId) return null;
-    }
-    const updated = await this.prisma.practiceSession.update({
-      data: {
-        attempts: {
-          create: { artworkId, sequence: session._count.attempts + 1 },
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM user_artworks WHERE id = ${artworkId}::uuid AND user_id = ${userId}::uuid FOR UPDATE`;
+      // Serialize sequence allocation even for different artworks in the same session.
+      await tx.$queryRaw`SELECT id FROM practice_sessions WHERE id = ${sessionId}::uuid AND user_id = ${userId}::uuid FOR UPDATE`;
+      const session = await tx.practiceSession.findFirst({
+        where: { id: sessionId, userId },
+        select: { characterId: true, _count: { select: { attempts: true } } },
+      });
+      if (!session) return null;
+      const artwork = await tx.userArtwork.findFirst({
+        where: {
+          confirmedCharacterId: { not: null },
+          id: artworkId,
+          analysis: { status: "PASSED" },
+          status: "READY",
+          userId,
         },
-      },
-      where: { id: sessionId },
-      select: practiceSelect,
+        select: {
+          confirmedCharacter: { select: { id: true, value: true } },
+          practiceAttempt: { select: { sequence: true, sessionId: true } },
+        },
+      });
+      if (!artwork?.confirmedCharacter) return null;
+      if (artwork.confirmedCharacter.id !== session.characterId) {
+        const canonical = await resolvePublishedCharacter(
+          tx,
+          artwork.confirmedCharacter.value,
+          new Date(),
+        );
+        if (canonical?.id !== session.characterId) return null;
+      }
+      if (artwork.practiceAttempt) {
+        if (
+          artwork.practiceAttempt.sequence <= 1 ||
+          artwork.practiceAttempt.sessionId !== sessionId
+        )
+          return null;
+        const existing = await tx.practiceSession.findFirst({
+          where: { id: sessionId, userId },
+          select: practiceSelect,
+        });
+        return existing ? mapPractice(existing) : null;
+      }
+      const updated = await tx.practiceSession.update({
+        data: {
+          attempts: {
+            create: { artworkId, sequence: session._count.attempts + 1 },
+          },
+        },
+        where: { id: sessionId },
+        select: practiceSelect,
+      });
+      return mapPractice(updated);
     });
-    return mapPractice(updated);
   }
 
   async listPractices(userId: string) {

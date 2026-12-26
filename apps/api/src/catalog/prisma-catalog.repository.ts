@@ -219,7 +219,7 @@ export function publishedGlyphWhere(
 // User confirmation also creates Character rows. A bare row is not evidence
 // of a published exact match, nor is an unreviewed variant annotation.
 export async function resolvePublishedCharacter(
-  prisma: PrismaService,
+  prisma: Pick<PrismaService, "character">,
   character: string,
   now: Date,
 ) {

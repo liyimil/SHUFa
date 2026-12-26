@@ -53,8 +53,35 @@ function createHarness(initialStatus: AnalysisState) {
 }
 
 describe("PrismaAnalysisRepository terminal states", () => {
+  it("allows the same confirmation but never relabels saved practice artwork", async () => {
+    const repository = new PrismaAnalysisRepository({
+      $transaction: (run: (tx: unknown) => unknown) =>
+        run({
+          $queryRaw: async () => [],
+          userArtwork: {
+            findFirst: async () => ({
+              id: "artwork",
+              practiceAttempt: { id: "attempt" },
+              confirmedCharacter: { value: "水" },
+            }),
+          },
+        }),
+    } as never);
+    assert.deepEqual(
+      await repository.confirmCharacter("artwork", "owner", "水", "U+6C34"),
+      { character: "水" },
+    );
+    assert.equal(
+      await repository.confirmCharacter("artwork", "owner", "永", "U+6C38"),
+      null,
+    );
+  });
   it("rejects confirmation if deletion wins after the ownership check", async () => {
     const repository = new PrismaAnalysisRepository({
+      $transaction(this: object, run: (tx: object) => unknown) {
+        return run(this);
+      },
+      $queryRaw: async () => [],
       userArtwork: {
         findFirst: async () => ({ id: "artwork-id" }),
         updateMany: async ({ where }: { where: unknown }) => {

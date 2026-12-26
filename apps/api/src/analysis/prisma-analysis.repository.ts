@@ -23,26 +23,37 @@ export class PrismaAnalysisRepository implements AnalysisRepository {
     character: string,
     unicodeCodePoint: string,
   ): Promise<{ character: string } | null> {
-    const artwork = await this.prisma.userArtwork.findFirst({
-      where: { id: artworkId, status: "READY", userId },
-      select: { id: true },
-    });
-    if (!artwork) {
-      return null;
-    }
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM user_artworks WHERE id = ${artworkId}::uuid AND user_id = ${userId}::uuid FOR UPDATE`;
+      const artwork = await tx.userArtwork.findFirst({
+        where: { id: artworkId, status: "READY", userId },
+        select: {
+          id: true,
+          practiceAttempt: { select: { id: true } },
+          confirmedCharacter: { select: { value: true } },
+        },
+      });
+      if (!artwork) {
+        return null;
+      }
 
-    const confirmedCharacter = await this.prisma.character.upsert({
-      create: { unicodeCodePoint, value: character },
-      update: {},
-      where: { value: character },
-      select: { id: true, value: true },
+      if (artwork.practiceAttempt)
+        return artwork.confirmedCharacter?.value === character
+          ? { character }
+          : null;
+      const confirmedCharacter = await tx.character.upsert({
+        create: { unicodeCodePoint, value: character },
+        update: {},
+        where: { value: character },
+        select: { id: true, value: true },
+      });
+      const confirmed = await tx.userArtwork.updateMany({
+        data: { confirmedCharacterId: confirmedCharacter.id },
+        where: { id: artwork.id, userId, status: "READY" },
+      });
+      if (confirmed.count !== 1) return null;
+      return { character: confirmedCharacter.value };
     });
-    const confirmed = await this.prisma.userArtwork.updateMany({
-      data: { confirmedCharacterId: confirmedCharacter.id },
-      where: { id: artwork.id, userId, status: "READY" },
-    });
-    if (confirmed.count !== 1) return null;
-    return { character: confirmedCharacter.value };
   }
 
   async findOwnedArtwork(

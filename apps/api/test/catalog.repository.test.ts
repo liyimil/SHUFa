@@ -162,7 +162,13 @@ describe("PrismaCatalogRepository", () => {
           return { id: "glyph" };
         },
       },
-      $transaction: (tasks: Promise<unknown>[]) => Promise.all(tasks),
+      $queryRaw: async () => [],
+      $transaction(
+        this: object,
+        tasks: Promise<unknown>[] | ((tx: object) => unknown),
+      ) {
+        return typeof tasks === "function" ? tasks(this) : Promise.all(tasks);
+      },
       practiceSession: {
         create: async ({ data }: { data: { characterId: string } }) => {
           assert.equal(data.characterId, canonical.id);

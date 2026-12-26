@@ -874,13 +874,66 @@ async function testPracticeStructure() {
         const now = new Date();
         const matched = await resolvePublishedCharacter(tx, input.value, now);
         assert.equal(matched?.id, canonical.id);
-        const saved = await new PrismaPracticeRepository(tx).createPractice(
+        // Reuse the rollback-only transaction for repository calls.
+        const practiceRepo = new PrismaPracticeRepository({
+          $transaction: (run) => run(tx),
+        });
+        const saved = await practiceRepo.createPractice(
           userId,
           artwork.id,
           glyph.id,
         );
         assert.equal(saved?.character, canonical.value);
         assert.equal(saved?.master.imageObjectKey, masterObjectKey);
+        const replay = await practiceRepo.createPractice(
+          userId,
+          artwork.id,
+          glyph.id,
+        );
+        assert.deepEqual(replay, saved);
+        assert.equal(
+          await practiceRepo.addAttempt(userId, saved.id, artwork.id),
+          null,
+        );
+        const repeat = await tx.userArtwork.create({
+          data: {
+            userId,
+            originalObjectKey: `users/${userId}/artworks/${crypto.randomUUID()}/original.jpg`,
+            mimeType: "image/jpeg",
+            sizeBytes: userImage.length,
+            width: 300,
+            height: 300,
+            confirmedCharacterId: input.id,
+            status: "READY",
+            analysis: { create: { status: "PASSED" } },
+          },
+        });
+        const appended = await practiceRepo.addAttempt(
+          userId,
+          saved.id,
+          repeat.id,
+        );
+        assert.equal(appended?.attempts.length, 2);
+        assert.deepEqual(
+          await practiceRepo.addAttempt(userId, saved.id, repeat.id),
+          appended,
+        );
+        assert.equal(
+          await practiceRepo.createPractice(userId, repeat.id, glyph.id),
+          null,
+        );
+        assert.equal(
+          await practiceRepo.createPractice(
+            crypto.randomUUID(),
+            artwork.id,
+            glyph.id,
+          ),
+          null,
+        );
+        assert.equal(
+          await tx.practiceAttempt.count({ where: { sessionId: saved.id } }),
+          2,
+        );
         await tx.glyph.update({
           where: { id: glyph.id },
           data: { authenticityGrade: "C_MODERN_COPY" },
@@ -912,24 +965,63 @@ async function testPracticeStructure() {
       }),
       { message: rollback },
     );
-    log("Variant lookup, practice, copy credit and rights withdrawal", "PASS");
+    log(
+      "Variant lookup, idempotent first and repeat saves, copy credit and rights withdrawal",
+      "PASS",
+    );
 
     // 5e. Create practice session + attempt + analysis run
-    const practiceSession = await prisma.practiceSession.create({
+    await prisma.userArtwork.update({
+      where: { id: artwork.id },
+      data: {
+        status: "READY",
+        confirmedCharacterId: character.id,
+        analysis: { create: { status: "PASSED" } },
+      },
+    });
+    const repo = new PrismaPracticeRepository(prisma);
+    const [practiceSession, duplicate] = await Promise.all(
+      [0, 1].map(() => repo.createPractice(userId, artwork.id, glyph.id)),
+    );
+    assert.equal(practiceSession?.attempts.length, 1);
+    assert.deepEqual(duplicate, practiceSession);
+    const attempt = await prisma.practiceAttempt.findUniqueOrThrow({
+      where: { artworkId: artwork.id },
+    });
+    assert.equal(attempt.sessionId, practiceSession.id);
+    const repeatArtwork = await prisma.userArtwork.create({
       data: {
         userId,
-        characterId: character.id,
-        selectedGlyphId: glyph.id,
+        originalObjectKey: `users/${userId}/artworks/${crypto.randomUUID()}/original.jpg`,
+        mimeType: "image/jpeg",
+        sizeBytes: userImage.length,
+        width: 300,
+        height: 300,
+        status: "READY",
+        confirmedCharacterId: character.id,
+        analysis: { create: { status: "PASSED" } },
       },
     });
-
-    const attempt = await prisma.practiceAttempt.create({
-      data: {
-        sessionId: practiceSession.id,
-        artworkId: artwork.id,
-        sequence: 1,
-      },
-    });
+    const [repeat, repeated] = await Promise.all(
+      [0, 1].map(() =>
+        repo.addAttempt(userId, practiceSession.id, repeatArtwork.id),
+      ),
+    );
+    assert.deepEqual(
+      repeat?.attempts.map((a) => a.sequence),
+      [1, 2],
+    );
+    assert.deepEqual(repeated, repeat);
+    assert.equal(
+      await prisma.practiceAttempt.count({
+        where: { sessionId: practiceSession.id },
+      }),
+      2,
+    );
+    log(
+      "Concurrent first and repeat saves return one attempt per artwork",
+      "PASS",
+    );
 
     // 5f. Create analysis run
     await prisma.practiceAnalysisRun.create({
@@ -981,6 +1073,7 @@ async function testPracticeStructure() {
     });
     await prisma.practiceAttempt.delete({ where: { id: attempt.id } });
     await prisma.practiceSession.delete({ where: { id: practiceSession.id } });
+    await prisma.userArtwork.delete({ where: { id: repeatArtwork.id } });
     await prisma.glyphAsset.deleteMany({ where: { glyphId: glyph.id } });
     await prisma.userArtwork.delete({ where: { id: artwork.id } });
     await prisma.glyph.delete({ where: { id: glyph.id } });
