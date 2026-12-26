@@ -7,7 +7,14 @@ image='system-images;android-35;google_apis;x86_64'
 sudo chgrp "$(id -g)" /dev/kvm
 sudo chmod g+rw /dev/kvm
 sdkmanager "emulator" "$image"
+export ANDROID_USER_HOME="$RUNNER_TEMP/calligraphy-android"
+export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 avdmanager create avd -n calligraphySmoke -k "$image" --device pixel_6 <<< no
+avdmanager list avd
+test -s "$ANDROID_AVD_HOME/calligraphySmoke.ini"
+"$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx calligraphySmoke
 "$ANDROID_HOME/emulator/emulator" -avd calligraphySmoke -port 5554 \
   -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect &
 emu=$!
