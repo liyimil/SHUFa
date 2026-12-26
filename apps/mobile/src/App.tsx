@@ -75,6 +75,7 @@ import {
   clearArtworkDraft,
   markArtworkDraftSubmitted,
   restoreArtworkDraft,
+  savePendingUpload,
   saveArtworkDraft,
   updateArtworkDraft,
 } from "./artwork-draft";
@@ -121,6 +122,7 @@ const feedbackStatusLabels: Record<FeedbackTicket["status"], string> = {
 };
 
 interface StoredIdentitySession {
+  owner?: string;
   accessExpiresAt: number;
   accessToken: string;
   refreshExpiresAt: number;
@@ -324,6 +326,7 @@ export default function App() {
   const [uploadState, setUploadState] = useState<UploadState>("idle");
   const activeUploadRunRef = useRef<ActiveUploadRun | null>(null);
   const uploadCheckpointRef = useRef<UploadCheckpoint | null>(null);
+  const uploadOwnerRef = useRef<string | null>(null);
   const [retryStage, setRetryStage] = useState<
     UploadCheckpoint["stage"] | null
   >(null);
@@ -430,14 +433,36 @@ export default function App() {
     const pending = (recoveryRef.current ??= recoverPickerResult(
       ImagePicker.getPendingResultAsync,
     ));
-    void restoreArtworkDraft(artworkDraftStore)
+    let restored: UploadCheckpoint | null = null;
+    let owner: string | null = null;
+    void restoreArtworkDraft(artworkDraftStore, async (p) => {
+      if (localPreview || p.baseUrl !== apiBaseUrl) return false;
+      const raw = await SecureStore.getItemAsync(identitySessionKey);
+      if (!raw || JSON.parse(raw)?.owner !== p.owner) return false;
+      restored = p;
+      owner = p.owner;
+      return true;
+    })
       .then((draft) => {
         if (!active || !draft || artworkSelectionStartedRef.current) return;
         setArtwork(draft);
+        if (restored) {
+          uploadCheckpointRef.current = restored;
+          uploadOwnerRef.current = owner;
+          setRetryStage(restored.stage);
+          setUploadState("error");
+          if (restored.stage === "analysis") setArtworkId(restored.id);
+          setStatusMessage(
+            restored.stage === "analysis"
+              ? "上次作品已上传，请重新查询质检结果，无需再传图片。"
+              : "上次图片已传输，请重试确认上传，无需再传图片。",
+          );
+          return;
+        }
         setStatusMessage(
           localPreview
             ? "已恢复上次保存在本机的草稿。"
-            : "已恢复上次未提交的本地草稿，可继续上传；图片尚未发送到服务器。",
+            : "已恢复上次的本地草稿，可继续提交。",
         );
       })
       .catch(() => {
@@ -826,6 +851,7 @@ export default function App() {
 
       setArtwork(savedArtwork);
       uploadCheckpointRef.current = null;
+      uploadOwnerRef.current = null;
       setRetryStage(null);
       setCandidateCharacters([]);
       setPendingArtworkCrop(null);
@@ -860,12 +886,15 @@ export default function App() {
   async function discardLocalArtworkDraft(): Promise<void> {
     try {
       await clearArtworkDraft(artworkDraftStore);
+      uploadCheckpointRef.current = null;
+      uploadOwnerRef.current = null;
+      setRetryStage(null);
       setArtwork(null);
       setArtworkId(null);
       setUploadState("idle");
       setQualityFindings([]);
       setCurrentArtworkSaved(false);
-      setStatusMessage("本地草稿已删除，图片未上传到服务器。");
+      setStatusMessage("本地草稿已删除。此操作不会删除已上传的作品。");
     } catch {
       setStatusMessage("本地草稿删除失败，请稍后重试。");
     }
@@ -874,7 +903,7 @@ export default function App() {
   function confirmDiscardLocalArtworkDraft(): void {
     Alert.alert(
       "放弃本地草稿？",
-      "裁切后的本机副本会被删除，且无法恢复；尚未上传的图片不会发送到服务器。",
+      "裁切后的本机副本和恢复进度会被删除，且无法恢复。已上传的作品不会从服务器删除。",
       [
         { style: "cancel", text: "取消" },
         {
@@ -916,6 +945,13 @@ export default function App() {
   }
 
   async function getAccessToken(): Promise<string> {
+    return (await getIdentity()).accessToken;
+  }
+
+  async function getIdentity(): Promise<{
+    accessToken: string;
+    owner: string;
+  }> {
     const now = Date.now();
     const storedJson = await SecureStore.getItemAsync(identitySessionKey);
     if (storedJson) {
@@ -928,10 +964,11 @@ export default function App() {
       if (stored) {
         if (
           stored.accessToken &&
+          stored.owner &&
           stored.refreshToken &&
           stored.accessExpiresAt > now + 60_000
         ) {
-          return stored.accessToken;
+          return { accessToken: stored.accessToken, owner: stored.owner };
         }
         if (stored.refreshToken && stored.refreshExpiresAt > now) {
           try {
@@ -940,7 +977,10 @@ export default function App() {
               stored.refreshToken,
             );
             await persistIdentitySession(refreshed);
-            return refreshed.accessToken;
+            return {
+              accessToken: refreshed.accessToken,
+              owner: refreshed.user.id,
+            };
           } catch (error: unknown) {
             if (!(error instanceof ApiRequestError) || error.status !== 401) {
               throw error;
@@ -958,7 +998,7 @@ export default function App() {
         const upgraded = await upgradeAnonymousSession(apiBaseUrl, legacyToken);
         await persistIdentitySession(upgraded);
         await SecureStore.deleteItemAsync(accessTokenKey);
-        return upgraded.accessToken;
+        return { accessToken: upgraded.accessToken, owner: upgraded.user.id };
       } catch (error: unknown) {
         if (!(error instanceof ApiRequestError) || error.status !== 401) {
           throw error;
@@ -970,7 +1010,7 @@ export default function App() {
 
     const session = await createAnonymousSession(apiBaseUrl);
     await persistIdentitySession(session);
-    return session.accessToken;
+    return { accessToken: session.accessToken, owner: session.user.id };
   }
 
   async function persistIdentitySession(
@@ -978,6 +1018,7 @@ export default function App() {
   ): Promise<void> {
     const issuedAt = Date.now();
     const stored: StoredIdentitySession = {
+      owner: session.user.id,
       accessExpiresAt: issuedAt + session.expiresInSeconds * 1_000,
       accessToken: session.accessToken,
       refreshExpiresAt: issuedAt + session.refreshExpiresInSeconds * 1_000,
@@ -1060,6 +1101,7 @@ export default function App() {
         : "正在准备安全上传…",
     );
 
+    let draftStateWarning = "";
     try {
       if (!apiBaseUrl) {
         throw new Error(
@@ -1067,21 +1109,41 @@ export default function App() {
         );
       }
 
-      const accessToken = await getAccessToken();
+      const { accessToken, owner } = await getIdentity();
       if (run.cancelRequested) throw new Error("上传已取消");
-      let draftStateWarning = "";
+      if (checkpoint && owner !== uploadOwnerRef.current) {
+        setUploadState("retake");
+        setStatusMessage(
+          "原学习会话已失效，无法继续上次上传。请重新选择图片。",
+        );
+        return;
+      }
       const analysis = await resumeSubmission({
         baseUrl: apiBaseUrl,
         token: accessToken,
         signal: run.controller.signal,
         requestId: artwork.uploadRequestId,
         checkpoint,
-        save: (next) => {
+        save: async (next) => {
           uploadCheckpointRef.current = next;
+          uploadOwnerRef.current = next ? owner : null;
           setRetryStage(next?.stage ?? null);
           if (next) {
             run.uploadId = null;
             setUploadState("analyzing");
+          }
+          if (!practice) {
+            try {
+              if (next)
+                await savePendingUpload(artworkDraftStore, artwork, {
+                  ...next,
+                  owner,
+                  baseUrl: apiBaseUrl,
+                });
+              else await updateArtworkDraft(artworkDraftStore, artwork);
+            } catch {
+              draftStateWarning = " 本机未能保存进度，请勿退出应用。";
+            }
           }
         },
         transfer: async () => {
@@ -1125,11 +1187,13 @@ export default function App() {
         },
         onConfirmed: async (id) => {
           setArtworkId(id);
-          try {
-            await markArtworkDraftSubmitted(artworkDraftStore, artwork);
-          } catch {
-            draftStateWarning =
-              " 本机草稿状态未能更新；若重启后再次出现，请先放弃草稿，不要重复提交。";
+          if (practice) {
+            try {
+              await markArtworkDraftSubmitted(artworkDraftStore, artwork);
+            } catch {
+              draftStateWarning =
+                " 本机草稿状态未能更新；若重启后再次出现，请先放弃草稿，不要重复提交。";
+            }
           }
           trackEvent("ARTWORK_UPLOAD_COMPLETED");
           setStatusMessage("作品已安全上传，正在检查清晰度和裁切…");
@@ -1137,6 +1201,19 @@ export default function App() {
       });
       if (run.cancelRequested) return;
       const quality = analysis.analysis;
+      if (
+        !practice &&
+        (quality?.status === "PASSED" ||
+          quality?.status === "NEEDS_RETAKE" ||
+          quality?.status === "FAILED")
+      ) {
+        try {
+          await markArtworkDraftSubmitted(artworkDraftStore, artwork);
+          draftStateWarning = "";
+        } catch {
+          draftStateWarning = " 本机进度未能清除，重启后可能再次出现。";
+        }
+      }
       setQualityFindings(quality?.findings ?? []);
       setCandidateCharacters(
         quality?.status === "PASSED" &&
@@ -1180,9 +1257,10 @@ export default function App() {
         }
         setUploadState("error");
         setStatusMessage(
-          saved.stage === "analysis"
+          (saved.stage === "analysis"
             ? "作品已上传，暂时无法读取质检结果。恢复网络后请重新查询。"
-            : "图片已传输，暂未确认服务器是否收到。恢复网络后请重试确认。",
+            : "图片已传输，暂未确认服务器是否收到。恢复网络后请重试确认。") +
+            draftStateWarning,
         );
         return;
       }
@@ -2230,7 +2308,11 @@ export default function App() {
           >
             <Text style={styles.secondaryButtonText}>从相册选择</Text>
           </Pressable>
-          {artwork && uploadState === "idle" && !uploadCleanupPending ? (
+          {artwork &&
+          (uploadState === "idle" ||
+            uploadState === "error" ||
+            uploadState === "retake") &&
+          !uploadCleanupPending ? (
             <Pressable
               accessibilityRole="button"
               onPress={confirmDiscardLocalArtworkDraft}

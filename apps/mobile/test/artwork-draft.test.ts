@@ -6,9 +6,11 @@ import {
   type ArtworkDraftStore,
   markArtworkDraftSubmitted,
   restoreArtworkDraft,
+  savePendingUpload,
   saveArtworkDraft,
   updateArtworkDraft,
 } from "../src/artwork-draft";
+import { resumeSubmission, type UploadCheckpoint } from "../src/upload-resume";
 
 class MemoryDraftStore implements ArtworkDraftStore {
   clearCount = 0;
@@ -65,6 +67,98 @@ function selectedInput(uploadRequestId = "mobile-request-1") {
 }
 
 describe("mobile artwork draft", () => {
+  const owner = "anonymous-1";
+  const baseUrl = "https://api.example.test/v1";
+  it("resumes after two restarts without another PUT or duplicate confirmation after success", async () => {
+    const store = new MemoryDraftStore();
+    const draft = await saveArtworkDraft(store, selectedInput());
+    const calls: string[] = [];
+    async function launch() {
+      let checkpoint: UploadCheckpoint | null = null;
+      assert.deepEqual(
+        await restoreArtworkDraft(store, async (p) => {
+          checkpoint = p;
+          return p.owner === owner && p.baseUrl === baseUrl;
+        }),
+        draft,
+      );
+      return resumeSubmission({
+        baseUrl,
+        token: "private-token",
+        requestId: draft.uploadRequestId,
+        signal: new AbortController().signal,
+        checkpoint,
+        attempts: 1,
+        transfer: async () => {
+          calls.push("PUT");
+          return "upload";
+        },
+        save: async (next) => {
+          assert.ok(next);
+          await savePendingUpload(store, draft, { ...next, owner, baseUrl });
+        },
+        onConfirmed: async () => {
+          calls.push("confirmed");
+        },
+        fetcher: async (_url, init) => {
+          calls.push(String(init?.method));
+          assert.ok(!store.metadata?.includes("private-token"));
+          if (calls.length === 2 || calls.length === 5)
+            throw new Error("offline");
+          return Response.json({
+            artworkId: "art",
+            analysis: { status: "PASSED" },
+          });
+        },
+      });
+    }
+    await assert.rejects(launch(), /offline/);
+    assert.equal(await restoreArtworkDraft(store), null);
+    assert.equal(
+      await restoreArtworkDraft(store, async (p) => p.owner === "different"),
+      null,
+    );
+    await assert.rejects(launch(), /offline/);
+    assert.equal((await launch()).analysis?.status, "PASSED");
+    assert.deepEqual(calls, ["PUT", "POST", "POST", "confirmed", "GET", "GET"]);
+    await markArtworkDraftSubmitted(store, draft);
+    assert.equal(await restoreArtworkDraft(store, async () => true), null);
+  });
+
+  it("does not reuse expired, mismatched or replaced checkpoints", async () => {
+    const store = new MemoryDraftStore();
+    const draft = await saveArtworkDraft(store, selectedInput());
+    const p = {
+      stage: "confirm" as const,
+      id: "upload",
+      owner,
+      baseUrl,
+      requestId: draft.uploadRequestId,
+    };
+    await assert.rejects(
+      savePendingUpload(store, draft, { ...p, requestId: "other" }),
+    );
+    await assert.rejects(
+      savePendingUpload(store, draft, {
+        ...p,
+        baseUrl: baseUrl + "?token=private",
+      }),
+    );
+    await savePendingUpload(store, draft, p);
+    store.metadata = JSON.stringify({
+      ...JSON.parse(store.metadata!),
+      savedAt: new Date(0).toISOString(),
+    });
+    assert.equal(await restoreArtworkDraft(store, async () => true), null);
+    assert.equal(store.files.size, 0);
+    await savePendingUpload(
+      store,
+      await saveArtworkDraft(store, selectedInput()),
+      p,
+    );
+    const next = await saveArtworkDraft(store, selectedInput("new"));
+    assert.deepEqual(await restoreArtworkDraft(store), next);
+  });
   it("copies a cropped image to durable storage and restores its retry identity", async () => {
     const store = new MemoryDraftStore();
     const saved = await saveArtworkDraft(store, selectedInput());

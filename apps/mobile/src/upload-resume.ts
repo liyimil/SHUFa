@@ -4,7 +4,7 @@ import {
   waitForArtworkAnalysis,
 } from "./api";
 
-// Only retain identifiers in memory, never the signed PUT URL, token or photo.
+// Never include a signed PUT URL, token or photo in a checkpoint.
 export interface UploadCheckpoint {
   requestId: string;
   stage: "confirm" | "analysis";
@@ -18,7 +18,7 @@ export async function resumeSubmission(input: {
   signal: AbortSignal;
   checkpoint: UploadCheckpoint | null;
   transfer: () => Promise<string>;
-  save: (checkpoint: UploadCheckpoint | null) => void;
+  save: (checkpoint: UploadCheckpoint | null) => void | Promise<void>;
   onConfirmed: (artworkId: string) => Promise<void>;
   fetcher?: typeof fetch;
   attempts?: number;
@@ -27,7 +27,7 @@ export async function resumeSubmission(input: {
   if (!current || current.requestId !== input.requestId) {
     const uploadId = await input.transfer();
     current = { requestId: input.requestId, stage: "confirm", id: uploadId };
-    input.save(current);
+    await input.save(current);
   }
   if (current.stage === "confirm") {
     try {
@@ -43,14 +43,14 @@ export async function resumeSubmission(input: {
         stage: "analysis",
         id: result.artworkId,
       };
-      input.save(current);
+      await input.save(current);
       await input.onConfirmed(result.artworkId);
     } catch (error) {
       if (
         error instanceof ApiRequestError &&
         error.code === "UPLOAD_OBJECT_NOT_FOUND"
       ) {
-        input.save(null);
+        await input.save(null);
       }
       throw error;
     }

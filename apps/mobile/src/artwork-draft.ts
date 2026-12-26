@@ -1,3 +1,5 @@
+import type { UploadCheckpoint } from "./upload-resume";
+
 export interface ArtworkDraft {
   fileSize: number;
   height: number;
@@ -31,8 +33,31 @@ export interface ArtworkDraftStore {
 
 interface ArtworkDraftMetadata extends ArtworkDraft {
   savedAt: string;
-  status: "DRAFT" | "SUBMITTED";
+  status: "DRAFT" | "SUBMITTED" | "PENDING";
+  pending?: PendingUpload;
   version: 1;
+}
+
+export interface PendingUpload extends UploadCheckpoint {
+  owner: string;
+  baseUrl: string;
+}
+
+function validPending(
+  p: PendingUpload | undefined,
+  requestId: string,
+): p is PendingUpload {
+  return (
+    !!p &&
+    p.requestId === requestId &&
+    (p.stage === "confirm" || p.stage === "analysis") &&
+    typeof p.id === "string" &&
+    /^[a-zA-Z0-9_-]{1,200}$/.test(p.id) &&
+    typeof p.owner === "string" &&
+    /^[a-zA-Z0-9_-]{1,200}$/.test(p.owner) &&
+    typeof p.baseUrl === "string" &&
+    /^https?:\/\/[^\s@?#]+$/.test(p.baseUrl)
+  );
 }
 
 const allowedMimeTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -63,7 +88,9 @@ function parseMetadata(value: string): ArtworkDraftMetadata | null {
   const metadata = parsed as Record<string, unknown>;
   if (
     metadata.version !== 1 ||
-    (metadata.status !== "DRAFT" && metadata.status !== "SUBMITTED") ||
+    typeof metadata.status !== "string" ||
+    !["DRAFT", "SUBMITTED", "PENDING"].includes(metadata.status) ||
+    (metadata.status !== "PENDING" && "pending" in metadata) ||
     typeof metadata.savedAt !== "string" ||
     !Number.isFinite(Date.parse(metadata.savedAt)) ||
     typeof metadata.uri !== "string" ||
@@ -154,8 +181,26 @@ export async function saveArtworkDraft(
   return draft;
 }
 
+export async function savePendingUpload(
+  store: ArtworkDraftStore,
+  draft: ArtworkDraft,
+  p: PendingUpload,
+): Promise<void> {
+  validateInput(draft);
+  if (!validPending(p, draft.uploadRequestId) || !store.isOwnedImage(draft.uri))
+    throw new Error("上传恢复信息无效。");
+  const { requestId, stage, id, owner, baseUrl } = p;
+  await store.writeMetadata(
+    JSON.stringify({
+      ...toMetadata(draft, "PENDING"),
+      pending: { requestId, stage, id, owner, baseUrl },
+    }),
+  );
+}
+
 export async function restoreArtworkDraft(
   store: ArtworkDraftStore,
+  acceptPending?: (pending: PendingUpload) => Promise<boolean>,
 ): Promise<ArtworkDraft | null> {
   const raw = await store.readMetadata();
   if (raw === null) return null;
@@ -172,6 +217,19 @@ export async function restoreArtworkDraft(
   if (!actualSize || !isFinitePositiveInteger(actualSize)) {
     await store.clear();
     return null;
+  }
+  if (metadata.status === "PENDING") {
+    const age = Date.now() - Date.parse(metadata.savedAt);
+    if (
+      !validPending(metadata.pending, metadata.uploadRequestId) ||
+      actualSize !== metadata.fileSize ||
+      age < 0 ||
+      age >= 86_400_000
+    ) {
+      await store.clear();
+      return null;
+    }
+    if (!(await acceptPending?.(metadata.pending))) return null;
   }
   return {
     fileSize: actualSize,
