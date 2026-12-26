@@ -4,6 +4,8 @@ import { describe, it } from "node:test";
 import {
   ApiRequestError,
   cancelArtworkUpload,
+  candidateCharactersFor,
+  confirmArtworkCharacter,
   createFavoriteGroup,
   createAnonymousSession,
   createArtworkUpload,
@@ -28,6 +30,68 @@ import {
   waitForArtworkDeletion,
   waitForPracticeAdvice,
 } from "../src/api";
+
+it("keeps ranked choices separate from the corrected character used by public search", async () => {
+  const base = "https://api.example.test/api/v1";
+  const candidates = [
+    { character: "永", confidence: 0.84 },
+    { character: "水", confidence: 0.71 },
+  ];
+  const analysis = {
+    status: "PASSED" as const,
+    metrics: null,
+    findings: [],
+    thresholdVersion: null,
+    recognition: {
+      status: "AVAILABLE" as const,
+      modelVersion: "fixture-v1",
+      candidates,
+    },
+  };
+  assert.deepEqual(candidateCharactersFor(analysis), ["永", "水"]);
+  assert.deepEqual(
+    candidateCharactersFor({ ...analysis, status: "NEEDS_RETAKE" }),
+    [],
+  );
+  for (const malformed of [
+    [...candidates].reverse(),
+    [...candidates, ...candidates],
+    [{ character: "木", confidence: NaN }],
+  ]) {
+    assert.deepEqual(
+      candidateCharactersFor({
+        ...analysis,
+        recognition: { ...analysis.recognition, candidates: malformed },
+      }),
+      [],
+    );
+  }
+  const confirmed = await confirmArtworkCharacter(
+    base,
+    "private",
+    "art",
+    " 水 ",
+    async (url, init) => {
+      assert.equal(String(url), base + "/artworks/art/character");
+      assert.deepEqual(JSON.parse(String(init?.body)), { character: "水" });
+      return Response.json({ character: "水" });
+    },
+  );
+  await fetchCatalog(base, confirmed, {}, async (url, init) => {
+    assert.equal(
+      String(url),
+      base + "/characters/" + encodeURIComponent("水") + "/glyphs",
+    );
+    assert.equal(new Headers(init?.headers).has("Authorization"), false);
+    return Response.json({ glyphs: [] });
+  });
+  await assert.rejects(
+    confirmArtworkCharacter(base, "private", "art", "水", async () =>
+      Response.json({ character: "永" }),
+    ),
+    /不一致/,
+  );
+});
 
 const identitySession = {
   accessToken: "signed-token",

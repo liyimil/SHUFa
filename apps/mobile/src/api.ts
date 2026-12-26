@@ -327,6 +327,41 @@ export async function waitForArtworkAnalysis(
   return latest;
 }
 
+// Invalid model output must not block manual entry for an otherwise good photo.
+export function candidateCharactersFor(
+  analysis: ArtworkAnalysisResponse["analysis"],
+): string[] {
+  const result = analysis?.recognition;
+  if (
+    analysis?.status !== "PASSED" ||
+    result?.status !== "AVAILABLE" ||
+    typeof result.modelVersion !== "string" ||
+    result.modelVersion === "degraded-v1" ||
+    !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(result.modelVersion) ||
+    !Array.isArray(result.candidates) ||
+    result.candidates.length > 5
+  )
+    return [];
+  const characters: string[] = [];
+  let previous = 1;
+  for (const candidate of result.candidates) {
+    if (
+      !candidate ||
+      typeof candidate.character !== "string" ||
+      !/^\p{Script=Han}$/u.test(candidate.character) ||
+      candidate.character !== candidate.character.normalize("NFC") ||
+      characters.includes(candidate.character) ||
+      !Number.isFinite(candidate.confidence) ||
+      candidate.confidence < 0 ||
+      candidate.confidence > previous
+    )
+      return [];
+    characters.push(candidate.character);
+    previous = candidate.confidence;
+  }
+  return characters;
+}
+
 export async function confirmArtworkCharacter(
   apiBaseUrl: string,
   accessToken: string,
@@ -350,6 +385,8 @@ export async function confirmArtworkCharacter(
     },
     fetcher,
   );
+  if (result?.character !== normalized)
+    throw new Error("确认结果与所选汉字不一致，请重新确认。");
   return result.character;
 }
 

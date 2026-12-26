@@ -25,6 +25,7 @@ import {
   addPracticeAttempt,
   ApiRequestError,
   cancelArtworkUpload,
+  candidateCharactersFor,
   confirmArtworkCharacter,
   createAnonymousSession,
   createArtworkUpload,
@@ -1224,12 +1225,7 @@ export default function App() {
         }
       }
       setQualityFindings(quality?.findings ?? []);
-      setCandidateCharacters(
-        quality?.status === "PASSED" &&
-          quality.recognition?.status === "AVAILABLE"
-          ? quality.recognition.candidates.map(({ character }) => character)
-          : [],
-      );
+      setCandidateCharacters(candidateCharactersFor(quality));
       if (quality?.status === "PASSED") {
         setUploadState("passed");
         setStatusMessage(
