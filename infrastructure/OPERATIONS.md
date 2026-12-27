@@ -16,7 +16,7 @@ API 在 `NODE_ENV=production` 时会校验必需配置并拒绝示例 Secret。�
 
 - `DATABASE_URL`、`REDIS_URL`
 - `JWT_SECRET`、`PHONE_HASH_PEPPER`、`INTERNAL_WORKER_TOKEN`、`ADMIN_ACCOUNTS_JSON`；Pepper 必须与签名密钥分离
-- `PUBLIC_WEB_URL`、`PUBLIC_ASSET_BASE_URL`；必须是公开 Web/资源的 HTTP/HTTPS Origin
+- `PUBLIC_WEB_URL`、`API_BASE_URL`；API 进程配置客户端可达的 Web 和 API Origin，不带路径。Worker 的 API_BASE_URL 可独立配置为内部回调 Origin。
 - `CORS_ORIGINS`；只允许逗号分隔的精确 HTTP/HTTPS Origin，不允许路径
 - `WEB_CACHE_INVALIDATION_URL`、`WEB_CACHE_INVALIDATION_TOKEN`；URL 指向公开 Web 的 `/api/internal/catalog-cache`，Token 至少 32 位且仅供 API 与 Web 使用
 - `S3_REGION`、`S3_BUCKET_PRIVATE`、`S3_BUCKET_PUBLIC`
@@ -47,6 +47,7 @@ Web 和后台的 `NEXT_PUBLIC_API_BASE_URL` 是构建参数。生产默认不公
 - AI 故障：停止生成新建议；查字、手动确认和历史记录继续可用。
 - 内容问题：后台下架 Glyph；API 归档并审计、删除公开衍生对象，再调用 Web 标签失效端点。重复下架可安全重试未完成的对象删除或缓存失效。
 - 生产 CDN 必须配置对象删除后的 purge 或不缓存缺失的公开对象；供应商接入后用旧图片 URL 验证下架生效时间，不能只验证查字列表消失。
+- 裁图、缩略图及原帖均存入拒绝匿名访问的私有桶，不能与公开桶同名。旧公开桶迁移按 [交接说明](../HANDOFF.md) 执行，先撤销旧链接并清缓存，核验原始摘要，不允许在网关失效时回退到公开桶。
 - 本地发布前可运行 `pnpm content:unpublish:local`，用真实 API、Next 数据缓存和 MinIO 验证目录、详情及旧公开图片 URL 下架；脚本还会注入首次缓存失效 503，确认重复下架以单条审计安全完成失效重试。该结果不替代 CDN 验收。
 - 分享撤销：API 不再签发私有图片 URL。已经签出的图片 URL 最长仍可能在 5 分钟内有效，生产 CDN 不得延长该响应缓存。
 

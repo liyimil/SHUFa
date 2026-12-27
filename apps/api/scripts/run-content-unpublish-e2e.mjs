@@ -293,7 +293,19 @@ async function verifyPublishedSurfaces() {
     throw new Error("Published fixture did not expose its public image URL.");
   }
   fixture.publicImageUrl = detail.image.url;
+  if (fixture.publicImageUrl !== `${apiBase}/${fixture.objectKey}`) {
+    throw new Error("Glyph URL bypassed the API image gateway.");
+  }
+  const anonymous = await fetch(
+    `${process.env.S3_ENDPOINT}/${privateBucket}/${fixture.objectKey}`,
+  );
+  if (![401, 403, 404].includes(anonymous.status)) {
+    throw new Error("Private glyph must not be anonymously readable.");
+  }
   const image = await fetch(fixture.publicImageUrl);
+  if (!image.headers.get("cache-control")?.includes("no-store")) {
+    throw new Error("Glyph image must not be cached.");
+  }
   if (!image.ok) {
     throw new Error(`Published image URL returned ${image.status}.`);
   }
