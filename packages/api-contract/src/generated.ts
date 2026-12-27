@@ -2100,6 +2100,8 @@ export interface components {
             expectedGlyphId: string;
             /** Format: uuid */
             glyphId: string;
+            /** @description 仅按当前范字刷新失效分析，按练习顺序提交全部失效轮次。 */
+            refreshStaleRunIds?: string[];
         };
         UpdateCalligrapherRequest: {
             biography?: string | null;

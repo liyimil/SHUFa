@@ -117,5 +117,6 @@ export interface PracticeRepository {
     sessionId: string,
     glyphId: string,
     expected: { glyphId: string; artworkIds: string[] },
+    refreshStaleRunIds?: string[],
   ): Promise<PracticeRecord | null>;
 }

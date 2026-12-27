@@ -1346,9 +1346,21 @@ async function testPracticeStructure() {
       await ratings.isValidReference(userId, rating.kind, fresh),
       true,
     );
+    // Update the same storage key and its catalog checksum before reanalysis.
+    const revisedImage = await createFixtureImage(300, 300, 4);
+    await S3.send(
+      new PutObjectCommand({
+        Bucket: PUBLIC_BUCKET,
+        Key: masterObjectKey,
+        Body: revisedImage,
+        ContentType: "image/jpeg",
+      }),
+    );
     await prisma.glyphAsset.update({
       where: { id: masterAsset.id },
-      data: { checksum: randomBytes(32).toString("hex") },
+      data: {
+        checksum: createHash("sha256").update(revisedImage).digest("hex"),
+      },
     });
     const stale = await repo.findOwnedPractice(userId, practiceSession.id);
     assert.equal(stale?.attempts[0]?.advice, null);
@@ -1370,6 +1382,29 @@ async function testPracticeStructure() {
       0,
     );
     log("Stale analysis rating creates no ticket", "PASS");
+    const refresh = (id) =>
+      repo.switchPracticeGlyph(userId, practiceSession.id, glyph.id, expected, [
+        id,
+      ]);
+    assert.equal(await refresh(runId), null);
+    const reset = await refresh(fresh);
+    assert.equal(reset?.attempts[0]?.analysis, null);
+    assert.deepEqual(
+      reset.attempts.map((a) => a.artworkId),
+      artworkIds,
+    );
+    const refreshed = await prepare();
+    assert.ok(refreshed && refreshed !== fresh);
+    await enqueue(refreshed);
+    assert.equal((await waitForRun(refreshed)).status, "READY");
+    assert.equal(await refresh(fresh), null);
+    const restored = await repo.findOwnedPractice(userId, practiceSession.id);
+    assert.equal(restored?.attempts[0]?.analysis?.id, refreshed);
+    assert.ok(restored?.attempts[0]?.advice);
+    log(
+      "Same-reference refresh recomputes advice and rejects stale retries",
+      "PASS",
+    );
     await prisma.glyph.delete({ where: { id: alternate.id } });
     log(
       "Reference switch rejects stale callbacks and reanalyses the same artwork",

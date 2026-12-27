@@ -61,6 +61,8 @@ import {
   submitFeedback,
   type PracticeView,
   switchPracticeGlyph,
+  staleAnalysisIds,
+  refreshPracticeAnalysis,
   type PrivacyPreferences,
   type ProductEventName,
   trackProductEvent,
@@ -1261,7 +1263,9 @@ export default function App() {
     };
   }, [practice, queryKey]);
 
-  async function changeReference(target?: CatalogGlyph): Promise<void> {
+  async function changeReference(
+    target?: CatalogGlyph | "refresh",
+  ): Promise<void> {
     if (
       !practice ||
       switchLock.current ||
@@ -1276,7 +1280,13 @@ export default function App() {
     const timeout = setTimeout(() => controller.abort(), 20000);
     const boundedFetch: typeof fetch = (url, init) =>
       fetch(url, { ...init, signal: controller.signal });
-    setSwitchMessage(target ? "正在切换范字…" : "正在查找同字范字…");
+    setSwitchMessage(
+      target === "refresh"
+        ? "正在请求重新分析…"
+        : target
+          ? "正在切换范字…"
+          : "正在查找同字范字…",
+    );
     try {
       if (!target) {
         const catalog = await fetchCatalog(
@@ -1299,13 +1309,21 @@ export default function App() {
         );
         return;
       }
-      const result = await switchPracticeGlyph(
-        apiBaseUrl,
-        await getAccessToken(),
-        practice,
-        target.id,
-        boundedFetch,
-      );
+      const result =
+        target === "refresh"
+          ? await refreshPracticeAnalysis(
+              apiBaseUrl,
+              await getAccessToken(),
+              practice,
+              boundedFetch,
+            )
+          : await switchPracticeGlyph(
+              apiBaseUrl,
+              await getAccessToken(),
+              practice,
+              target.id,
+              boundedFetch,
+            );
       const updated = visiblePractice(result);
       setPractice(updated);
       setPracticeHistory((items) =>
@@ -1314,6 +1332,13 @@ export default function App() {
       setHistoricalComparison((items) =>
         items.filter((item) => item.practiceId !== practice.id),
       );
+      if (target === "refresh") {
+        setAlternatives(null);
+        setStatusMessage(
+          "已请求按当前范字重新分析。练习记录和分享链接保持不变。",
+        );
+        return;
+      }
       clearCatalog();
       if (updated.master.imageUrl) setSelectedGlyph(target);
       resetComparison();
@@ -1326,11 +1351,13 @@ export default function App() {
     } catch {
       setAlternatives([]);
       setSwitchMessage(
-        target
-          ? "无法确认切换结果，请关闭后重新打开练习历史核对。"
-          : "暂时无法读取范字，请关闭后重试。",
+        target === "refresh"
+          ? "无法确认重新分析结果，请关闭后重新打开练习历史核对。"
+          : target
+            ? "无法确认切换结果，请关闭后重新打开练习历史核对。"
+            : "暂时无法读取范字，请关闭后重试。",
       );
-      if (target) {
+      if (target && target !== "refresh") {
         clearCatalog();
         setPractice(null);
         setPracticeHistory([]);
@@ -3492,6 +3519,20 @@ export default function App() {
                 onPress={() => void changeReference()}
               >
                 <Text style={styles.secondaryButtonText}>切换参照范字</Text>
+              </Pressable>
+            ) : null}
+            {staleAnalysisIds(practice).length > 0 &&
+            !selectionLocked &&
+            !cleanup?.busy &&
+            (!artwork || currentArtworkSaved) ? (
+              <Pressable
+                accessibilityRole="button"
+                style={styles.secondaryButton}
+                onPress={() => void changeReference("refresh")}
+              >
+                <Text style={styles.secondaryButtonText}>
+                  按当前范字重新分析（{staleAnalysisIds(practice).length} 张）
+                </Text>
               </Pressable>
             ) : null}
             {pendingFavorite?.practiceId === practice.id &&

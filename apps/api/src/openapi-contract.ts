@@ -753,6 +753,13 @@ const schemas: Record<string, SchemaObject> = {
   },
   SwitchPracticeGlyphRequest: {
     properties: {
+      refreshStaleRunIds: {
+        description: "仅按当前范字刷新失效分析，按练习顺序提交全部失效轮次。",
+        type: "array",
+        items: { format: "uuid", type: "string" },
+        minItems: 1,
+        uniqueItems: true,
+      },
       expectedGlyphId: { format: "uuid", type: "string" },
       expectedArtworkIds: {
         type: "array",

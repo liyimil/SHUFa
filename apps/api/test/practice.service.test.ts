@@ -365,6 +365,29 @@ describe("PracticeService", () => {
       allowingPrivacyService,
     );
     const newGlyphId = "a1b2c3d4-e5f6-1234-abcd-ef1234567890";
+    for (const refreshStaleRunIds of [
+      [],
+      [artworkId, artworkId],
+      ["invalid"],
+      null,
+    ]) {
+      await assert.rejects(
+        service.switchGlyph("user-id", sessionId, {
+          glyphId,
+          expectedGlyphId: glyphId,
+          expectedArtworkIds: [artworkId],
+          refreshStaleRunIds,
+        }),
+      );
+    }
+    await assert.rejects(
+      service.switchGlyph("user-id", sessionId, {
+        glyphId: newGlyphId,
+        expectedGlyphId: glyphId,
+        expectedArtworkIds: [artworkId],
+        refreshStaleRunIds: [artworkId],
+      }),
+    );
     for (const expectedArtworkIds of [undefined, [], [artworkId, artworkId]]) {
       await assert.rejects(
         service.switchGlyph("user-id", sessionId, {

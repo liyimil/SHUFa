@@ -674,8 +674,48 @@ export async function switchPracticeGlyph(
 ): Promise<PracticeView> {
   if (!glyphId || current.master.glyphId === glyphId)
     throw new Error("请选择不同的范字。");
+  return updateReference(baseUrl, token, current, glyphId, fetcher);
+}
+
+export function staleAnalysisIds(current: PracticeView) {
+  if (!current.master.imageUrl) return [];
+  return current.attempts.flatMap(({ analysis }) =>
+    analysis?.status === "FAILED" &&
+    analysis.failureCode === "ANALYSIS_INPUT_CHANGED"
+      ? [analysis.id]
+      : [],
+  );
+}
+
+export async function refreshPracticeAnalysis(
+  baseUrl: string,
+  token: string,
+  current: PracticeView,
+  fetcher: Fetcher = fetch,
+) {
+  const ids = staleAnalysisIds(current);
+  if (!ids.length) throw new Error("没有可重新分析的作品。");
+  return updateReference(
+    baseUrl,
+    token,
+    current,
+    current.master.glyphId,
+    fetcher,
+    ids,
+  );
+}
+
+async function updateReference(
+  baseUrl: string,
+  token: string,
+  current: PracticeView,
+  glyphId: string,
+  fetcher: Fetcher,
+  refreshStaleRunIds?: string[],
+): Promise<PracticeView> {
   const body: operations["PracticeController_switchGlyph"]["requestBody"]["content"]["application/json"] =
     {
+      refreshStaleRunIds,
       glyphId,
       expectedGlyphId: current.master.glyphId,
       expectedArtworkIds: current.attempts.map((row) => row.artworkId),
@@ -702,6 +742,11 @@ export async function switchPracticeGlyph(
   }
   if (
     result.id !== current.id ||
+    (refreshStaleRunIds &&
+      (!result.master.imageUrl ||
+        result.attempts.some(
+          (row) => row.analysis && refreshStaleRunIds.includes(row.analysis.id),
+        ))) ||
     result.master.glyphId !== glyphId ||
     result.character !== current.character ||
     result.attempts.length !== current.attempts.length ||

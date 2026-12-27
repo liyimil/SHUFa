@@ -921,6 +921,7 @@ export class PrismaPracticeRepository implements PracticeRepository {
     sessionId: string,
     glyphId: string,
     expected: { glyphId: string; artworkIds: string[] },
+    refreshStaleRunIds?: string[],
   ) {
     const now = new Date();
     const session = await this.prisma.practiceSession.findFirst({
@@ -952,6 +953,45 @@ export class PrismaPracticeRepository implements PracticeRepository {
         )
       )
         return null;
+      if (refreshStaleRunIds) {
+        const record = mapPractice(current);
+        if (
+          !record.master.imageObjectKey ||
+          record.master.glyphId !== glyph.id ||
+          expected.glyphId !== glyph.id
+        )
+          return null;
+        const stale = record.attempts.filter(
+          (a) => a.analysis?.failureCode === "ANALYSIS_INPUT_CHANGED",
+        );
+        if (
+          !stale.length ||
+          stale.length !== refreshStaleRunIds.length ||
+          stale.some((a, i) => a.analysis?.id !== refreshStaleRunIds[i])
+        )
+          return null;
+        // Only remove the specific completed generations the owner saw. Preserve
+        // valid attempts, their reviews and shares of the unchanged artwork set.
+        const removed = await tx.practiceAnalysisRun.deleteMany({
+          where: {
+            id: { in: refreshStaleRunIds },
+            status: "READY",
+            attempt: { sessionId },
+          },
+        });
+        if (removed.count !== stale.length)
+          throw new Error("Analysis generation changed");
+        await tx.practiceAttempt.updateMany({
+          where: { sessionId, id: { in: stale.map((a) => a.attemptId) } },
+          data: { adviceSnapshot: Prisma.DbNull },
+        });
+        return mapPractice(
+          await tx.practiceSession.findUniqueOrThrow({
+            where: { id: sessionId },
+            select: practiceSelect,
+          }),
+        );
+      }
       if (current.selectedGlyph.id === glyph.id) return mapPractice(current);
       if (current.selectedGlyph.id !== expected.glyphId) return null;
       await tx.shareLink.updateMany({

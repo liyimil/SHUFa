@@ -3564,6 +3564,16 @@
           "glyphId": {
             "format": "uuid",
             "type": "string"
+          },
+          "refreshStaleRunIds": {
+            "description": "仅按当前范字刷新失效分析，按练习顺序提交全部失效轮次。",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
           }
         },
         "required": [

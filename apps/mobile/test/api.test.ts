@@ -33,6 +33,7 @@ import {
   waitForPracticeAdvice,
   PracticeChangedError,
   switchPracticeGlyph,
+  refreshPracticeAnalysis,
   type PracticeView,
 } from "../src/api";
 
@@ -154,6 +155,55 @@ it("shares only the displayed reference and ordered artwork IDs", async () => {
       });
       return Response.json({ id: "share" }, { status: 201 });
     },
+  );
+});
+
+it("refreshes only stale generations and verifies a lost response by reading once", async () => {
+  const current = structuredClone(pendingPractice);
+  current.master.imageUrl = "https://example.test/master";
+  current.attempts[0]!.analysis = {
+    id: "old",
+    status: "FAILED",
+    failureCode: "ANALYSIS_INPUT_CHANGED",
+  };
+  const calls: string[] = [];
+  const result = await refreshPracticeAnalysis(
+    "https://example.test",
+    "token",
+    current,
+    async (_url, init) => {
+      calls.push(String(init?.method));
+      if (init?.method === "PATCH") {
+        assert.deepEqual(JSON.parse(String(init.body)), {
+          glyphId: "glyph",
+          expectedGlyphId: "glyph",
+          expectedArtworkIds: ["art"],
+          refreshStaleRunIds: ["old"],
+        });
+        throw new Error("lost response");
+      }
+      return Response.json({ ...pendingPractice, master: current.master });
+    },
+  );
+  assert.deepEqual(calls, ["PATCH", "GET"]);
+  assert.equal(result.attempts[0]?.analysis?.id, "run-1");
+  await assert.rejects(
+    refreshPracticeAnalysis(
+      "https://example.test",
+      "token",
+      current,
+      async () => Response.json(current),
+    ),
+    PracticeChangedError,
+  );
+  await assert.rejects(
+    refreshPracticeAnalysis("https://example.test", "token", result),
+    /没有可重新分析/,
+  );
+  current.master.imageUrl = null;
+  await assert.rejects(
+    refreshPracticeAnalysis("https://example.test", "token", current),
+    /没有可重新分析/,
   );
 });
 
