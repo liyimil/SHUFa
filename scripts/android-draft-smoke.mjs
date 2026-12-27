@@ -8,7 +8,7 @@ const sharp = createRequire(
   new URL("../apps/api/package.json", import.meta.url),
 )("sharp");
 const app = "com.calligraphy.learning";
-const photo = "/sdcard/Pictures/crop-probe.png";
+const images = "content://media/external_primary/images/media";
 
 function adb(...args) {
   return execFileSync("adb", ["-s", "emulator-5554", ...args], {
@@ -127,17 +127,72 @@ async function exerciseDraft() {
     ])
     .png()
     .toFile(fixture);
-  adb("push", fixture, photo);
-  adb(
+  // Register the synthetic image through MediaStore. A successful adb push
+  // and scan broadcast alone do not imply that the picker can query it.
+  const name = "crop-probe.png";
+  const insert = adb(
     "shell",
-    "am",
-    "broadcast",
-    "-a",
-    "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
-    "-d",
-    "file://" + photo,
+    "content",
+    "insert",
+    "--uri",
+    images,
+    "--bind",
+    "_display_name:s:" + name,
+    "--bind",
+    "mime_type:s:image/png",
+    "--bind",
+    "relative_path:s:Pictures/",
+    "--bind",
+    "is_pending:i:1",
+  ).toString();
+  assert.doesNotMatch(insert, /Error|Exception/);
+  const pending = adb(
+    "shell",
+    "content",
+    "query",
+    "--uri",
+    images + "?includePending=1",
+    "--projection",
+    "_id:_display_name",
+  ).toString();
+  const id = pending
+    .split("\n")
+    .find((line) => line.includes("_display_name=" + name))
+    ?.match(/_id=(\d+)/)?.[1];
+  assert.ok(id, "MediaStore did not register the pending fixture: " + pending);
+  const uri = images + "/" + id;
+  const original = readFileSync(fixture);
+  execFileSync(
+    "adb",
+    ["-s", "emulator-5554", "shell", "-T", "content", "write", "--uri", uri],
+    { input: original, timeout: 20000 },
   );
-  await delay(1500);
+  adb("shell", "content", "update", "--uri", uri, "--bind", "is_pending:i:0");
+  const readOriginal = () => adb("exec-out", "content", "read", "--uri", uri);
+  assert.ok(
+    readOriginal().equals(original),
+    "MediaStore fixture bytes changed",
+  );
+  let details;
+  for (let i = 0; i < 20; i++) {
+    details = adb(
+      "shell",
+      "content",
+      "query",
+      "--uri",
+      uri,
+      "--projection",
+      "is_pending:width:height",
+    ).toString();
+    if (
+      details.includes("is_pending=0") &&
+      details.includes("width=1000") &&
+      details.includes("height=800")
+    )
+      break;
+    await delay(500);
+  }
+  assert.match(details, /is_pending=0.*width=1000.*height=800/);
   tap(await control("从相册选择"));
   const thumbnail = await find(
     "system photo picker thumbnail",
@@ -169,7 +224,7 @@ async function exerciseDraft() {
   await control("拍摄单字");
   await delay(1500);
   await control("拍摄单字");
-  assert.ok(adb("exec-out", "cat", photo).equals(readFileSync(fixture)));
+  assert.ok(readOriginal().equals(original));
   console.log(
     "PASS: rotated crop, grid, cold restart, discard and original preservation",
   );
