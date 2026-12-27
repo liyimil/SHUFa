@@ -31,11 +31,9 @@ class MemoryFeedbackRepository implements FeedbackRepository {
   referenceValid = true;
   update: FeedbackAdminUpdate | null = null;
   create(input: Parameters<FeedbackRepository["create"]>[0]) {
+    if (!this.referenceValid) return Promise.resolve(null);
     this.input = input;
     return Promise.resolve({ id: "feedback-id", status: "OPEN" as const });
-  }
-  isValidReference() {
-    return Promise.resolve(this.referenceValid);
   }
   listByUser() {
     const userTicket: Partial<FeedbackTicket> = { ...ticket };
@@ -118,6 +116,24 @@ describe("FeedbackService", () => {
         }),
       BadRequestException,
     );
+  });
+
+  it("accepts unlinked product feedback but not arbitrary target identifiers", async () => {
+    const repository = new MemoryFeedbackRepository();
+    const service = new FeedbackService(repository);
+    const input = { kind: "PRODUCT", message: "希望支持按书家查找" };
+    for (const target of [
+      { referenceId: ticket.id },
+      { referenceType: "Artwork" },
+      { referenceId: ticket.id, referenceType: "PracticeAnalysisRun" },
+    ]) {
+      await assert.rejects(
+        service.submit("user-id", { ...input, ...target }),
+        BadRequestException,
+      );
+    }
+    assert.equal(repository.input, null);
+    assert.equal((await service.submit("user-id", input)).status, "OPEN");
   });
 
   it("requires a user-visible resolution before closing a ticket", async () => {

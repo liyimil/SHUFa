@@ -333,7 +333,6 @@ const feedbackRepository: FeedbackRepository = {
       status: "OPEN",
     });
   },
-  isValidReference: () => Promise.resolve(true),
   listByUser: () =>
     Promise.resolve(
       submittedFeedback

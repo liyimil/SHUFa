@@ -1,6 +1,12 @@
 import { Inject, Injectable } from "@nestjs/common";
 
 import { PrismaService } from "../database/prisma.service.js";
+import { Prisma } from "../generated/prisma/client.js";
+import {
+  masterImageKey,
+  masterSelect,
+  matchesAnalysisInputs,
+} from "../catalog/prisma-catalog.repository.js";
 import type { FeedbackRepository } from "./feedback.repository.js";
 import type { FeedbackKind } from "./feedback.types.js";
 
@@ -28,46 +34,86 @@ export class PrismaFeedbackRepository implements FeedbackRepository {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   create(input: Parameters<FeedbackRepository["create"]>[0]) {
-    return this.prisma.userFeedback.create({
-      data: input,
-      select: { id: true, status: true },
-    });
+    return this.prisma.$transaction(
+      async (tx) => {
+        if (
+          input.kind !== "PRODUCT" &&
+          (!input.referenceId ||
+            !(await this.isValidReference(
+              input.userId,
+              input.kind,
+              input.referenceId,
+              tx,
+            )))
+        )
+          return null;
+        return tx.userFeedback.create({
+          data: input,
+          select: { id: true, status: true },
+        });
+      },
+      { isolationLevel: "Serializable" },
+    );
   }
 
   async isValidReference(
     userId: string,
     kind: FeedbackKind,
     referenceId: string,
+    tx: Prisma.TransactionClient = this.prisma,
   ): Promise<boolean> {
     if (kind === "CONTENT_ERROR") {
-      return Boolean(
-        await this.prisma.glyph.findFirst({
-          where: { contentStatus: "PUBLISHED", id: referenceId },
-          select: { id: true },
-        }),
-      );
+      const glyph = await tx.glyph.findFirst({
+        where: { contentStatus: "PUBLISHED", id: referenceId },
+        select: masterSelect,
+      });
+      return !!glyph && !!masterImageKey(glyph);
     }
     if (["QUALITY_RESULT", "RECOGNITION_ERROR"].includes(kind)) {
       return Boolean(
-        await this.prisma.userArtwork.findFirst({
-          where: { id: referenceId, status: { not: "DELETED" }, userId },
-          select: { id: true },
-        }),
-      );
-    }
-    if (kind === "STRUCTURE_ADVICE") {
-      return Boolean(
-        await this.prisma.practiceAnalysisRun.findFirst({
+        await tx.userArtwork.findFirst({
           where: {
             id: referenceId,
-            status: "READY",
-            attempt: { session: { userId }, artwork: { status: "READY" } },
+            status: { notIn: ["DELETION_PENDING", "DELETED"] },
+            userId,
           },
           select: { id: true },
         }),
       );
     }
-    return true;
+    if (kind === "STRUCTURE_ADVICE") {
+      const run = await tx.practiceAnalysisRun.findFirst({
+        where: {
+          id: referenceId,
+          status: "READY",
+          attempt: {
+            session: { userId },
+            artwork: { status: "READY", userId },
+            adviceSnapshot: { not: Prisma.DbNull },
+          },
+        },
+        select: {
+          masterObjectKey: true,
+          masterChecksumSha256: true,
+          userObjectKey: true,
+          attempt: {
+            select: {
+              artwork: { select: { originalObjectKey: true } },
+              session: { select: { selectedGlyph: { select: masterSelect } } },
+            },
+          },
+        },
+      });
+      if (!run) return false;
+      const glyph = run.attempt.session.selectedGlyph;
+      return matchesAnalysisInputs(
+        glyph,
+        masterImageKey(glyph),
+        run.attempt.artwork.originalObjectKey,
+        run,
+      );
+    }
+    return false;
   }
 
   listByUser(userId: string) {

@@ -144,7 +144,6 @@ const artworkAnalysisQueue: ArtworkAnalysisQueue = {
 
 const feedbackRepository: FeedbackRepository = {
   create: () => Promise.resolve({ id: "fb-1", status: "OPEN" }),
-  isValidReference: () => Promise.resolve(true),
   listByUser: () => Promise.resolve([]),
   listForAdmin: () => Promise.resolve([]),
   updateByAdmin: () => Promise.resolve(null),

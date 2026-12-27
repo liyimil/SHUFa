@@ -16,12 +16,7 @@ export interface FeedbackRepository {
     referenceId: string | null;
     referenceType: string | null;
     userId: string;
-  }): Promise<{ id: string; status: FeedbackStatus }>;
-  isValidReference(
-    userId: string,
-    kind: FeedbackKind,
-    referenceId: string,
-  ): Promise<boolean>;
+  }): Promise<{ id: string; status: FeedbackStatus } | null>;
   listByUser(userId: string): Promise<UserFeedbackTicket[]>;
   listForAdmin(filters: {
     kind?: FeedbackKind;

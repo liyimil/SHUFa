@@ -4,6 +4,85 @@ import { describe, it } from "node:test";
 import { PrismaFeedbackRepository } from "../src/feedback/prisma-feedback.repository.js";
 
 describe("PrismaFeedbackRepository", () => {
+  it("writes advice feedback only for the current reference and artwork in the same transaction", async () => {
+    const glyph = {
+      authenticityGrade: "A_ORIGINAL",
+      contentStatus: "PUBLISHED",
+      assets: [
+        {
+          kind: "GLYPH_CROP",
+          objectKey: "master",
+          width: 80,
+          height: 80,
+          checksum: "a".repeat(64),
+        },
+      ],
+      sourceAsset: {
+        edition: {
+          isActive: true,
+          work: { isActive: true, calligrapher: { isActive: true } },
+        },
+        rightsRecord: {
+          status: "CLEARED_PUBLIC",
+          validFrom: null,
+          validUntil: null,
+          maxPublicWidth: 100,
+        },
+      },
+    };
+    const run = {
+      masterChecksumSha256: "a".repeat(64),
+      masterObjectKey: "master",
+      userObjectKey: "original",
+      attempt: {
+        artwork: { originalObjectKey: "original" },
+        session: { selectedGlyph: glyph },
+      },
+    };
+    let writes = 0;
+    const tx = {
+      practiceAnalysisRun: { findFirst: async () => run },
+      glyph: { findFirst: async () => glyph },
+      userFeedback: {
+        create: async () => {
+          writes++;
+          return { id: "ticket", status: "OPEN" };
+        },
+      },
+    };
+    const repository = new PrismaFeedbackRepository({
+      $transaction: (fn: (client: typeof tx) => unknown, options: unknown) => {
+        assert.deepEqual(options, { isolationLevel: "Serializable" });
+        return fn(tx);
+      },
+    } as never);
+    const rating = {
+      userId: "user",
+      kind: "STRUCTURE_ADVICE" as const,
+      referenceId: "run",
+      referenceType: "PracticeAnalysisRun",
+      accurate: true,
+      message: null,
+    };
+    assert.equal((await repository.create(rating))?.id, "ticket");
+    run.masterChecksumSha256 = "b".repeat(64);
+    assert.equal(await repository.create(rating), null);
+    run.masterChecksumSha256 = "a".repeat(64);
+    run.userObjectKey = "other";
+    assert.equal(await repository.create(rating), null);
+    run.userObjectKey = "original";
+    glyph.sourceAsset.rightsRecord.maxPublicWidth = 40;
+    assert.equal(await repository.create(rating), null);
+    assert.equal(
+      await repository.create({
+        ...rating,
+        kind: "CONTENT_ERROR",
+        referenceType: "Glyph",
+      }),
+      null,
+    );
+    assert.equal(writes, 1);
+  });
   it("scopes artwork feedback references to the submitting user", async () => {
     const queries: Array<Record<string, unknown>> = [];
     const prisma = {
@@ -23,7 +102,7 @@ describe("PrismaFeedbackRepository", () => {
     assert.equal(valid, true);
     assert.deepEqual(queries[0]?.where, {
       id: "artwork-id",
-      status: { not: "DELETED" },
+      status: { notIn: ["DELETION_PENDING", "DELETED"] },
       userId: "user-id",
     });
   });

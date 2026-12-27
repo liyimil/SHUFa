@@ -1333,6 +1333,19 @@ async function testPracticeStructure() {
       previous,
     );
     assert.ok(replay?.attempts[0]?.advice);
+    const ratings = new PrismaFeedbackRepository(prisma);
+    const rating = {
+      accurate: true,
+      kind: "STRUCTURE_ADVICE",
+      message: null,
+      userId,
+      referenceId: fresh,
+      referenceType: "PracticeAnalysisRun",
+    };
+    assert.equal(
+      await ratings.isValidReference(userId, rating.kind, fresh),
+      true,
+    );
     await prisma.glyphAsset.update({
       where: { id: masterAsset.id },
       data: { checksum: randomBytes(32).toString("hex") },
@@ -1349,6 +1362,14 @@ async function testPracticeStructure() {
       "status",
     ]);
     log("Same-key reference replacement hides earlier advice", "PASS");
+    assert.equal(await ratings.create(rating), null);
+    assert.equal(
+      await prisma.userFeedback.count({
+        where: { userId, referenceId: fresh },
+      }),
+      0,
+    );
+    log("Stale analysis rating creates no ticket", "PASS");
     await prisma.glyph.delete({ where: { id: alternate.id } });
     log(
       "Reference switch rejects stale callbacks and reanalyses the same artwork",
