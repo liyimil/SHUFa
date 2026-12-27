@@ -755,12 +755,16 @@ describe("application HTTP boundary", () => {
       .set("Authorization", authorization)
       .expect(201);
     const shareToken = String(share.body.url).split("/").at(-1);
+    assert.equal(share.headers["cache-control"], "private, no-store");
     assert.ok(shareToken);
     await request(app.getHttpServer())
       .get(`/api/v1/shares/${shareToken}`)
+      .expect("Cache-Control", "private, no-store")
+      .expect("X-Robots-Tag", /noindex/)
       .expect(200);
     const shareSummary = await request(app.getHttpServer())
       .get(`/api/v1/shares/${shareToken}/summary`)
+      .expect("Cache-Control", "private, no-store")
       .expect(200);
     assert.deepEqual(shareSummary.body, {
       attemptCount: 1,
@@ -779,9 +783,11 @@ describe("application HTTP boundary", () => {
       .expect(200);
     await request(app.getHttpServer())
       .get(`/api/v1/shares/${shareToken}`)
+      .expect("Cache-Control", "private, no-store")
       .expect(404);
     await request(app.getHttpServer())
       .get(`/api/v1/shares/${shareToken}/summary`)
+      .expect("Cache-Control", "private, no-store")
       .expect(404);
 
     const shareBeforeDeletion = await request(app.getHttpServer())

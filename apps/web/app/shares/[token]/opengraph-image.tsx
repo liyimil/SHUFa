@@ -103,6 +103,6 @@ export default async function OpenGraphImage({
         </div>
       </div>
     </div>,
-    size,
+    { ...size, headers: { "Cache-Control": "private, no-store" } },
   );
 }

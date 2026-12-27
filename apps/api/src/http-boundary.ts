@@ -60,6 +60,12 @@ export function requestMetadataMiddleware(
       ? suppliedRequestId
       : randomUUID();
   const startedAt = performance.now();
+  // Share URLs are bearer capabilities. Keep both live and revoked responses
+  // out of shared caches, including the summary used by social previews.
+  if (/\/shares(?:\/|$)/i.test(request.path)) {
+    response.setHeader("Cache-Control", "private, no-store");
+    response.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
+  }
 
   request.headers["x-request-id"] = requestId;
   response.setHeader("X-Request-Id", requestId);
