@@ -106,6 +106,8 @@ jobs:
             mc mb --ignore-existing fixture/calligraphy-private fixture/calligraphy-public
           '
       - run: pnpm e2e:worker:local
+      - name: Restore disposable PostgreSQL and versioned MinIO fixtures
+        run: pnpm recovery:local
       - if: always()
         run: docker compose down --volumes
 

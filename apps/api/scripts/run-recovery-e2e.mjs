@@ -15,6 +15,11 @@ import { createHash, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import pg from "pg";
+import {
+  migrationNames,
+  requireLocalRecovery,
+  verifyRecovery,
+} from "./recovery-checks.ts";
 
 const { Client } = pg;
 const root = path.resolve(import.meta.dirname, "../../..");
@@ -23,6 +28,7 @@ dotenv.config({ path: path.join(root, ".env") });
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL is required.");
 const parsedDatabaseUrl = new URL(databaseUrl);
+requireLocalRecovery(parsedDatabaseUrl, process.env.S3_ENDPOINT);
 const sourceDatabase = parsedDatabaseUrl.pathname.slice(1);
 const databaseUser = decodeURIComponent(parsedDatabaseUrl.username);
 const suffix = randomBytes(8).toString("hex");
@@ -95,11 +101,14 @@ async function runProcess(
     });
     if (capture) child.stdout.on("data", (chunk) => stdout.push(chunk));
     child.once("error", reject);
-    child.once("exit", (code) => {
+    child.once("close", (code) => {
       if (code === 0) resolve(capture ? Buffer.concat(stdout) : undefined);
       else reject(new Error(`${command} exited with code ${String(code)}.`));
     });
-    if (input) child.stdin.end(input);
+    if (input) {
+      child.stdin.once("error", reject);
+      child.stdin.end(input);
+    }
   });
 }
 
@@ -167,18 +176,19 @@ async function applyMigrations() {
 
 async function databaseFacts(client) {
   const migrations = await client.query(
-    'SELECT COUNT(*)::integer AS count FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL',
+    'SELECT migration_name, checksum FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name',
   );
   const tables = await client.query(
-    "SELECT COUNT(*)::integer AS count FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'",
+    "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name",
   );
   return {
-    migrationCount: migrations.rows[0].count,
-    tableCount: tables.rows[0].count,
+    migrations: migrations.rows,
+    tables: tables.rows.map((row) => row.table_name),
   };
 }
 
 async function exerciseDatabaseRecovery() {
+  const expected = await migrationNames();
   const fixtureId = `probe-${suffix}`;
   const fixturePayload = `generated-local-recovery-fixture-${suffix}`;
   const fixtureChecksum = sha256(fixturePayload);
@@ -253,24 +263,16 @@ async function exerciseDatabaseRecovery() {
   });
   const restoreRtoMs = Math.round(performance.now() - restoreStartedAt);
 
-  if (
-    before.migrationCount !== 22 ||
-    after.migrationCount !== before.migrationCount ||
-    after.tableCount !== before.tableCount
-  ) {
-    throw new Error(
-      `Restored database facts differ: before=${JSON.stringify(before)}, after=${JSON.stringify(after)}.`,
-    );
-  }
+  verifyRecovery(expected, before, after);
 
   return {
     backupBytes: dump.length,
     backupMs,
     backupSha256: backupChecksum,
-    migrationCount: after.migrationCount,
+    migrationCount: after.migrations.length,
     observedRpoRows: 0,
     restoreRtoMs,
-    tableCount: after.tableCount,
+    tableCount: after.tables.length,
   };
 }
 
