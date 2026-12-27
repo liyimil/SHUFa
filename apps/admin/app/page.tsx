@@ -31,6 +31,62 @@ import {
 
 import { readBox, type AnnotationBox } from "../lib/source-box";
 import { SourceCanvas } from "./SourceCanvas";
+import { annotationDefaults, glyphPayload } from "../lib/glyph-form";
+
+function GlyphLabels({ glyph }: { glyph?: AdminGlyph }) {
+  const prior = glyph && annotationDefaults(glyph);
+  return (
+    <>
+      <label>
+        原帖字（保留异体）
+        <input
+          defaultValue={prior?.observed}
+          maxLength={2}
+          name="observedCharacter"
+          required
+        />
+      </label>
+      <label>
+        最终规范字
+        <input
+          defaultValue={prior?.canonical}
+          maxLength={2}
+          name="canonicalCharacter"
+          required
+        />
+      </label>
+      <label>
+        机器/人工候选字（逗号分隔）
+        <input
+          defaultValue={prior?.candidates.join("、")}
+          name="characterCandidates"
+          placeholder="如：吉, 古"
+        />
+      </label>
+      <label>
+        异体关系
+        <select defaultValue="" name="variantType">
+          <option value="">
+            {glyph ? "保留原关系 / 同字无需映射" : "同字无需映射"}
+          </option>
+          <option value="SIMPLIFIED">简化字</option>
+          <option value="TRADITIONAL">繁体字</option>
+          <option value="HISTORICAL">历史异体</option>
+          <option value="COMPATIBILITY">兼容字形</option>
+        </select>
+      </label>
+      <label className="annotation-wide">
+        释文/上下文
+        <textarea
+          defaultValue={prior?.transcription}
+          maxLength={10000}
+          name="transcription"
+          rows={3}
+        />
+      </label>
+    </>
+  );
+}
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
 
@@ -251,7 +307,7 @@ export default function AdminHomePage() {
         apiBaseUrl,
         session.accessToken,
         resource,
-        values,
+        resource === "glyphs" ? glyphPayload(values) : values,
       );
       form.reset();
       if (resource === "glyphs") resetManual("");
@@ -628,7 +684,7 @@ export default function AdminHomePage() {
           apiBaseUrl,
           session.accessToken,
           `segmentation-candidates/${encodeURIComponent(annotationTarget.candidate.id)}/accept`,
-          { ...values, ...annotationBox },
+          glyphPayload({ ...values, ...annotationBox }),
         );
       }
       await refreshContent(session.accessToken);
@@ -691,7 +747,7 @@ export default function AdminHomePage() {
 
   async function correctGlyph(
     event: FormEvent<HTMLFormElement>,
-    glyphId: string,
+    glyph: AdminGlyph,
   ): Promise<void> {
     event.preventDefault();
     if (!session) return;
@@ -701,8 +757,8 @@ export default function AdminHomePage() {
       await updateAdminContent(
         apiBaseUrl,
         session.accessToken,
-        `glyphs/${glyphId}`,
-        formValues(event.currentTarget),
+        `glyphs/${glyph.id}`,
+        glyphPayload(formValues(event.currentTarget), glyph),
       );
       await refreshContent(session.accessToken);
       setMessage("纠错已保存；坐标变化会重新裁切，之后必须重新审核。");
@@ -1382,7 +1438,11 @@ export default function AdminHomePage() {
               annotationBox={annotationBox}
               onBox={setAnnotationBox}
             />
-            <form className="annotation-form" onSubmit={annotateCandidate}>
+            <form
+              key={annotationTarget.candidate.id}
+              className="annotation-form"
+              onSubmit={annotateCandidate}
+            >
               <div className="coordinate-grid annotation-coordinates">
                 {(
                   [
@@ -1406,32 +1466,7 @@ export default function AdminHomePage() {
                   </label>
                 ))}
               </div>
-              <label>
-                原帖字（保留异体）
-                <input maxLength={2} name="observedCharacter" required />
-              </label>
-              <label>
-                最终规范字
-                <input maxLength={2} name="canonicalCharacter" required />
-              </label>
-              <label>
-                机器/人工候选字（逗号分隔）
-                <input name="characterCandidates" placeholder="如：吉, 古" />
-              </label>
-              <label>
-                异体关系
-                <select defaultValue="" name="variantType">
-                  <option value="">同一字/无需映射</option>
-                  <option value="SIMPLIFIED">简化字</option>
-                  <option value="TRADITIONAL">繁体字</option>
-                  <option value="HISTORICAL">历史异体</option>
-                  <option value="COMPATIBILITY">兼容字形</option>
-                </select>
-              </label>
-              <label className="annotation-wide">
-                释文/上下文
-                <textarea name="transcription" rows={3} />
-              </label>
+              <GlyphLabels />
               <label>
                 真实性等级
                 <select
@@ -1874,10 +1909,7 @@ export default function AdminHomePage() {
               )}
             </>
           )}
-          <label>
-            汉字
-            <input key={manualId} maxLength={2} name="character" required />
-          </label>
+          <GlyphLabels key={manualId} />
           <label>
             真实性等级
             <select
@@ -1965,17 +1997,10 @@ export default function AdminHomePage() {
               </div>
               <form
                 className="glyph-correction-form"
-                onSubmit={(event) => correctGlyph(event, glyph.id)}
+                key={JSON.stringify(glyph)}
+                onSubmit={(event) => correctGlyph(event, glyph)}
               >
-                <label>
-                  字符
-                  <input
-                    defaultValue={glyph.character.value}
-                    maxLength={1}
-                    name="character"
-                    required
-                  />
-                </label>
+                <GlyphLabels glyph={glyph} />
                 <label>
                   真实性
                   <select

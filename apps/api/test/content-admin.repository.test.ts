@@ -560,7 +560,10 @@ describe("PrismaContentAdminRepository lifecycle", () => {
             bboxX: 10,
             bboxY: 20,
             beginnerWeight: 50,
-            character: { id: "character-id", value: "永" },
+            character: { id: "character-id", value: "风" },
+            observedCharacter: "風",
+            labelCandidates: ["風", "凬"],
+            transcription: "松風閣",
             contentStatus: "APPROVED",
             imageQuality: 80,
             publishedAt: null,
@@ -588,6 +591,11 @@ describe("PrismaContentAdminRepository lifecycle", () => {
     });
     assert.equal(result?.status, "PROCESSING");
     assert.equal(result?.cropJob?.bboxWidth, 270);
+    const saved = (glyphUpdate as { data: Record<string, unknown> } | null)
+      ?.data;
+    assert.equal(saved?.observedCharacter, "風");
+    assert.deepEqual(saved?.labelCandidates, ["風", "凬"]);
+    assert.equal(saved?.transcription, "松風閣");
     assert.equal(
       (glyphUpdate as { data: { contentStatus: string } } | null)?.data
         .contentStatus,
