@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  type FormEvent,
-  type PointerEvent as ReactPointerEvent,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type FormEvent, useEffect, useState } from "react";
 
 import {
   type AdminAdviceSample,
@@ -35,14 +29,10 @@ import {
   updateAdminFeedback,
 } from "../lib/api";
 
-const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
+import { readBox, type AnnotationBox } from "../lib/source-box";
+import { SourceCanvas } from "./SourceCanvas";
 
-type AnnotationBox = {
-  bboxHeight: number;
-  bboxWidth: number;
-  bboxX: number;
-  bboxY: number;
-};
+const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
 
 type AnnotationTarget = {
   candidate: AdminSegmentationJob["candidates"][number];
@@ -116,8 +106,13 @@ export default function AdminHomePage() {
     null,
   );
   const [sourceView, setSourceView] = useState<PrivateSourceView | null>(null);
-  const [annotationZoom, setAnnotationZoom] = useState(1);
-  const dragStart = useRef<{ x: number; y: number } | null>(null);
+  const [manualId, setManualId] = useState("");
+  const [manualView, setManualView] = useState<PrivateSourceView | null>(null);
+  const [fields, setFields] = useState<
+    Partial<Record<keyof AnnotationBox, string>>
+  >({});
+  const selectedSource = sourceAssets.find((source) => source.id === manualId);
+  const manualBox = selectedSource ? readBox(fields, selectedSource) : null;
   const [glyphs, setGlyphs] = useState<AdminGlyph[]>([]);
   const [feedbackTickets, setFeedbackTickets] = useState<AdminFeedbackTicket[]>(
     [],
@@ -259,6 +254,7 @@ export default function AdminHomePage() {
         values,
       );
       form.reset();
+      if (resource === "glyphs") resetManual("");
       await refreshContent(session.accessToken);
       setMessage("已保存，并写入内容审计记录。");
     } catch (error: unknown) {
@@ -548,7 +544,6 @@ export default function AdminHomePage() {
         bboxX: candidate.bboxX,
         bboxY: candidate.bboxY,
       });
-      setAnnotationZoom(1);
     } catch (error: unknown) {
       setMessage(error instanceof Error ? error.message : "原帖加载失败。");
     } finally {
@@ -556,60 +551,33 @@ export default function AdminHomePage() {
     }
   }
 
-  function sourcePoint(
-    event: ReactPointerEvent<HTMLDivElement>,
-  ): { x: number; y: number } | null {
-    if (!sourceView) return null;
-    const bounds = event.currentTarget.getBoundingClientRect();
-    return {
-      x: Math.max(
-        0,
-        Math.min(
-          sourceView.width - 1,
-          Math.round(
-            ((event.clientX - bounds.left) / bounds.width) * sourceView.width,
-          ),
-        ),
-      ),
-      y: Math.max(
-        0,
-        Math.min(
-          sourceView.height - 1,
-          Math.round(
-            ((event.clientY - bounds.top) / bounds.height) * sourceView.height,
-          ),
-        ),
-      ),
-    };
+  function resetManual(id: string) {
+    setManualId(id);
+    setManualView(null);
+    setFields({});
   }
 
-  function beginAnnotationBox(event: ReactPointerEvent<HTMLDivElement>): void {
-    const point = sourcePoint(event);
-    if (!point) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    dragStart.current = point;
-    setAnnotationBox({
-      bboxHeight: 1,
-      bboxWidth: 1,
-      bboxX: point.x,
-      bboxY: point.y,
-    });
-  }
-
-  function moveAnnotationBox(event: ReactPointerEvent<HTMLDivElement>): void {
-    const start = dragStart.current;
-    const point = sourcePoint(event);
-    if (!start || !point) return;
-    setAnnotationBox({
-      bboxHeight: Math.max(1, Math.abs(point.y - start.y)),
-      bboxWidth: Math.max(1, Math.abs(point.x - start.x)),
-      bboxX: Math.min(start.x, point.x),
-      bboxY: Math.min(start.y, point.y),
-    });
-  }
-
-  function finishAnnotationBox(): void {
-    dragStart.current = null;
+  async function previewManual() {
+    if (!session || !manualId || busy) return;
+    setBusy(true);
+    setManualView(null);
+    try {
+      const view = await getAdminContent<PrivateSourceView>(
+        apiBaseUrl,
+        session.accessToken,
+        `source-assets/${encodeURIComponent(manualId)}/view`,
+      );
+      if (
+        view.width !== selectedSource?.width ||
+        view.height !== selectedSource.height
+      )
+        throw new Error("预览尺寸与登记的原帖不符。");
+      setManualView(view);
+    } catch (error: unknown) {
+      setMessage(error instanceof Error ? error.message : "原帖加载失败。");
+    } finally {
+      setBusy(false);
+    }
   }
 
   function updateAnnotationCoordinate(
@@ -1408,48 +1376,12 @@ export default function AdminHomePage() {
                 关闭
               </button>
             </div>
-            <label className="annotation-zoom">
-              缩放 {Math.round(annotationZoom * 100)}%
-              <input
-                max="2.5"
-                min="0.5"
-                onChange={(event) =>
-                  setAnnotationZoom(Number(event.target.value))
-                }
-                step="0.1"
-                type="range"
-                value={annotationZoom}
-              />
-            </label>
-            <div className="annotation-viewport">
-              <div
-                className="annotation-canvas"
-                style={{
-                  aspectRatio: `${sourceView.width} / ${sourceView.height}`,
-                  width: `${Math.min(sourceView.width, 900) * annotationZoom}px`,
-                }}
-              >
-                <img alt="待标注原帖" draggable={false} src={sourceView.url} />
-                <div
-                  className="annotation-drag-layer"
-                  onPointerCancel={finishAnnotationBox}
-                  onPointerDown={beginAnnotationBox}
-                  onPointerMove={moveAnnotationBox}
-                  onPointerUp={finishAnnotationBox}
-                  role="presentation"
-                >
-                  <span
-                    className="annotation-box"
-                    style={{
-                      height: `${(annotationBox.bboxHeight / sourceView.height) * 100}%`,
-                      left: `${(annotationBox.bboxX / sourceView.width) * 100}%`,
-                      top: `${(annotationBox.bboxY / sourceView.height) * 100}%`,
-                      width: `${(annotationBox.bboxWidth / sourceView.width) * 100}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
+            <SourceCanvas
+              key={sourceView.url}
+              sourceView={sourceView}
+              annotationBox={annotationBox}
+              onBox={setAnnotationBox}
+            />
             <form className="annotation-form" onSubmit={annotateCandidate}>
               <div className="coordinate-grid annotation-coordinates">
                 {(
@@ -1897,19 +1829,54 @@ export default function AdminHomePage() {
           <h2>登记单字框</h2>
           <label>
             原帖来源资产
-            <select name="sourceAssetId" required>
+            <select
+              name="sourceAssetId"
+              required
+              value={manualId}
+              disabled={busy}
+              onChange={(event) => resetManual(event.target.value)}
+            >
               <option value="">请选择</option>
               {sourceAssets.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {item.edition.work.title} · {item.edition.name} · {item.width}
-                  ×{item.height}
+                  {item.edition.work.title} · {item.edition.name} ·{" "}
+                  {item.pageLabel} · {item.width}×{item.height}
                 </option>
               ))}
             </select>
           </label>
+          {canEdit && manualId && (
+            <>
+              <button disabled={busy} type="button" onClick={previewManual}>
+                {manualView ? "刷新原帖预览" : "打开原帖手动框选"}
+              </button>
+              {manualView && (
+                <>
+                  <p className="form-help">
+                    私有链接五分钟内有效。拖框填入下方像素坐标，核对原字和边界后再提交。
+                  </p>
+                  <SourceCanvas
+                    key={manualId}
+                    sourceView={manualView}
+                    annotationBox={manualBox}
+                    onBox={(box) => {
+                      setFields(
+                        Object.fromEntries(
+                          Object.entries(box).map(([key, value]) => [
+                            key,
+                            String(value),
+                          ]),
+                        ),
+                      );
+                    }}
+                  />
+                </>
+              )}
+            </>
+          )}
           <label>
             汉字
-            <input maxLength={2} name="character" required />
+            <input key={manualId} maxLength={2} name="character" required />
           </label>
           <label>
             真实性等级
@@ -1925,19 +1892,35 @@ export default function AdminHomePage() {
             </select>
           </label>
           <div className="coordinate-grid">
-            <label>
-              X<input min="0" name="bboxX" required type="number" />
-            </label>
-            <label>
-              Y<input min="0" name="bboxY" required type="number" />
-            </label>
-            <label>
-              宽<input min="1" name="bboxWidth" required type="number" />
-            </label>
-            <label>
-              高<input min="1" name="bboxHeight" required type="number" />
-            </label>
+            {(
+              [
+                ["bboxX", "X", 0],
+                ["bboxY", "Y", 0],
+                ["bboxWidth", "宽", 1],
+                ["bboxHeight", "高", 1],
+              ] as const
+            ).map(([field, label, min]) => (
+              <label key={field}>
+                {label}
+                <input
+                  min={min}
+                  name={field}
+                  required
+                  type="number"
+                  value={fields[field] ?? ""}
+                  onChange={(event) =>
+                    setFields({ ...fields, [field]: event.target.value })
+                  }
+                />
+              </label>
+            ))}
           </div>
+          {selectedSource && !manualBox && (
+            <p className="form-help">
+              请在 {selectedSource.width} × {selectedSource.height}{" "}
+              像素范围内填写完整的单字框。
+            </p>
+          )}
           <label>
             图片质量（0-100）
             <input
@@ -1958,7 +1941,7 @@ export default function AdminHomePage() {
               type="number"
             />
           </label>
-          <button disabled={busy} type="submit">
+          <button disabled={busy || !manualBox || !canEdit} type="submit">
             提交裁切任务
           </button>
         </form>
