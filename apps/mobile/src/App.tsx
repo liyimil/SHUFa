@@ -110,6 +110,7 @@ import {
   reviewMessage,
   usableAdvice,
 } from "./practice-review";
+import { issueTargets } from "./issue-targets";
 
 const accessTokenKey = "calligraphy-access-token";
 const identitySessionKey = "calligraphy-identity-session-v1";
@@ -138,6 +139,77 @@ interface StoredIdentitySession {
   accessToken: string;
   refreshExpiresAt: number;
   refreshToken: string;
+}
+
+function IssueFeedback({
+  targets,
+  submit,
+}: {
+  targets: ReturnType<typeof issueTargets>;
+  submit: (
+    target: ReturnType<typeof issueTargets>[number],
+    message: string,
+  ) => Promise<void>;
+}) {
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  async function send(target: ReturnType<typeof issueTargets>[number]) {
+    if (busy || !message.trim()) return;
+    setBusy(true);
+    setNotice("");
+    try {
+      await submit(target, message.trim());
+      setMessage("");
+      setNotice("已提交，可在“反馈处理进度”中查看。");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "问题反馈提交失败。");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <View style={styles.issueFeedbackCard}>
+      <Text style={styles.glyphTitle}>发现问题？</Text>
+      <Text style={styles.helperText}>
+        请先描述问题，再选择对应类别提交。反馈不会公开原图。
+      </Text>
+      <TextInput
+        accessibilityLabel="问题描述"
+        maxLength={2000}
+        multiline
+        editable={!busy}
+        onChangeText={(value) => {
+          setMessage(value);
+          setNotice("");
+        }}
+        placeholder="请说明哪一处需要复核"
+        style={styles.feedbackInput}
+        value={message}
+      />
+      {targets.map((target) => (
+        <Pressable
+          key={target.kind}
+          accessibilityRole="button"
+          disabled={busy || !message.trim()}
+          onPress={() => void send(target)}
+          style={[
+            styles.issueAction,
+            (busy || !message.trim()) && styles.disabledButton,
+          ]}
+        >
+          <Text style={styles.modeButtonText}>
+            {feedbackKindLabels[target.kind]}
+          </Text>
+        </Pressable>
+      ))}
+      {busy || notice ? (
+        <Text accessibilityLiveRegion="polite" style={styles.helperText}>
+          {busy ? "正在提交…" : notice}
+        </Text>
+      ) : null}
+    </View>
+  );
 }
 
 function ReviewCard({
@@ -448,7 +520,6 @@ export default function App() {
     for (const id of revokedIds.current) record = withoutArtwork(record, id);
     return record;
   }
-  const [feedbackMessage, setFeedbackMessage] = useState("");
   const [feedbackTickets, setFeedbackTickets] = useState<FeedbackTicket[]>([]);
   const [feedbackVisible, setFeedbackVisible] = useState(false);
   const [feedbackLoading, setFeedbackLoading] = useState(false);
@@ -1877,42 +1948,6 @@ export default function App() {
     setFeedbackVisible(false);
   }
 
-  async function sendIssueFeedback(
-    kind: "CONTENT_ERROR" | "RECOGNITION_ERROR",
-  ): Promise<void> {
-    const message = feedbackMessage.trim();
-    const referenceId =
-      kind === "CONTENT_ERROR" ? selectedGlyph?.id : artworkId;
-    if (!message) {
-      setStatusMessage("请先说明具体问题，便于后台复核。");
-      return;
-    }
-    if (!referenceId) {
-      setStatusMessage(
-        kind === "CONTENT_ERROR"
-          ? "请先选择需要反馈的范字。"
-          : "请先完成一次图片上传和识别。",
-      );
-      return;
-    }
-    try {
-      const accessToken = await getAccessToken();
-      await submitFeedback(apiBaseUrl, accessToken, {
-        kind,
-        message,
-        referenceId,
-        referenceType: kind === "CONTENT_ERROR" ? "Glyph" : "Artwork",
-      });
-      setFeedbackMessage("");
-      setFeedbackVisible(false);
-      setStatusMessage("反馈已进入工单，可在“反馈处理进度”中查看状态。");
-    } catch (error: unknown) {
-      setStatusMessage(
-        error instanceof Error ? error.message : "问题反馈提交失败。",
-      );
-    }
-  }
-
   function confirmDeleteLatestArtwork(): void {
     const latest = practice?.attempts.at(-1);
     if (!latest) return;
@@ -1964,7 +1999,6 @@ export default function App() {
             setUploadState("idle");
             setCandidateCharacters([]);
             setQualityFindings([]);
-            setFeedbackMessage("");
             setCurrentArtworkSaved(false);
             void clearArtworkDraft(artworkDraftStore).catch(() =>
               Alert.alert("本地副本清理失败", "请检查本机存储后重启应用。"),
@@ -2022,6 +2056,7 @@ export default function App() {
     ? repeatReview(practice.attempts)
     : null;
   const historyReview = historicalReview(historicalComparison);
+  const targets = issueTargets(uploadState, artworkId, selectedGlyph?.id);
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -3423,37 +3458,19 @@ export default function App() {
           </View>
         ) : null}
 
-        {artworkId ? (
-          <View style={styles.issueFeedbackCard}>
-            <Text style={styles.glyphTitle}>发现识别或内容问题？</Text>
-            <Text style={styles.helperText}>
-              请描述具体问题。反馈只关联当前作品或所选范字，不会公开你的原图。
-            </Text>
-            <TextInput
-              maxLength={2000}
-              multiline
-              onChangeText={setFeedbackMessage}
-              placeholder="例如：识别候选没有“永”，或范字出处页码不正确"
-              style={styles.feedbackInput}
-              value={feedbackMessage}
-            />
-            <View style={styles.feedbackRow}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => sendIssueFeedback("RECOGNITION_ERROR")}
-                style={styles.feedbackButton}
-              >
-                <Text style={styles.modeButtonText}>报告识别错误</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => sendIssueFeedback("CONTENT_ERROR")}
-                style={styles.feedbackButton}
-              >
-                <Text style={styles.modeButtonText}>报告范字/出处错误</Text>
-              </Pressable>
-            </View>
-          </View>
+        {!localPreview && targets.length > 0 ? (
+          <IssueFeedback
+            key={JSON.stringify(targets)}
+            targets={targets}
+            submit={async (target, message) => {
+              const accessToken = await getAccessToken();
+              await submitFeedback(apiBaseUrl, accessToken, {
+                ...target,
+                message,
+              });
+              setFeedbackVisible(false);
+            }}
+          />
         ) : null}
 
         {practice ? (
@@ -4268,6 +4285,12 @@ const styles = StyleSheet.create({
   suggestionAction: { color: "#2E5D43", fontSize: 14, lineHeight: 22 },
   ratingForm: { gap: 8, marginTop: 6 },
   feedbackRow: { flexDirection: "row", gap: 8 },
+  issueAction: {
+    alignItems: "center",
+    backgroundColor: "#DDE8D9",
+    borderRadius: 8,
+    padding: 12,
+  },
   feedbackButton: {
     alignItems: "center",
     backgroundColor: "#DDE8D9",
