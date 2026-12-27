@@ -408,6 +408,12 @@ export const adminContractSchemas: Record<string, ContractSchema> = {
   }),
   GlyphReviewRequest: object(
     {
+      cropChecksum: {
+        type: "string",
+        pattern: "^[a-f0-9]{64}$",
+        description: "审核通过时必填",
+      },
+      reviewedVersion: { ...dateTime, description: "审核通过时必填" },
       decision: {
         enum: ["APPROVED", "CHANGES_REQUESTED", "REJECTED"],
         type: "string",
@@ -419,7 +425,16 @@ export const adminContractSchemas: Record<string, ContractSchema> = {
   GlyphUnpublishRequest: object({
     reason: { maxLength: 2000, minLength: 1, type: "string" },
   }),
+  AdminGlyphPreview: object({
+    glyphId: uuid,
+    updatedAt: dateTime,
+    checksum: { type: "string" },
+    width: { type: "integer" },
+    height: { type: "integer" },
+    imageBase64: { type: "string", format: "byte" },
+  }),
   AdminGlyph: object({
+    updatedAt: dateTime,
     annotatedBy: nullableString,
     authenticityGrade: {
       enum: [...authenticityGrades, "D_AI_GENERATED"],
@@ -788,6 +803,15 @@ export const adminOperationContracts: AdminOperationContract[] = [
     requestSchema: "RejectSegmentationCandidateRequest",
     responseSchema: "RejectSegmentationCandidateResult",
     responseStatus: 201,
+    secured,
+  },
+  {
+    operationId: "ContentAdminController_previewGlyph",
+    parameters: [
+      { format: "uuid", in: "path", name: "glyphId", required: true },
+    ],
+    responseSchema: "AdminGlyphPreview",
+    responseStatus: 200,
     secured,
   },
   {

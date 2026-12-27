@@ -453,9 +453,24 @@ button:disabled {
   padding: 18px 0;
 }
 .glyph-review-row div:first-child {
+  flex-wrap: wrap;
   display: flex;
   gap: 14px;
   align-items: center;
+}
+.review-crop {
+  margin: 0;
+  overflow: auto;
+  max-height: min(70vh, 640px);
+}
+.review-crop img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.review-crop figcaption {
+  padding: 8px 0;
+  font-size: 0.9rem;
 }
 .glyph-review-row strong {
   font-size: 1.8rem;

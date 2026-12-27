@@ -11,6 +11,8 @@ import {
   type AdminFeedbackTicket,
   type AdminFunnelReport,
   type AdminGlyph,
+  type AdminGlyphPreview,
+  getGlyphPreview,
   type AdminRights,
   type AdminSegmentationJob,
   type AdminSourceAsset,
@@ -190,6 +192,8 @@ export default function AdminHomePage() {
   } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [glyphNotes, setGlyphNotes] = useState<Record<string, string>>({});
+  const [crop, setCrop] = useState<AdminGlyphPreview | null>(null);
+  const [loadedCrop, setLoadedCrop] = useState<AdminGlyphPreview | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function refreshContent(
@@ -242,6 +246,8 @@ export default function AdminHomePage() {
     setImportBatches(nextImportBatches);
     setSegmentationJobs(nextSegmentationJobs);
     setGlyphs(nextGlyphs);
+    setCrop(null);
+    setLoadedCrop(null);
     setFeedbackTickets(nextFeedbackTickets);
     setAdviceSamples(nextAdviceSamples);
     setFunnelReport(nextFunnelReport);
@@ -703,6 +709,21 @@ export default function AdminHomePage() {
     }
   }
 
+  async function openCrop(glyph: AdminGlyph) {
+    if (!session) return;
+    setBusy(true);
+    setMessage(null);
+    setLoadedCrop(null);
+    setCrop(null);
+    try {
+      setCrop(await getGlyphPreview(apiBaseUrl, session.accessToken, glyph));
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "无法读取裁图。");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function operateGlyph(
     glyphId: string,
     action: "approve" | "changes" | "publish" | "reject" | "unpublish",
@@ -724,6 +745,11 @@ export default function AdminHomePage() {
         ? `glyphs/${glyphId}/reviews`
         : `glyphs/${glyphId}/${action}`;
       await createAdminContent(apiBaseUrl, session.accessToken, resource, {
+        ...(action === "approve" &&
+        crop?.glyphId === glyphId &&
+        loadedCrop === crop
+          ? { cropChecksum: crop.checksum, reviewedVersion: crop.updatedAt }
+          : {}),
         ...(reviewDecision ? { decision: reviewDecision, note } : {}),
         ...(action === "unpublish" ? { reason: note } : {}),
       });
@@ -1994,7 +2020,39 @@ export default function AdminHomePage() {
                 <strong>{glyph.character.value}</strong>
                 <span>{glyph.sourceAsset.edition.work.title}</span>
                 <small>{glyph.contentStatus}</small>
+                {["NEEDS_REVIEW", "APPROVED"].includes(glyph.contentStatus) && (
+                  <button
+                    disabled={busy}
+                    type="button"
+                    onClick={() =>
+                      crop?.glyphId === glyph.id
+                        ? (setCrop(null), setLoadedCrop(null))
+                        : void openCrop(glyph)
+                    }
+                  >
+                    {crop?.glyphId === glyph.id ? "收起裁图" : "核对私有裁图"}
+                  </button>
+                )}
               </div>
+              {crop?.glyphId === glyph.id &&
+                crop.updatedAt === glyph.updatedAt && (
+                  <figure className="review-crop">
+                    <img
+                      alt={`${glyph.character.value} · 待核对裁图`}
+                      src={`data:image/webp;base64,${crop.imageBase64}`}
+                      onLoad={() => setLoadedCrop(crop)}
+                      onError={() => {
+                        setLoadedCrop(null);
+                        setMessage("裁图解码失败，不能审核通过。");
+                      }}
+                    />
+                    <figcaption>
+                      {crop.width} × {crop.height} 像素 · 文件摘要前 12 位：
+                      {crop.checksum.slice(0, 12)}
+                      。请核对原字、残缺笔画和邻字边界。
+                    </figcaption>
+                  </figure>
+                )}
               <form
                 className="glyph-correction-form"
                 key={JSON.stringify(glyph)}
@@ -2087,7 +2145,12 @@ export default function AdminHomePage() {
                 </button>
                 <button
                   disabled={
-                    busy || !canReview || glyph.contentStatus !== "NEEDS_REVIEW"
+                    busy ||
+                    !canReview ||
+                    glyph.contentStatus !== "NEEDS_REVIEW" ||
+                    crop?.glyphId !== glyph.id ||
+                    crop.updatedAt !== glyph.updatedAt ||
+                    loadedCrop !== crop
                   }
                   onClick={() => operateGlyph(glyph.id, "approve")}
                   type="button"

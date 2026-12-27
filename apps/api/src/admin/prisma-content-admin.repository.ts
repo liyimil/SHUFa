@@ -919,10 +919,43 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
     });
   }
 
+  async findReviewCrop(glyphId: string) {
+    const row = await this.prisma.glyphAsset.findFirst({
+      where: {
+        glyphId,
+        kind: "GLYPH_CROP",
+        objectKey: `content/glyphs/${glyphId}/glyph.webp`,
+        mimeType: "image/webp",
+        glyph: { contentStatus: { in: ["NEEDS_REVIEW", "APPROVED"] } },
+      },
+      select: {
+        checksum: true,
+        width: true,
+        height: true,
+        glyph: {
+          select: { updatedAt: true, bboxWidth: true, bboxHeight: true },
+        },
+      },
+    });
+    if (
+      !row ||
+      row.width !== row.glyph.bboxWidth ||
+      row.height !== row.glyph.bboxHeight
+    )
+      return null;
+    return {
+      checksum: row.checksum,
+      width: row.width,
+      height: row.height,
+      updatedAt: row.glyph.updatedAt,
+    };
+  }
+
   listGlyphs() {
     return this.prisma.glyph.findMany({
       orderBy: { createdAt: "desc" },
       select: {
+        updatedAt: true,
         authenticityGrade: true,
         bboxHeight: true,
         bboxWidth: true,
@@ -1210,10 +1243,13 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
     glyphId: string,
     decision: "APPROVED" | "CHANGES_REQUESTED" | "REJECTED",
     note: string | null,
+    expected?: { checksum: string; updatedAt: Date },
   ): Promise<boolean> {
+    if (decision === "APPROVED" && !expected) return false;
     const glyph = await this.prisma.glyph.findUnique({
       where: { id: glyphId },
       select: {
+        updatedAt: true,
         contentStatus: true,
         id: true,
       },
@@ -1230,6 +1266,8 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
     if (
       !glyph ||
       glyph.contentStatus !== "NEEDS_REVIEW" ||
+      (expected &&
+        glyph.updatedAt.getTime() !== expected.updatedAt.getTime()) ||
       latestEditorAudit?.actorKey === actorKey
     ) {
       return false;
@@ -1246,7 +1284,22 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
       }),
       this.prisma.glyph.update({
         data: { contentStatus: nextStatus },
-        where: { id: glyphId },
+        where: {
+          id: glyphId,
+          contentStatus: "NEEDS_REVIEW",
+          updatedAt: glyph.updatedAt,
+          ...(expected
+            ? {
+                assets: {
+                  some: {
+                    kind: "GLYPH_CROP",
+                    objectKey: `content/glyphs/${glyphId}/glyph.webp`,
+                    checksum: expected.checksum,
+                  },
+                },
+              }
+            : {}),
+        },
       }),
       this.prisma.contentAudit.create({
         data: {
@@ -1255,6 +1308,12 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
           entityId: glyphId,
           entityType: "Glyph",
           snapshot: {
+            ...(expected
+              ? {
+                  cropChecksum: expected.checksum,
+                  reviewedVersion: expected.updatedAt.toISOString(),
+                }
+              : {}),
             decision,
             nextStatus,
             note,

@@ -160,6 +160,7 @@ export interface CreateSegmentationJobResult {
 }
 
 export interface AdminGlyph {
+  updatedAt: Date;
   authenticityGrade:
     | "A_ORIGINAL"
     | "B_RUBBING_OR_AUTHORIZED_EDITION"

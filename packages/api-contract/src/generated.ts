@@ -131,7 +131,7 @@ export interface paths {
         };
         get: operations["ContentAdminController_listGlyphs"];
         put?: never;
-        /** 登记单字框并提交公开裁切任务 */
+        /** 登记单字框并提交私有裁切任务 */
         post: operations["ContentAdminController_createGlyph"];
         delete?: never;
         options?: never;
@@ -154,6 +154,22 @@ export interface paths {
         head?: never;
         /** 纠正未发布单字并使既有审核失效 */
         patch: operations["ContentAdminController_updateGlyph"];
+        trace?: never;
+    };
+    "/api/v1/admin/content/glyphs/{glyphId}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ContentAdminController_previewGlyph"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/admin/content/glyphs/{glyphId}/publish": {
@@ -1354,6 +1370,19 @@ export interface components {
                 };
             };
             transcription: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        AdminGlyphPreview: {
+            checksum: string;
+            /** Format: uuid */
+            glyphId: string;
+            height: number;
+            /** Format: byte */
+            imageBase64: string;
+            /** Format: date-time */
+            updatedAt: string;
+            width: number;
         };
         AdminRights: {
             allowCommercial: boolean;
@@ -1774,9 +1803,16 @@ export interface components {
             status: "PROCESSING" | "NEEDS_REVIEW" | "APPROVED" | "DRAFT" | "ARCHIVED" | "PUBLISHED";
         };
         GlyphReviewRequest: {
+            /** @description 审核通过时必填 */
+            cropChecksum?: string;
             /** @enum {string} */
             decision: "APPROVED" | "CHANGES_REQUESTED" | "REJECTED";
             note?: string | null;
+            /**
+             * Format: date-time
+             * @description 审核通过时必填
+             */
+            reviewedVersion?: string;
         };
         GlyphUnpublishRequest: {
             reason: string;
@@ -2506,6 +2542,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GlyphMutationResult"];
+                };
+            };
+        };
+    };
+    ContentAdminController_previewGlyph: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** Format: uuid */
+                glyphId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 管理后台操作成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminGlyphPreview"];
                 };
             };
         };

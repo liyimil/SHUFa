@@ -31,7 +31,8 @@ const privateBucket = process.env.S3_BUCKET_PRIVATE ?? "calligraphy-private";
 const children = [];
 const fixture = {};
 let invalidationProxy;
-let invalidationRequests = 0;
+// Allow initial publication through. Inject the failure on first withdrawal.
+let invalidationRequests = -1;
 
 const prisma = new PrismaClient({
   adapter: new PrismaPg({
@@ -246,9 +247,8 @@ async function createFixture() {
       bboxX: 32,
       bboxY: 32,
       characterId: characterRow.id,
-      contentStatus: "PUBLISHED",
+      contentStatus: "NEEDS_REVIEW",
       imageQuality: 100,
-      publishedAt: new Date(),
       scriptStyle: "REGULAR",
       sourceAssetId: source.id,
     },
@@ -280,6 +280,58 @@ async function createFixture() {
       width: 256,
     },
   });
+}
+
+async function reviewPrivateCrop() {
+  const base = `/admin/content/glyphs/${fixture.glyphId}`;
+  const url = `${apiBase}${base}/preview`;
+  const headers = {
+    authorization: `Bearer ${fixture.adminAccessToken}`,
+    "content-type": "application/json",
+  };
+  if ((await fetch(url)).status !== 401)
+    throw new Error("Private preview requires login");
+  const response = await fetch(url, { headers });
+  if (
+    !response.ok ||
+    !response.headers.get("cache-control")?.includes("no-store")
+  )
+    throw new Error("Private preview failed");
+  const preview = await response.json();
+  const checksum = createHash("sha256")
+    .update(Buffer.from(preview.imageBase64, "base64"))
+    .digest("hex");
+  if (checksum !== preview.checksum || preview.glyphId !== fixture.glyphId)
+    throw new Error("Unexpected crop preview");
+  const approve = (version, status) =>
+    expectJson(
+      `${base}/reviews`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          decision: "APPROVED",
+          cropChecksum: checksum,
+          reviewedVersion: version,
+        }),
+      },
+      status,
+    );
+  await approve(new Date(0).toISOString(), 400);
+  await approve(preview.updatedAt, 201);
+  const audit = await prisma.contentAudit.findFirst({
+    where: { entityId: fixture.glyphId, action: "REVIEW_GLYPH" },
+  });
+  if (audit?.snapshot?.cropChecksum !== checksum)
+    throw new Error("Missing crop audit");
+  await expectJson(
+    `${base}/publish`,
+    { method: "POST", headers, body: "{}" },
+    201,
+  );
+  console.log(
+    "PASS: authenticated preview, stale approval rejection and reviewed publication",
+  );
 }
 
 async function verifyPublishedSurfaces() {
@@ -623,8 +675,9 @@ async function main() {
       "scripts/audit-glyph-storage.mjs",
     ]);
   }
-  await verifyPublishedSurfaces();
   await authenticateAdmin();
+  await reviewPrivateCrop();
+  await verifyPublishedSurfaces();
   await injectFailedUnpublish();
   await verifyStaleWebAndRetry();
   await verifyUnpublishedSurfaces();

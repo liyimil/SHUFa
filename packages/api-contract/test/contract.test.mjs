@@ -18,15 +18,15 @@ function operations() {
 describe("generated OpenAPI contract", () => {
   it("tracks every Nest public operation with a stable operation id", () => {
     const all = operations();
-    assert.equal(all.length, 82);
-    assert.equal(new Set(all.map(({ operationId }) => operationId)).size, 82);
+    assert.equal(all.length, 83);
+    assert.equal(new Set(all.map(({ operationId }) => operationId)).size, 83);
   });
 
   it("provides response schemas for every client operation", () => {
     const typed = operations().filter(
       (operation) => operation["x-client-contract"] === true,
     );
-    assert.equal(typed.length, 82);
+    assert.equal(typed.length, 83);
     for (const operation of typed) {
       if (operation.operationId === "GlyphImageController_image") {
         assert.deepEqual(operation.responses[200].content, {
@@ -59,7 +59,7 @@ describe("generated OpenAPI contract", () => {
         operationId.startsWith("Admin") ||
         operationId.startsWith("ContentAdmin"),
     );
-    assert.equal(admin.length, 38);
+    assert.equal(admin.length, 39);
     assert.ok(admin.every((operation) => operation["x-client-contract"]));
     for (const operation of admin) {
       if (operation.operationId === "AdminSessionController_createSession") {

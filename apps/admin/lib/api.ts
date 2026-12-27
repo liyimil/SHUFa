@@ -52,6 +52,38 @@ export type AdminGlyph = JsonResponse<
   "ContentAdminController_listGlyphs",
   200
 >[number];
+export type AdminGlyphPreview = JsonResponse<
+  "ContentAdminController_previewGlyph",
+  200
+>;
+
+export async function getGlyphPreview(
+  apiBaseUrl: string,
+  token: string,
+  glyph: Pick<AdminGlyph, "id" | "updatedAt" | "bboxWidth" | "bboxHeight">,
+  fetcher?: Fetcher,
+) {
+  const preview = await requestJson<AdminGlyphPreview>(
+    apiBaseUrl,
+    `/admin/content/glyphs/${encodeURIComponent(glyph.id)}/preview`,
+    {
+      method: "GET",
+      cache: "no-store",
+      headers: { Authorization: `Bearer ${token}` },
+    },
+    fetcher,
+  );
+  if (
+    preview.glyphId !== glyph.id ||
+    preview.updatedAt !== glyph.updatedAt ||
+    preview.width !== glyph.bboxWidth ||
+    preview.height !== glyph.bboxHeight ||
+    !/^[a-f0-9]{64}$/.test(preview.checksum) ||
+    !preview.imageBase64
+  )
+    throw new Error("裁图与当前标注不符，请刷新列表后重试。");
+  return preview;
+}
 
 export type PrivateSourceView = JsonResponse<
   "ContentAdminController_createSourceAssetView",

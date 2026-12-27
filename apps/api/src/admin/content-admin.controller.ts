@@ -269,9 +269,16 @@ export class ContentAdminController {
     return this.service.listGlyphs();
   }
 
+  @Get("glyphs/:glyphId/preview")
+  @Header("Cache-Control", "private, no-store")
+  @RequireAdminRoles("EDITOR", "REVIEWER", "RIGHTS")
+  previewGlyph(@Param("glyphId") glyphId: string) {
+    return this.service.previewGlyph(glyphId);
+  }
+
   @Post("glyphs")
   @RequireAdminRoles("EDITOR")
-  @ApiOperation({ summary: "登记单字框并提交公开裁切任务" })
+  @ApiOperation({ summary: "登记单字框并提交私有裁切任务" })
   createGlyph(
     @CurrentStaff() staff: AdminPrincipal,
     @Body() body: Record<string, unknown>,

@@ -627,9 +627,14 @@
           "transcription": {
             "nullable": true,
             "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
           }
         },
         "required": [
+          "updatedAt",
           "annotatedBy",
           "authenticityGrade",
           "bboxHeight",
@@ -645,6 +650,40 @@
           "observedCharacter",
           "sourceAsset",
           "transcription"
+        ],
+        "type": "object"
+      },
+      "AdminGlyphPreview": {
+        "properties": {
+          "checksum": {
+            "type": "string"
+          },
+          "glyphId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "height": {
+            "type": "integer"
+          },
+          "imageBase64": {
+            "format": "byte",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "width": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "glyphId",
+          "updatedAt",
+          "checksum",
+          "width",
+          "height",
+          "imageBase64"
         ],
         "type": "object"
       },
@@ -2232,6 +2271,11 @@
       },
       "GlyphReviewRequest": {
         "properties": {
+          "cropChecksum": {
+            "description": "审核通过时必填",
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          },
           "decision": {
             "enum": [
               "APPROVED",
@@ -2242,6 +2286,11 @@
           },
           "note": {
             "nullable": true,
+            "type": "string"
+          },
+          "reviewedVersion": {
+            "description": "审核通过时必填",
+            "format": "date-time",
             "type": "string"
           }
         },
@@ -4396,7 +4445,7 @@
             "bearer": []
           }
         ],
-        "summary": "登记单字框并提交公开裁切任务",
+        "summary": "登记单字框并提交私有裁切任务",
         "tags": [
           "admin-content"
         ],
@@ -4446,6 +4495,44 @@
           }
         ],
         "summary": "纠正未发布单字并使既有审核失效",
+        "tags": [
+          "admin-content"
+        ],
+        "x-client-contract": true
+      }
+    },
+    "/api/v1/admin/content/glyphs/{glyphId}/preview": {
+      "get": {
+        "operationId": "ContentAdminController_previewGlyph",
+        "parameters": [
+          {
+            "format": "uuid",
+            "in": "path",
+            "name": "glyphId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminGlyphPreview"
+                }
+              }
+            },
+            "description": "管理后台操作成功。"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "tags": [
           "admin-content"
         ],

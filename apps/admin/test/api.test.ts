@@ -5,6 +5,7 @@ import { ApiClientError } from "@calligraphy/api-contract";
 
 import {
   adminApiBaseUrl,
+  getGlyphPreview,
   createAdminContent,
   createAdminSession,
   getAdminAdviceSamples,
@@ -18,6 +19,48 @@ import {
 } from "../lib/api";
 
 describe("admin API client", () => {
+  it("does not reuse a stale crop or expose credentials in the URL", async () => {
+    const glyph = {
+      id: "test",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      bboxWidth: 80,
+      bboxHeight: 70,
+    };
+    const data = {
+      glyphId: glyph.id,
+      updatedAt: glyph.updatedAt,
+      width: 80,
+      height: 70,
+      checksum: "a".repeat(64),
+      imageBase64: "YQ==",
+    };
+    const read = (change: Record<string, unknown>) =>
+      getGlyphPreview(
+        "https://example.test",
+        "secret",
+        glyph,
+        async (url, init) => {
+          assert.equal(
+            url,
+            "https://example.test/admin/content/glyphs/test/preview",
+          );
+          assert.equal(
+            new Headers(init?.headers).get("Authorization"),
+            "Bearer secret",
+          );
+          assert.equal(init?.cache, "no-store");
+          return Response.json({ ...data, ...change });
+        },
+      );
+    assert.deepEqual(await read({}), data);
+    for (const change of [
+      { glyphId: "other" },
+      { updatedAt: "old" },
+      { width: 81 },
+      { checksum: "" },
+    ])
+      await assert.rejects(read(change));
+  });
   it("normalizes the configured API URL", () => {
     assert.equal(
       adminApiBaseUrl(" https://api.example/v1/ "),
