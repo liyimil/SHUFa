@@ -613,6 +613,16 @@ async function main() {
   await startInvalidationProxy();
 
   await createFixture();
+  if (process.env.CI_GLYPH_STORAGE_AUDIT === "1") {
+    await run(process.execPath, [
+      ...pnpmPrefix,
+      "--filter",
+      "@calligraphy/api",
+      "exec",
+      "tsx",
+      "scripts/audit-glyph-storage.mjs",
+    ]);
+  }
   await verifyPublishedSurfaces();
   await authenticateAdmin();
   await injectFailedUnpublish();

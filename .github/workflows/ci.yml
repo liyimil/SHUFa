@@ -107,6 +107,8 @@ jobs:
           '
       - run: pnpm e2e:worker:local
       - name: Verify withdrawal against the private image gateway and Next cache
+        env:
+          CI_GLYPH_STORAGE_AUDIT: "1"
         run: pnpm content:unpublish:local
       - name: Restore disposable PostgreSQL and versioned MinIO fixtures
         run: pnpm recovery:local
