@@ -36,6 +36,19 @@ export async function migrationNames() {
 }
 
 interface Facts {
+  indexes: {
+    name: string;
+    definition: string;
+    unique_index: boolean;
+    usable: boolean;
+  }[];
+  constraints: {
+    relation: string;
+    name: string;
+    definition: string;
+    validated: boolean;
+    active: boolean;
+  }[];
   migrations: { migration_name: string; checksum: string }[];
   tables: string[];
 }
@@ -50,5 +63,36 @@ export function verifyRecovery(
     expected,
   );
   assert.ok(before.tables.includes("recovery_probe"));
-  assert.deepEqual(after, before, "Restored migrations or tables differ");
+  for (const name of [
+    "practice_attempts_artwork_id_key",
+    "practice_attempts_session_id_sequence_key",
+    "advice_reviews_run_id_key",
+  ]) {
+    assert.ok(
+      before.indexes.some(
+        (row) => row.name === name && row.unique_index && row.usable,
+      ),
+      `Missing valid unique index: ${name}`,
+    );
+  }
+  for (const name of [
+    "practice_attempts_artwork_id_fkey",
+    "advice_reviews_run_id_fkey",
+  ]) {
+    assert.ok(
+      before.constraints.some(
+        (row) =>
+          row.name === name &&
+          row.validated &&
+          row.active &&
+          row.definition.startsWith("FOREIGN KEY"),
+      ),
+      `Missing active foreign key: ${name}`,
+    );
+  }
+  assert.deepEqual(
+    after,
+    before,
+    "Restored migrations, tables, indexes or constraints differ",
+  );
 }

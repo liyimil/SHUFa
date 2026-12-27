@@ -181,7 +181,28 @@ async function databaseFacts(client) {
   const tables = await client.query(
     "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name",
   );
+  const indexes = await client.query(`
+    SELECT i.relname AS name, pg_get_indexdef(i.oid) AS definition,
+           x.indisunique AS unique_index, x.indisvalid AND x.indisready AS usable
+    FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid
+    WHERE i.relnamespace = 'public'::regnamespace ORDER BY i.relname
+  `);
+  const constraints = await client.query(`
+    SELECT c.conrelid::regclass::text AS relation, c.conname AS name,
+           pg_get_constraintdef(c.oid) AS definition, c.convalidated AS validated,
+           CASE WHEN c.contype = 'f' THEN EXISTS (
+             SELECT 1 FROM pg_trigger t WHERE t.tgconstraint = c.oid
+           ) AND NOT EXISTS (
+             SELECT 1 FROM pg_trigger t WHERE t.tgconstraint = c.oid
+               AND t.tgenabled NOT IN ('O', 'A')
+           ) ELSE true END AS active
+    FROM pg_constraint c
+    WHERE c.connamespace = 'public'::regnamespace AND c.conrelid <> 0
+    ORDER BY relation, c.conname
+  `);
   return {
+    indexes: indexes.rows,
+    constraints: constraints.rows,
     migrations: migrations.rows,
     tables: tables.rows.map((row) => row.table_name),
   };
@@ -270,6 +291,8 @@ async function exerciseDatabaseRecovery() {
     backupMs,
     backupSha256: backupChecksum,
     migrationCount: after.migrations.length,
+    indexCount: after.indexes.length,
+    constraintCount: after.constraints.length,
     observedRpoRows: 0,
     restoreRtoMs,
     tableCount: after.tables.length,

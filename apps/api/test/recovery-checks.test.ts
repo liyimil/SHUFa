@@ -30,10 +30,48 @@ it("detects equal-count migration substitutions, checksum changes and table swap
     checksum: "fixture",
   }));
   const before = {
+    indexes: [
+      "practice_attempts_artwork_id_key",
+      "practice_attempts_session_id_sequence_key",
+      "advice_reviews_run_id_key",
+    ].map((name) => ({
+      name,
+      definition: "fixture",
+      unique_index: true,
+      usable: true,
+    })),
+    constraints: [
+      "practice_attempts_artwork_id_fkey",
+      "advice_reviews_run_id_fkey",
+    ].map((name) => ({
+      name,
+      relation: "fixture",
+      definition: "FOREIGN KEY (fixture)",
+      validated: true,
+      active: true,
+    })),
     migrations,
     tables: ["recovery_probe", "practice_attempts"],
   };
   verifyRecovery(expected, before, structuredClone(before));
+  const disabled = structuredClone(before);
+  disabled.constraints[1]!.active = false;
+  assert.throws(
+    () => verifyRecovery(expected, disabled, disabled),
+    /active foreign key/,
+  );
+  const invalid = structuredClone(before);
+  invalid.indexes[0]!.unique_index = false;
+  assert.throws(
+    () => verifyRecovery(expected, invalid, invalid),
+    /unique index/,
+  );
+  const drift = structuredClone(before);
+  drift.constraints[0]!.definition += " ON DELETE CASCADE";
+  assert.throws(
+    () => verifyRecovery(expected, before, drift),
+    /constraints differ/,
+  );
   const replaced = structuredClone(before);
   replaced.migrations[0]!.migration_name = "other";
   assert.throws(() => verifyRecovery(expected, replaced, replaced));
