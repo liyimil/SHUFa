@@ -5,6 +5,8 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from calligraphy_ai.compare_recognition import compare
+from calligraphy_ai.compare_recognition import main as compare_main
 from calligraphy_ai.evaluate_recognition import (
     Candidate,
     Dataset,
@@ -32,6 +34,80 @@ def result(n: int, chars: str) -> Prediction:
         status="AVAILABLE" if chars else "DEGRADED",
         candidates=[Candidate(character=c, confidence=0.9 - i / 10) for i, c in enumerate(chars)],
     )
+
+
+def test_comparison_detects_hidden_cohort_regression_without_exposing_samples() -> None:
+    dataset = Dataset(version="fixture", samples=[sample(i) for i in range(5)])
+    old = Run(
+        dataset_sha256=dataset.fingerprint(),
+        model_version="old",
+        predictions=[result(i, c) for i, c in enumerate(["水", "山", "山", "永", "山"])],
+    )
+    new = Run(
+        dataset_sha256=dataset.fingerprint(),
+        model_version="new",
+        predictions=[result(i, c) for i, c in enumerate(["永", "永", "山", "山水日永", "山"])],
+    )
+    new.predictions.reverse()
+    report = compare(dataset, old, new)
+    assert report["status"] == "REGRESSION"
+    assert isinstance(report["overall"], dict)
+    assert report["overall"]["changes"]["top_3"] == {"gained": 2, "lost": 1}
+    assert report["overall"]["regressions"] == []
+    assert isinstance(report["cohorts"], dict)
+    assert report["cohorts"]["b"]["regressions"] == ["top_1", "top_3"]
+    assert sample(3).sha256 not in json.dumps(report)
+    assert "永" not in json.dumps(report, ensure_ascii=False)
+    with pytest.raises(ValueError):
+        compare(dataset, old, old)
+    new.dataset_sha256 = "0" * 64
+    with pytest.raises(ValueError):
+        compare(dataset, old, new)
+
+
+def test_comparison_does_not_treat_missing_predictions_as_success() -> None:
+    dataset = Dataset(version="fixture", samples=[sample(1), sample(3)])
+    old = Run(
+        dataset_sha256=dataset.fingerprint(),
+        model_version="old",
+        predictions=[result(1, "永"), result(3, "")],
+    )
+    new = Run(
+        dataset_sha256=dataset.fingerprint(),
+        model_version="new",
+        predictions=[result(1, "永"), result(3, "永")],
+    )
+    assert compare(dataset, old, new)["status"] == "INCOMPLETE_COHORT"
+    old.predictions[1] = result(3, "永")
+    assert compare(dataset, old, new)["status"] == "REVIEW_REQUIRED"
+    old.predictions = [result(1, ""), result(3, "")]
+    assert compare(dataset, old, new)["status"] == "NO_BASELINE"
+    assert compare(dataset, new, old)["status"] == "NO_PREDICTIONS"
+
+
+def test_comparison_cli_rejects_incomplete_exports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    dataset = Dataset(version="fixture", samples=[sample(1)])
+    old = Run(
+        dataset_sha256=dataset.fingerprint(), model_version="old", predictions=[result(1, "永")]
+    )
+    new = Run(
+        dataset_sha256=dataset.fingerprint(), model_version="new", predictions=[result(1, "")]
+    )
+    files = [tmp_path / name for name in ("dataset", "old", "new")]
+    for path, record in zip(files, (dataset, old, new), strict=True):
+        path.write_text(record.model_dump_json(), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["compare", *map(str, files)])
+    with pytest.raises(SystemExit) as stopped:
+        compare_main()
+    assert stopped.value.code == 1
+    assert json.loads(capsys.readouterr().out)["status"] == "NO_PREDICTIONS"
+    files[2].write_text("private-sample", encoding="utf-8")
+    with pytest.raises(SystemExit) as invalid:
+        compare_main()
+    assert invalid.value.code == 2
+    assert "private-sample" not in capsys.readouterr().err
 
 
 def test_fixed_set_scoring_and_private_errors() -> None:

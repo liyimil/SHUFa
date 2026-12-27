@@ -93,7 +93,7 @@ def metrics(ranks: list[int]) -> dict[str, int | float | None]:
     return {"total": len(ranks), "coverage": available / len(ranks), **rates}
 
 
-def evaluate(dataset: Dataset, run: Run) -> dict[str, object]:
+def aligned_ranks(dataset: Dataset, run: Run) -> dict[str, int]:
     if dataset.fingerprint() != run.dataset_sha256:
         raise ValueError("Dataset mismatch")
     labels = {s.sha256: s for s in dataset.samples}
@@ -104,20 +104,29 @@ def evaluate(dataset: Dataset, run: Run) -> dict[str, object]:
         or labels.keys() != predictions.keys()
     ):
         raise ValueError("Duplicate, missing or unexpected sample")
-    ranks: list[int] = []
-    cohorts: dict[str, list[int]] = {}
-    errors: list[dict[str, object]] = []
-    for index, digest in enumerate(sorted(labels)):
+    aligned: dict[str, int] = {}
+    for digest in sorted(labels):
         label, prediction = labels[digest], predictions[digest]
         if prediction.candidates and run.model_version == "degraded-v1":
             raise ValueError("Degraded service cannot produce candidates")
         # 0 = no prediction, 6 = candidates returned but truth absent.
-        rank = next(
+        aligned[digest] = next(
             (i for i, c in enumerate(prediction.candidates, 1) if c.character == label.character),
             6 if prediction.candidates else 0,
         )
-        ranks.append(rank)
-        cohorts.setdefault(label.cohort, []).append(rank)
+    return aligned
+
+
+def evaluate(dataset: Dataset, run: Run) -> dict[str, object]:
+    aligned = aligned_ranks(dataset, run)
+    ranks = list(aligned.values())
+    labels = {s.sha256: s for s in dataset.samples}
+    predictions = {p.sha256: p for p in run.predictions}
+    cohorts: dict[str, list[int]] = {}
+    errors: list[dict[str, object]] = []
+    for index, (digest, rank) in enumerate(aligned.items()):
+        prediction = predictions[digest]
+        cohorts.setdefault(labels[digest].cohort, []).append(rank)
         if rank != 1:
             errors.append(
                 {
