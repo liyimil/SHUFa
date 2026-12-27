@@ -297,6 +297,72 @@ it("waits for earlier comparisons when the newest result arrives first", async (
   assert.equal(result.attempts[0]?.analysis?.status, "FAILED");
 });
 
+it("rejects a changed earlier artwork even if the latest photo is unchanged", async () => {
+  const first = pendingPractice.attempts[0]!;
+  const last = { ...first, sequence: 2, artworkId: "second" };
+  const expected = { ...pendingPractice, attempts: [first, last] };
+  for (const attempts of [
+    [last],
+    [{ ...first, artworkId: "other" }, last],
+    [{ ...first, sequence: 3 }, last],
+  ]) {
+    await assert.rejects(
+      waitForPracticeAdvice(
+        "https://example.test",
+        "token",
+        expected.id,
+        1,
+        async () => Response.json({ ...expected, attempts }),
+        { expected },
+      ),
+      PracticeChangedError,
+    );
+  }
+});
+
+it("reports failures immediately while a second attempt is pending", async () => {
+  const first = pendingPractice.attempts[0]!;
+  const last = { ...first, sequence: 2, artworkId: "second", analysis: null };
+  const expected = { ...pendingPractice, attempts: [first, last] };
+  for (const change of [
+    {
+      analysis: {
+        id: "run-1",
+        status: "FAILED",
+        failureCode: "ANALYSIS_INPUT_CHANGED",
+      },
+    },
+    {
+      analysis: {
+        id: "run-1",
+        status: "FAILED",
+        failureCode: "STRUCTURE_ANALYSIS_FAILED",
+      },
+    },
+  ]) {
+    let calls = 0;
+    const result = await waitForPracticeAdvice(
+      "https://example.test",
+      "token",
+      expected.id,
+      3,
+      async () => {
+        calls++;
+        return Response.json({
+          ...expected,
+          attempts: [{ ...first, ...change }, last],
+        });
+      },
+      { expected, delay: async () => {} },
+    );
+    assert.equal(calls, 1);
+    assert.equal(
+      result.attempts[0]?.analysis?.failureCode,
+      change.analysis.failureCode,
+    );
+  }
+});
+
 it("stops polling when the record, glyph or latest photo changes", async () => {
   const expected = pendingPractice;
   for (const change of [

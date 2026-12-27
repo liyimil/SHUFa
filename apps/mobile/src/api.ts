@@ -749,12 +749,7 @@ async function updateReference(
         ))) ||
     result.master.glyphId !== glyphId ||
     result.character !== current.character ||
-    result.attempts.length !== current.attempts.length ||
-    result.attempts.some(
-      (attempt, i) =>
-        attempt.artworkId !== current.attempts[i]?.artworkId ||
-        attempt.sequence !== current.attempts[i]?.sequence,
-    )
+    !samePracticeAttempts(current, result)
   )
     throw new PracticeChangedError("练习记录已变化，请重新打开练习历史。");
   return result;
@@ -835,6 +830,38 @@ export function updatePrivacyPreferences(
 
 export class PracticeChangedError extends Error {}
 
+function samePracticeAttempts(expected: PracticeView, latest: PracticeView) {
+  return (
+    latest.attempts.length > 0 &&
+    latest.attempts.length === expected.attempts.length &&
+    latest.attempts.every(
+      (row, i) =>
+        row.artworkId === expected.attempts[i]?.artworkId &&
+        row.sequence === expected.attempts[i]?.sequence,
+    )
+  );
+}
+
+// A different attempt may still be queued when a result is withdrawn or fails.
+// Ignore rotating signed URLs and unchanged states so polling stays bounded.
+export function adviceStateChanged(
+  expected: PracticeView,
+  latest: PracticeView,
+) {
+  return (
+    !!expected.master.imageUrl !== !!latest.master.imageUrl ||
+    latest.attempts.some((row, i) => {
+      const prior = expected.attempts[i];
+      return (
+        row.advice?.status !== prior?.advice?.status ||
+        row.analysis?.status !== prior?.analysis?.status ||
+        row.analysis?.failureCode !== prior?.analysis?.failureCode ||
+        row.analysis?.id !== prior?.analysis?.id
+      );
+    })
+  );
+}
+
 export function hasPendingAdvice(record: PracticeView): boolean {
   return record.attempts.some(
     (row) => !row.advice && row.analysis?.status !== "FAILED",
@@ -868,19 +895,21 @@ export async function waitForPracticeAdvice(
       signal,
     );
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-    const row = latest.attempts.at(-1);
     if (
       latest.id !== sessionId ||
       (expected &&
         (expected.id !== sessionId ||
           latest.character !== expected.character ||
           latest.master.glyphId !== expected.master.glyphId ||
-          !row ||
-          row.artworkId !== expected.attempts.at(-1)?.artworkId ||
-          row.sequence !== expected.attempts.at(-1)?.sequence))
+          !samePracticeAttempts(expected, latest)))
     )
       throw new PracticeChangedError("练习记录已变化，请重新打开练习历史。");
-    if (!hasPendingAdvice(latest) || attempt + 1 === attempts) return latest;
+    if (
+      !hasPendingAdvice(latest) ||
+      (expected && adviceStateChanged(expected, latest)) ||
+      attempt + 1 === attempts
+    )
+      return latest;
   }
   throw new Error("没有读取到练习记录。");
 }

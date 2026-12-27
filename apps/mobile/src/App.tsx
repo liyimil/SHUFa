@@ -73,6 +73,7 @@ import {
   waitForPracticeAdvice,
   PracticeChangedError,
   hasPendingAdvice,
+  adviceStateChanged,
 } from "./api";
 import { resumeSubmission, type UploadCheckpoint } from "./upload-resume";
 import {
@@ -1226,12 +1227,7 @@ export default function App() {
           setAdviceQuery("changed");
           return;
         }
-        if (
-          hasPendingAdvice(result) &&
-          !result.attempts.some(
-            (row, index) => row.advice && !practice.attempts[index]?.advice,
-          )
-        ) {
+        if (hasPendingAdvice(result) && !adviceStateChanged(practice, result)) {
           setAdviceQuery("waiting");
           return;
         }

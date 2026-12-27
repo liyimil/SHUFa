@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 
-import type { PracticeView, StructureMetrics } from "../src/api";
+import {
+  waitForPracticeAdvice,
+  type PracticeView,
+  type StructureMetrics,
+} from "../src/api";
 import {
   historicalReview,
   repeatReview,
@@ -61,6 +65,55 @@ function attempt(
     },
   };
 }
+
+it("ignores renewed image URLs but immediately withdraws stale advice during polling", async () => {
+  const ready = attempt(1);
+  const pending = { ...attempt(2), analysis: null, advice: null };
+  const expected: PracticeView = {
+    id: "session",
+    character: "永",
+    createdAt: "",
+    master: {
+      glyphId: "glyph",
+      workTitle: "fixture",
+      calligrapherName: "fixture",
+      imageUrl: "signed-1",
+    },
+    attempts: [ready, pending],
+  };
+  let reads = 0;
+  const updated = await waitForPracticeAdvice(
+    "https://example.test",
+    "token",
+    expected.id,
+    4,
+    async () => {
+      reads++;
+      return Response.json({
+        ...expected,
+        master: { ...expected.master, imageUrl: "signed-2" },
+        attempts: [
+          reads === 1
+            ? ready
+            : {
+                ...ready,
+                advice: null,
+                analysis: {
+                  id: "run-1",
+                  status: "FAILED",
+                  failureCode: "ANALYSIS_INPUT_CHANGED",
+                },
+              },
+          pending,
+        ],
+      });
+    },
+    { expected, delay: async () => {} },
+  );
+  assert.equal(reads, 2);
+  assert.ok(usableAdvice(ready));
+  assert.equal(usableAdvice(updated.attempts[0]), null);
+});
 
 it("explains when old analysis cannot be paired with the current reference", () => {
   const row = attempt(1);
