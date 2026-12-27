@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from calligraphy_ai.quality import _decode_grayscale
 
 NORMALIZATION_VERSION: Literal["glyph-normalization-v1"] = "glyph-normalization-v1"
-MEASUREMENT_VERSION: Literal["structure-measurement-v2"] = "structure-measurement-v2"
+MEASUREMENT_VERSION: Literal["structure-measurement-v3"] = "structure-measurement-v3"
 RULE_VERSION: Literal["structure-v1"] = "structure-v1"
 MODEL_VERSION: Literal["no-ml-geometry-v1"] = "no-ml-geometry-v1"
 CANVAS_SIZE = 512
@@ -21,6 +21,7 @@ StructureAnomaly = Literal[
     "TOO_DENSE",
     "TOUCHES_EDGE",
     "FRAGMENTED_FOREGROUND",
+    "DARK_BORDER",
 ]
 
 
@@ -76,13 +77,18 @@ class StructureComparison(BaseModel):
         "UNAVAILABLE_NO_VALIDATED_CHARACTER_RULE"
     )
     master: StructureMetrics
-    measurement_version: Literal["structure-measurement-v2"] = MEASUREMENT_VERSION
+    measurement_version: Literal["structure-measurement-v3"] = MEASUREMENT_VERSION
     model_version: Literal["no-ml-geometry-v1"] = MODEL_VERSION
     normalization_version: Literal["glyph-normalization-v1"] = NORMALIZATION_VERSION
     status: Literal["OK", "LOW_CONFIDENCE"]
     suggestions: list[StructureSuggestion] = Field(max_length=3)
     threshold_version: Literal["structure-v1"] = RULE_VERSION
     user: StructureMetrics
+
+
+def _canvas_fit(width: int, height: int) -> tuple[int, int, float]:
+    scale = CANVAS_SIZE / max(width, height)
+    return max(1, round(width * scale)), max(1, round(height * scale)), scale
 
 
 def _normalize_grayscale(
@@ -93,9 +99,7 @@ def _normalize_grayscale(
     if light_ink:
         grayscale = np.bitwise_not(grayscale)
     source_height, source_width = grayscale.shape
-    scale = min(CANVAS_SIZE / source_width, CANVAS_SIZE / source_height)
-    target_width = max(1, min(CANVAS_SIZE, round(source_width * scale)))
-    target_height = max(1, min(CANVAS_SIZE, round(source_height * scale)))
+    target_width, target_height, scale = _canvas_fit(source_width, source_height)
     interpolation = cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR
     resized = cv2.resize(grayscale, (target_width, target_height), interpolation=interpolation)
     offset_x = (CANVAS_SIZE - target_width) // 2
@@ -168,11 +172,27 @@ def _spatial_distribution(mask: np.ndarray, foreground_count: int) -> SpatialDis
     )
 
 
+def _structure_quality(
+    mask: np.ndarray, transform: NormalizationTransform
+) -> tuple[list[StructureAnomaly], float, float]:
+    anomalies, confidence, ratio = _measurement_quality(mask)
+    # Inspect the actual image boundary, not the white padding. A dark frame
+    # or reverse-polarity rubbing can otherwise look like one large stroke.
+    x, y = transform.offset_x, transform.offset_y
+    width, height, _ = _canvas_fit(transform.source_width, transform.source_height)
+    source = mask[y : y + height, x : x + width]
+    edges = (source[0], source[-1], source[:, 0], source[:, -1])
+    if confidence and sum(float(edge.mean()) >= 0.8 for edge in edges) >= 3:
+        anomalies.append("DARK_BORDER")
+        confidence = 0.0
+    return anomalies, confidence, ratio
+
+
 def measure_structure(image_bytes: bytes) -> StructureMetrics:
     grayscale, transform = _normalize_grayscale(image_bytes)
     mask = _foreground_mask(grayscale)
     ys, xs = np.where(mask)
-    anomalies, confidence, foreground_ratio = _measurement_quality(mask)
+    anomalies, confidence, foreground_ratio = _structure_quality(mask, transform)
     height, width = grayscale.shape
     if len(xs) < 10:
         return StructureMetrics(
@@ -214,7 +234,9 @@ def measure_structure(image_bytes: bytes) -> StructureMetrics:
 
 def normalization_preview(image_bytes: bytes) -> GlyphNormalizationPreview:
     grayscale, transform = _normalize_grayscale(image_bytes)
-    anomalies, confidence, foreground_ratio = _measurement_quality(_foreground_mask(grayscale))
+    anomalies, confidence, foreground_ratio = _structure_quality(
+        _foreground_mask(grayscale), transform
+    )
     return GlyphNormalizationPreview(
         anomalies=anomalies,
         confidence=confidence,

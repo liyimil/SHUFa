@@ -1800,7 +1800,7 @@ export interface components {
             advanced_analysis_status: "UNAVAILABLE_NO_VALIDATED_CHARACTER_RULE";
             master: components["schemas"]["StructureMetrics"];
             /** @enum {string} */
-            measurement_version: "structure-measurement-v2";
+            measurement_version: "structure-measurement-v2" | "structure-measurement-v3";
             /** @enum {string} */
             model_version: "no-ml-geometry-v1";
             /** @enum {string} */
@@ -2057,7 +2057,7 @@ export interface components {
             y: number;
         };
         StructureMetrics: {
-            anomalies: ("NO_FOREGROUND" | "TOO_SPARSE" | "TOO_DENSE" | "TOUCHES_EDGE" | "FRAGMENTED_FOREGROUND")[];
+            anomalies: ("NO_FOREGROUND" | "TOO_SPARSE" | "TOO_DENSE" | "TOUCHES_EDGE" | "FRAGMENTED_FOREGROUND" | "DARK_BORDER")[];
             bbox_height_ratio: number;
             bbox_left_ratio: number;
             bbox_top_ratio: number;

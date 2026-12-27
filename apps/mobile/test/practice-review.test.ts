@@ -115,6 +115,18 @@ it("ignores renewed image URLs but immediately withdraws stale advice during pol
   assert.equal(usableAdvice(updated.attempts[0]), null);
 });
 
+it("distinguishes a dark reference from a dark photo and hides unsafe advice", () => {
+  for (const source of ["master", "user"] as const) {
+    const row = attempt(1);
+    row.advice![source].anomalies = ["DARK_BORDER"];
+    assert.equal(usableAdvice(row), null);
+    assert.match(
+      reviewMessage(row) ?? "",
+      source === "master" ? /切换浅底/ : /纸面再拍/,
+    );
+  }
+});
+
 it("explains when old analysis cannot be paired with the current reference", () => {
   const row = attempt(1);
   row.analysis = {

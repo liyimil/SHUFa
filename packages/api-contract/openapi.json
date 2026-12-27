@@ -2387,7 +2387,8 @@
           },
           "measurement_version": {
             "enum": [
-              "structure-measurement-v2"
+              "structure-measurement-v2",
+              "structure-measurement-v3"
             ],
             "type": "string"
           },
@@ -3361,7 +3362,8 @@
                 "TOO_SPARSE",
                 "TOO_DENSE",
                 "TOUCHES_EDGE",
-                "FRAGMENTED_FOREGROUND"
+                "FRAGMENTED_FOREGROUND",
+                "DARK_BORDER"
               ],
               "type": "string"
             },

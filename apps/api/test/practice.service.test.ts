@@ -607,43 +607,54 @@ describe("PracticeService", () => {
         new MemoryArtworkDeletionQueue(),
         allowingPrivacyService,
       );
-      const result = await service.recordAdvice(
-        record.attempts[0]!.attemptId,
-        "test-worker-token",
-        {
-          provenance: {
-            runId: "aabbccdd-1111-4222-8333-aaaaaaaaaaaa",
-            masterChecksumSha256: "a".repeat(64),
-            masterObjectKey: "content/glyphs/master.webp",
-            measurementVersion: "structure-measurement-v2",
-            modelVersion: "no-ml-geometry-v1",
-            normalizationVersion: "glyph-normalization-v1",
-            ruleVersion: "structure-v1",
-            userChecksumSha256: "b".repeat(64),
-            userObjectKey: "users/test/artwork.jpg",
-          },
-          result: {
-            advanced_analysis_status: "UNAVAILABLE_NO_VALIDATED_CHARACTER_RULE",
-            master: metrics,
-            measurement_version: "structure-measurement-v2",
-            model_version: "no-ml-geometry-v1",
-            normalization_version: "glyph-normalization-v1",
-            status: "OK",
-            suggestions: [
-              {
-                action: "略向左收",
-                code: "CENTER_X",
-                evidence: "重心偏右",
-                phenomenon: "重心",
-              },
-            ],
-            threshold_version: "structure-v1",
-            user: metrics,
-          },
+      const payload = {
+        provenance: {
+          runId: "aabbccdd-1111-4222-8333-aaaaaaaaaaaa",
+          masterChecksumSha256: "a".repeat(64),
+          masterObjectKey: "content/glyphs/master.webp",
+          measurementVersion: "structure-measurement-v2",
+          modelVersion: "no-ml-geometry-v1",
+          normalizationVersion: "glyph-normalization-v1",
+          ruleVersion: "structure-v1",
+          userChecksumSha256: "b".repeat(64),
+          userObjectKey: "users/test/artwork.jpg",
         },
-        now,
-      );
+        result: {
+          advanced_analysis_status: "UNAVAILABLE_NO_VALIDATED_CHARACTER_RULE",
+          master: { ...metrics },
+          measurement_version: "structure-measurement-v2",
+          model_version: "no-ml-geometry-v1",
+          normalization_version: "glyph-normalization-v1",
+          status: "OK",
+          suggestions: [
+            {
+              action: "略向左收",
+              code: "CENTER_X",
+              evidence: "重心偏右",
+              phenomenon: "重心",
+            },
+          ],
+          threshold_version: "structure-v1",
+          user: metrics,
+        },
+      };
+      const submit = () =>
+        service.recordAdvice(
+          record.attempts[0]!.attemptId,
+          "test-worker-token",
+          payload,
+          now,
+        );
+      const result = await submit();
       assert.equal(result.status, "READY");
+      payload.provenance.measurementVersion = "structure-measurement-v3";
+      payload.result.measurement_version = "structure-measurement-v3";
+      Object.assign(payload.result.master, { anomalies: ["DARK_BORDER"] });
+      await assert.rejects(submit);
+      payload.result.master.confidence = 0;
+      payload.result.status = "LOW_CONFIDENCE";
+      payload.result.suggestions = [];
+      assert.equal((await submit()).status, "READY");
     } finally {
       if (previousToken === undefined) delete process.env.INTERNAL_WORKER_TOKEN;
       else process.env.INTERNAL_WORKER_TOKEN = previousToken;

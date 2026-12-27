@@ -99,6 +99,7 @@ function validStructureMetrics(value: unknown): boolean {
     metrics.ink_aspect_ratio <= 0 ||
     !Array.isArray(metrics.anomalies) ||
     metrics.anomalies.length > 5 ||
+    (metrics.anomalies.includes("DARK_BORDER") && metrics.confidence !== 0) ||
     metrics.anomalies.some(
       (item) =>
         ![
@@ -107,6 +108,7 @@ function validStructureMetrics(value: unknown): boolean {
           "TOO_DENSE",
           "TOUCHES_EDGE",
           "FRAGMENTED_FOREGROUND",
+          "DARK_BORDER",
         ].includes(String(item)),
     ) ||
     !validNormalization(metrics.normalization) ||
@@ -712,7 +714,8 @@ export class PracticeService {
       !provenance ||
       result.advanced_analysis_status !==
         "UNAVAILABLE_NO_VALIDATED_CHARACTER_RULE" ||
-      result.measurement_version !== "structure-measurement-v2" ||
+      (result.measurement_version !== "structure-measurement-v2" &&
+        result.measurement_version !== "structure-measurement-v3") ||
       result.model_version !== "no-ml-geometry-v1" ||
       result.normalization_version !== "glyph-normalization-v1" ||
       result.threshold_version !== "structure-v1" ||

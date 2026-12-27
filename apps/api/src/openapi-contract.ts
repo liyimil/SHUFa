@@ -540,7 +540,7 @@ const schemas: Record<string, SchemaObject> = {
       },
       master: { $ref: "#/components/schemas/StructureMetrics" },
       measurement_version: {
-        enum: ["structure-measurement-v2"],
+        enum: ["structure-measurement-v2", "structure-measurement-v3"],
         type: "string",
       },
       model_version: { enum: ["no-ml-geometry-v1"], type: "string" },
@@ -846,6 +846,7 @@ const schemas: Record<string, SchemaObject> = {
             "TOO_DENSE",
             "TOUCHES_EDGE",
             "FRAGMENTED_FOREGROUND",
+            "DARK_BORDER",
           ],
           type: "string",
         },

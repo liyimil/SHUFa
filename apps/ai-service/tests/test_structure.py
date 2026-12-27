@@ -26,7 +26,7 @@ def test_comparison_explains_horizontal_center_difference() -> None:
     result = compare_structure(shifted_user, master)
 
     assert result.threshold_version == "structure-v1"
-    assert result.measurement_version == "structure-measurement-v2"
+    assert result.measurement_version == "structure-measurement-v3"
     assert result.model_version == "no-ml-geometry-v1"
     assert result.master.bbox_left_ratio == 0.3008
     assert result.master.bbox_top_ratio == 0.1992
@@ -51,6 +51,22 @@ def test_normalization_preserves_aspect_and_reports_transform() -> None:
     assert preview.transform.offset_x == 0
     assert preview.transform.offset_y == 128
     assert preview.confidence == 1
+
+
+def test_dark_rubbing_abstains_before_padding_can_hide_the_background() -> None:
+    normal = _image_with_block((230, 100, 430, 400))
+    for size in [(500, 500), (401, 200), (200, 401)]:
+        image = Image.new("L", size, "black")
+        ImageDraw.Draw(image).rectangle((60, 60, 140, 140), fill="white")
+        output = BytesIO()
+        image.save(output, format="PNG")
+        dark = output.getvalue()
+        preview = normalization_preview(dark)
+        assert "DARK_BORDER" in preview.anomalies
+        assert preview.confidence == 0
+        for result in (compare_structure(normal, dark), compare_structure(dark, normal)):
+            assert result.status == "LOW_CONFIDENCE"
+            assert result.suggestions == []
 
 
 def test_fixed_input_is_exactly_reproducible() -> None:

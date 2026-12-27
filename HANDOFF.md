@@ -179,7 +179,9 @@ AI HTTP 边界：
 - `POST /v1/glyph-normalization`
 - `POST /v1/structure-comparison`
 
-AI 已提供 `/v1/glyph-recognition` 降级接口，但没有 Top-K 模型：它会安全解析图片并返回 `DEGRADED` 空候选，不得据此声称识别完成。`glyph-normalization-v1` 保持原比例放入 512×512 白底画布；`structure-measurement-v2` 输出外框、高宽比、重心、空间分布、置信度和异常。低置信度不输出动作建议；部件比例和主方向明确标为没有验证规则。
+AI 已提供 `/v1/glyph-recognition` 降级接口，但没有 Top-K 模型：它会安全解析图片并返回 `DEGRADED` 空候选，不得据此声称识别完成。`glyph-normalization-v1` 保持原比例放入 512×512 白底画布；`structure-measurement-v3` 输出外框、高宽比、重心、空间分布、置信度和异常。低置信度不输出动作建议；部件比例和主方向明确标为没有验证规则。
+
+v3 在排除画布补白后检查原图四边。至少三边各有 80% 或更多像素落入深色前景时，标记 `DARK_BORDER`，置信度归零，不给动作建议。此规则只用于保守降级，不能据此判断作品一定是拓本，也无法排除所有带白边的深底图。先升级 API，再升级 AI 服务；保留 v2 回调兼容与历史记录，不混用两版结果计算前后变化。旧结果不自动重算，真实拓本仍需单独评测。
 
 ### 4.6 安全、隐私、版权与可观测性
 

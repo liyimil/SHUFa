@@ -85,6 +85,8 @@ function isStructureMetrics(value: unknown): value is StructureMetrics {
 export function usableAdvice(attempt: Attempt | undefined) {
   const advice = attempt?.advice;
   return advice?.status === "OK" &&
+    !advice.master?.anomalies?.includes("DARK_BORDER") &&
+    !advice.user?.anomalies?.includes("DARK_BORDER") &&
     (!attempt?.analysis || attempt.analysis.status === "READY") &&
     isStructureMetrics(advice.user) &&
     isStructureMetrics(advice.master)
@@ -100,6 +102,10 @@ export function reviewMessage(attempt: Attempt | undefined): string | null {
     return "本次结构分析失败，作品已保留。可直接对照范字或再练一次。";
   }
   if (!attempt?.advice) return "结构提示正在后台生成，稍后刷新记录即可查看。";
+  if (attempt.advice.master?.anomalies?.includes("DARK_BORDER"))
+    return "范字边缘偏暗，无法可靠区分笔画和背景。可以对照原图，或切换浅底深字的范字。";
+  if (attempt.advice.user?.anomalies?.includes("DARK_BORDER"))
+    return "作品边缘偏暗，暂不提供结构建议。请避开黑框和阴影，保留字形四周的纸面再拍。";
   if (!usableAdvice(attempt)) {
     return "本次无法可靠判断结构差异。请先对照原图，再试着拍清完整字形。";
   }
