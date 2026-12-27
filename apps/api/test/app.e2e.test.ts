@@ -748,6 +748,10 @@ describe("application HTTP boundary", () => {
       .expect(200);
     const share = await request(app.getHttpServer())
       .post(`/api/v1/practices/${practiceSessionId}/shares`)
+      .send({
+        expectedGlyphId: practiceGlyphId,
+        expectedArtworkIds: [practiceArtworkId],
+      })
       .set("Authorization", authorization)
       .expect(201);
     const shareToken = String(share.body.url).split("/").at(-1);
@@ -782,6 +786,10 @@ describe("application HTTP boundary", () => {
 
     const shareBeforeDeletion = await request(app.getHttpServer())
       .post(`/api/v1/practices/${practiceSessionId}/shares`)
+      .send({
+        expectedGlyphId: practiceGlyphId,
+        expectedArtworkIds: [practiceArtworkId],
+      })
       .set("Authorization", authorization)
       .expect(201);
     const shareTokenBeforeDeletion = String(shareBeforeDeletion.body.url)

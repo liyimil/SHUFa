@@ -9,6 +9,7 @@ import {
   createFavoriteGroup,
   createAnonymousSession,
   createArtworkUpload,
+  createPracticeShare,
   fetchCatalog,
   fetchGlyphDetail,
   getPrivacyPreferences,
@@ -55,6 +56,25 @@ const pendingPractice: PracticeView = {
     },
   ],
 };
+
+it("shares only the displayed reference and ordered artwork IDs", async () => {
+  await createPracticeShare(
+    "https://example.test",
+    "token",
+    pendingPractice,
+    async (url, init) => {
+      assert.equal(
+        String(url),
+        "https://example.test/practices/session/shares",
+      );
+      assert.deepEqual(JSON.parse(String(init?.body)), {
+        expectedGlyphId: "glyph",
+        expectedArtworkIds: ["art"],
+      });
+      return Response.json({ id: "share" }, { status: 201 });
+    },
+  );
+});
 
 it("reconciles a lost switch response without repeating the mutation", async () => {
   const calls: string[] = [];

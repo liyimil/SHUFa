@@ -14,6 +14,7 @@ import {
 import { PrismaClient } from "../src/generated/prisma/client.js";
 import { resolvePublishedCharacter } from "../src/catalog/prisma-catalog.repository.js";
 import { PrismaPracticeRepository } from "../src/practice/prisma-practice.repository.js";
+import { PrismaPrivacyRepository } from "../src/privacy/prisma-privacy.repository.js";
 import { PrismaInsightsRepository } from "../src/insights/prisma-insights.repository.js";
 import { PrismaFeedbackRepository } from "../src/feedback/prisma-feedback.repository.js";
 import { BullPracticeAnalysisQueue } from "../src/practice/practice-analysis.queue.js";
@@ -1006,6 +1007,30 @@ async function testPracticeStructure() {
       where: { artworkId: artwork.id },
     });
     assert.equal(attempt.sessionId, practiceSession.id);
+    const privacy = new PrismaPrivacyRepository(prisma);
+    const consent = (allowPublicSharing) =>
+      privacy.updatePreferences(
+        userId,
+        { allowPublicSharing },
+        "privacy-v1",
+        new Date(),
+      );
+    const share = (hash, ids) =>
+      repo.createShare(
+        userId,
+        practiceSession.id,
+        hash,
+        new Date(Date.now() + 600000),
+        { glyphId: glyph.id, artworkIds: ids },
+      );
+    const firstHash = randomBytes(32).toString("hex");
+    assert.equal(await share(firstHash, [artwork.id]), null);
+    await consent(true);
+    assert.ok(await share(firstHash, [artwork.id]));
+    assert.equal(
+      (await repo.findPublicShare(firstHash, new Date()))?.attempts.length,
+      1,
+    );
     const repeatArtwork = await prisma.userArtwork.create({
       data: {
         userId,
@@ -1029,6 +1054,17 @@ async function testPracticeStructure() {
       [1, 2],
     );
     assert.deepEqual(repeated, repeat);
+    assert.equal(await repo.findPublicShare(firstHash, new Date()), null);
+    const repeatHash = randomBytes(32).toString("hex");
+    assert.equal(await share(repeatHash, [artwork.id]), null);
+    const sharedIds = [artwork.id, repeatArtwork.id];
+    assert.ok(await share(repeatHash, sharedIds));
+    await consent(false);
+    assert.equal(await repo.findPublicShare(repeatHash, new Date()), null);
+    await consent(true);
+    assert.equal(await repo.findPublicShare(repeatHash, new Date()), null);
+    const switchHash = randomBytes(32).toString("hex");
+    assert.ok(await share(switchHash, sharedIds));
     assert.equal(
       await prisma.practiceAttempt.count({
         where: { sessionId: practiceSession.id },
@@ -1222,6 +1258,11 @@ async function testPracticeStructure() {
       expected,
     );
     assert.equal(switched?.attempts[0]?.advice, null);
+    assert.equal(await repo.findPublicShare(switchHash, new Date()), null);
+    log(
+      "Share revocation on repeat, consent withdrawal and reference change",
+      "PASS",
+    );
     assert.equal(await prepare(), null);
     const previous = { glyphId: alternate.id, artworkIds };
     await repo.switchPracticeGlyph(

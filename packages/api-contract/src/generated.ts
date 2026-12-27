@@ -1829,6 +1829,11 @@ export interface components {
             imageUrl: string | null;
             workTitle: string;
         };
+        PracticeShareRequest: {
+            expectedArtworkIds: string[];
+            /** Format: uuid */
+            expectedGlyphId: string;
+        };
         PracticeView: {
             attempts: components["schemas"]["PracticeAttempt"][];
             character: string;
@@ -3837,7 +3842,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PracticeShareRequest"];
+            };
+        };
         responses: {
             /** @description 私密练习分享已创建。 */
             201: {

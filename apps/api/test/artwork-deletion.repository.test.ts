@@ -13,7 +13,10 @@ describe("PrismaPracticeRepository artwork deletion", () => {
     let revokedShares = 0;
     let artworkStatus: string | null = null;
     let clearedAdvice = 0;
+    const locks: string[] = [];
     const transaction = {
+      $queryRaw: async (parts: TemplateStringsArray) =>
+        locks.push(parts.join("?")),
       adviceReview: { deleteMany: () => Promise.resolve({ count: 1 }) },
       artworkAnalysis: { deleteMany: () => Promise.resolve({ count: 1 }) },
       artworkDeletionTask: {
@@ -69,11 +72,14 @@ describe("PrismaPracticeRepository artwork deletion", () => {
     assert.equal(result?.deletionId, deletionId);
     assert.equal(artworkStatus, "DELETION_PENDING");
     assert.equal(revokedShares, 1);
+    assert.match(locks[0]!, /FROM user_artworks .*FOR UPDATE/);
+    assert.match(locks[1]!, /FROM practice_sessions .*FOR UPDATE/);
     assert.equal(clearedAdvice, 1);
   });
 
   it("requeues a failed task with a new attempt without repeating logical deletion", async () => {
     const transaction = {
+      $queryRaw: async () => [],
       artworkDeletionTask: {
         updateMany: () => Promise.resolve({ count: 1 }),
       },

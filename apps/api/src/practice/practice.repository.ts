@@ -34,6 +34,7 @@ export interface PracticeRepository {
     sessionId: string,
     tokenHash: string,
     expiresAt: Date,
+    expected: { glyphId: string; artworkIds: string[] },
   ): Promise<{ id: string } | null>;
   completeArtworkDeletion(input: {
     attemptNumber: number;

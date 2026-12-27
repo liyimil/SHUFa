@@ -182,6 +182,10 @@ export class PrismaPracticeRepository implements PracticeRepository {
         });
         return existing ? mapPractice(existing) : null;
       }
+      await tx.shareLink.updateMany({
+        where: { sessionId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
       const updated = await tx.practiceSession.update({
         data: {
           attempts: {
@@ -433,21 +437,48 @@ export class PrismaPracticeRepository implements PracticeRepository {
     sessionId: string,
     tokenHash: string,
     expiresAt: Date,
+    expected: { glyphId: string; artworkIds: string[] },
   ) {
-    const session = await this.prisma.practiceSession.findFirst({
-      where: { id: sessionId, userId },
-      select: { id: true },
-    });
-    if (!session) return null;
-    return this.prisma.shareLink.create({
-      data: { expiresAt, sessionId, tokenHash, userId },
-      select: { id: true },
+    return this.prisma.$transaction(async (tx) => {
+      const consent = await tx.$queryRaw<
+        { user_id: string }[]
+      >`SELECT user_id FROM user_privacy_preferences WHERE user_id = ${userId}::uuid AND allow_public_sharing FOR UPDATE`;
+      if (!consent.length) return null;
+      await tx.$queryRaw`SELECT id FROM practice_sessions WHERE id = ${sessionId}::uuid AND user_id = ${userId}::uuid FOR UPDATE`;
+      const session = await tx.practiceSession.findFirst({
+        where: { id: sessionId, userId, selectedGlyphId: expected.glyphId },
+        select: {
+          attempts: {
+            where: { artwork: { status: "READY" } },
+            orderBy: { sequence: "asc" },
+            select: { artworkId: true },
+          },
+        },
+      });
+      if (
+        !session?.attempts.length ||
+        session.attempts.length !== expected.artworkIds.length ||
+        session.attempts.some(
+          (row, i) => row.artworkId !== expected.artworkIds[i],
+        )
+      )
+        return null;
+      return tx.shareLink.create({
+        data: { expiresAt, sessionId, tokenHash, userId },
+        select: { id: true },
+      });
     });
   }
 
   async findPublicShare(tokenHash: string, now: Date) {
     const share = await this.prisma.shareLink.findFirst({
-      where: { expiresAt: { gt: now }, revokedAt: null, tokenHash },
+      where: {
+        expiresAt: { gt: now },
+        revokedAt: null,
+        tokenHash,
+        user: { privacyPreference: { allowPublicSharing: true } },
+        session: { attempts: { some: { artwork: { status: "READY" } } } },
+      },
       select: { session: { select: practiceSelect } },
     });
     return share ? mapPractice(share.session) : null;
@@ -463,6 +494,8 @@ export class PrismaPracticeRepository implements PracticeRepository {
 
   async requestArtworkDeletion(userId: string, artworkId: string, now: Date) {
     return this.prisma.$transaction(async (transaction) => {
+      await transaction.$queryRaw`SELECT id FROM user_artworks WHERE id = ${artworkId}::uuid AND user_id = ${userId}::uuid FOR UPDATE`;
+      await transaction.$queryRaw`SELECT id FROM practice_sessions WHERE user_id = ${userId}::uuid AND id IN (SELECT session_id FROM practice_attempts WHERE artwork_id = ${artworkId}::uuid) FOR UPDATE`;
       const artwork = await transaction.userArtwork.findFirst({
         select: {
           deletionTask: {
@@ -891,6 +924,10 @@ export class PrismaPracticeRepository implements PracticeRepository {
         return null;
       if (current.selectedGlyph.id === glyph.id) return mapPractice(current);
       if (current.selectedGlyph.id !== expected.glyphId) return null;
+      await tx.shareLink.updateMany({
+        where: { sessionId, revokedAt: null },
+        data: { revokedAt: now },
+      });
       await tx.practiceAnalysisRun.deleteMany({
         where: { attempt: { sessionId } },
       });

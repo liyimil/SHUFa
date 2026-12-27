@@ -70,8 +70,9 @@ export class PracticeController {
   createShare(
     @CurrentUser() user: AuthenticatedUser,
     @Param("sessionId") sessionId: string,
+    @Body() body: Record<string, unknown>,
   ) {
-    return this.service.createShare(user.id, sessionId);
+    return this.service.createShare(user.id, sessionId, body);
   }
 
   @Delete("shares/:shareId")

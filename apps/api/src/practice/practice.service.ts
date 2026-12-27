@@ -286,26 +286,30 @@ export class PracticeService {
     return this.toView(result);
   }
 
-  async switchGlyph(
-    userId: string,
-    sessionId: string,
-    raw: Record<string, unknown>,
-  ): Promise<PracticeView> {
-    const artworkIds = raw.expectedArtworkIds;
+  private expectedSnapshot(raw: Record<string, unknown>) {
+    const artworkIds = raw?.expectedArtworkIds;
     if (
       !Array.isArray(artworkIds) ||
       !artworkIds.length ||
       new Set(artworkIds).size !== artworkIds.length
     )
       throw new BadRequestException({ code: "INVALID_PRACTICE_SNAPSHOT" });
+    return {
+      glyphId: uuid(raw.expectedGlyphId, "原范字"),
+      artworkIds: artworkIds.map((id) => uuid(id, "作品")),
+    };
+  }
+
+  async switchGlyph(
+    userId: string,
+    sessionId: string,
+    raw: Record<string, unknown>,
+  ): Promise<PracticeView> {
     const result = await this.repository.switchPracticeGlyph(
       userId,
       uuid(sessionId, "练习记录"),
       uuid(raw.glyphId, "范字"),
-      {
-        glyphId: uuid(raw.expectedGlyphId, "原范字"),
-        artworkIds: artworkIds.map((id) => uuid(id, "作品")),
-      },
+      this.expectedSnapshot(raw),
     );
     if (!result) {
       throw new BadRequestException({
@@ -438,7 +442,12 @@ export class PracticeService {
     return { glyphId, favorite: false };
   }
 
-  async createShare(userId: string, sessionId: string, now: Date = new Date()) {
+  async createShare(
+    userId: string,
+    sessionId: string,
+    raw: Record<string, unknown>,
+    now: Date = new Date(),
+  ) {
     await this.privacyService.assertPublicSharingAllowed(userId);
     const token = randomBytes(32).toString("base64url");
     const tokenHash = createHash("sha256").update(token).digest("hex");
@@ -448,6 +457,7 @@ export class PracticeService {
       uuid(sessionId, "练习记录"),
       tokenHash,
       expiresAt,
+      this.expectedSnapshot(raw),
     );
     if (!share) throw new NotFoundException({ code: "PRACTICE_NOT_FOUND" });
     const webBase = (

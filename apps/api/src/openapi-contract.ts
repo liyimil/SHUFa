@@ -738,6 +738,19 @@ const schemas: Record<string, SchemaObject> = {
     required: ["revoked", "shareId"],
     type: "object",
   },
+  PracticeShareRequest: {
+    properties: {
+      expectedGlyphId: { format: "uuid", type: "string" },
+      expectedArtworkIds: {
+        type: "array",
+        items: { format: "uuid", type: "string" },
+        minItems: 1,
+        uniqueItems: true,
+      },
+    },
+    required: ["expectedGlyphId", "expectedArtworkIds"],
+    type: "object",
+  },
   SwitchPracticeGlyphRequest: {
     properties: {
       expectedGlyphId: { format: "uuid", type: "string" },
@@ -1345,12 +1358,12 @@ export function enhanceOpenApiDocument(document: OpenAPIObject): OpenAPIObject {
   );
   setJsonRequest(switchGlyph, "SwitchPracticeGlyphRequest");
   setJsonResponse(switchGlyph, 200, "PracticeView", "参考范字已切换。");
-  setJsonResponse(
-    authenticatedWithUuid("PracticeController_createShare", "sessionId"),
-    201,
-    "ShareResult",
-    "私密练习分享已创建。",
+  const share = authenticatedWithUuid(
+    "PracticeController_createShare",
+    "sessionId",
   );
+  setJsonRequest(share, "PracticeShareRequest");
+  setJsonResponse(share, 201, "ShareResult", "私密练习分享已创建。");
   setJsonResponse(
     authenticatedWithUuid("PracticeController_revokeShare", "shareId"),
     200,

@@ -169,6 +169,7 @@ describe("PrismaCatalogRepository", () => {
       ) {
         return typeof tasks === "function" ? tasks(this) : Promise.all(tasks);
       },
+      shareLink: { updateMany: async () => ({ count: 0 }) },
       practiceSession: {
         create: async ({ data }: { data: { characterId: string } }) => {
           assert.equal(data.characterId, canonical.id);

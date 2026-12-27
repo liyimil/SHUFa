@@ -1242,7 +1242,10 @@ export default function App() {
       resetComparison();
       setPendingFavorite(null);
       setAlternatives(null);
-      setStatusMessage("已切换范字，结构提示将按新范字重新生成。");
+      setActiveShareId(null);
+      setStatusMessage(
+        "已切换范字，旧分享链接已撤销。结构提示将按新范字重新生成。",
+      );
     } catch {
       setAlternatives([]);
       setSwitchMessage(
@@ -1621,8 +1624,9 @@ export default function App() {
         setPractice(visiblePractice(updated));
         setCurrentArtworkSaved(true);
         setStatusMessage(
-          `第 ${updated.attempts.length} 次练习已保存，可以查看前后变化。`,
+          `第 ${updated.attempts.length} 次练习已保存。旧分享链接已撤销，如需分享请重新创建。`,
         );
+        setActiveShareId(null);
         return;
       }
       clearCatalog();
@@ -1789,7 +1793,7 @@ export default function App() {
       const share = await createPracticeShare(
         apiBaseUrl,
         accessToken,
-        practice.id,
+        practice,
       );
       if (
         deletingRef.current ||

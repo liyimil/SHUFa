@@ -444,6 +444,7 @@ describe("PracticeService", () => {
     const result = await service.createShare(
       "user-id",
       sessionId,
+      { expectedGlyphId: glyphId, expectedArtworkIds: [artworkId] },
       new Date("2026-07-18T00:00:00.000Z"),
     );
     const rawToken = result.url.split("/").at(-1) ?? "";
@@ -475,7 +476,14 @@ describe("PracticeService", () => {
       deniedPrivacy,
     );
 
-    await assert.rejects(() => service.createShare("user-id", sessionId, now));
+    await assert.rejects(() =>
+      service.createShare(
+        "user-id",
+        sessionId,
+        { expectedGlyphId: glyphId, expectedArtworkIds: [artworkId] },
+        now,
+      ),
+    );
   });
 
   it("revokes access and queues physical deletion without deleting in the API", async () => {

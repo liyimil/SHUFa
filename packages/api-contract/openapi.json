@@ -2554,6 +2554,28 @@
         ],
         "type": "object"
       },
+      "PracticeShareRequest": {
+        "properties": {
+          "expectedArtworkIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "expectedGlyphId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expectedGlyphId",
+          "expectedArtworkIds"
+        ],
+        "type": "object"
+      },
       "PracticeView": {
         "properties": {
           "attempts": {
@@ -6599,6 +6621,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PracticeShareRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "201": {
             "content": {

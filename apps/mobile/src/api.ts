@@ -613,13 +613,20 @@ export async function reorderFavoriteGroup(
 export async function createPracticeShare(
   apiBaseUrl: string,
   accessToken: string,
-  sessionId: string,
+  practice: PracticeView,
   fetcher: Fetcher = fetch,
 ): Promise<PracticeShareResult> {
   return requestJson(
-    `${normalizeApiBaseUrl(apiBaseUrl)}/practices/${encodeURIComponent(sessionId)}/shares`,
+    `${normalizeApiBaseUrl(apiBaseUrl)}/practices/${encodeURIComponent(practice.id)}/shares`,
     {
-      headers: { Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({
+        expectedGlyphId: practice.master.glyphId,
+        expectedArtworkIds: practice.attempts.map((row) => row.artworkId),
+      } satisfies operations["PracticeController_createShare"]["requestBody"]["content"]["application/json"]),
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
       method: "POST",
     },
     fetcher,
