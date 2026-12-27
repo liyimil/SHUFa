@@ -7,6 +7,9 @@ import {
   masterImageKey,
 } from "../src/catalog/prisma-catalog.repository.js";
 import { PrismaPracticeRepository } from "../src/practice/prisma-practice.repository.js";
+import { GlyphImageController } from "../src/catalog/glyph-image.controller.js";
+import { createHash } from "node:crypto";
+import { NotFoundException } from "@nestjs/common";
 
 const glyphRecord = {
   assets: [
@@ -270,6 +273,47 @@ describe("PrismaCatalogRepository", () => {
       },
     };
   }
+
+  it("checks rights before and after private reads, including checksum drift", async () => {
+    const glyph = master();
+    const crop = glyph.assets[0]!;
+    const bytes = Buffer.from("fixture");
+    crop.objectKey = `content/glyphs/${glyph.id}/glyph.webp`;
+    crop.checksum = createHash("sha256").update(bytes).digest("hex");
+    const rights = glyph.sourceAsset.rightsRecord;
+    rights.validFrom = null;
+    let reads = 0;
+    let revoke = false;
+    const controller = new GlyphImageController(
+      { glyph: { findUnique: async () => glyph } } as never,
+      {
+        readPrivateObject: async (key: string) => {
+          reads++;
+          assert.equal(key, crop.objectKey);
+          if (revoke) glyph.contentStatus = "ARCHIVED";
+          return bytes;
+        },
+      } as never,
+    );
+    const read = () => controller.image(glyph.id, "glyph.webp");
+    await assert.rejects(
+      controller.image(glyph.id, "source.webp"),
+      NotFoundException,
+    );
+    await assert.rejects(read, NotFoundException);
+    rights.maxPublicWidth = 500;
+    glyph.contentStatus = "NEEDS_REVIEW";
+    await assert.rejects(read, NotFoundException);
+    assert.equal(reads, 0);
+    glyph.contentStatus = "PUBLISHED";
+    assert.equal((await read()).getHeaders().type, "image/webp");
+    revoke = true;
+    await assert.rejects(read, NotFoundException);
+    revoke = false;
+    glyph.contentStatus = "PUBLISHED";
+    crop.checksum = "b".repeat(64);
+    await assert.rejects(read, NotFoundException);
+  });
 
   it("selects a permitted thumbnail at the exact width limit for catalog and practice", async () => {
     const glyph = master();

@@ -13,8 +13,6 @@ import type {
   PublishedGlyphDetail,
 } from "./catalog.types.js";
 
-const localPublicAssetBaseUrl = "http://localhost:9000/calligraphy-public";
-
 const publicAssets = {
   where: { kind: { in: ["GLYPH_CROP", "THUMBNAIL"] } },
   orderBy: [{ kind: "asc" }, { width: "desc" }, { id: "asc" }],
@@ -184,10 +182,10 @@ export type CatalogGlyphRecord = Prisma.GlyphGetPayload<{
   select: typeof catalogGlyphSelect;
 }>;
 
-function toPublicAssetUrl(objectKey: string): string {
-  const baseUrl = (
-    process.env.PUBLIC_ASSET_BASE_URL ?? localPublicAssetBaseUrl
-  ).replace(/\/$/, "");
+export function toPublicAssetUrl(objectKey: string): string {
+  const baseUrl =
+    (process.env.API_BASE_URL ?? "http://localhost:3001").replace(/\/$/, "") +
+    "/api/v1";
   const encodedPath = objectKey
     .split("/")
     .map((segment) => encodeURIComponent(segment))

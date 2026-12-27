@@ -6,7 +6,7 @@ const productionRequiredVariables = [
   "JWT_SECRET",
   "PHONE_HASH_PEPPER",
   "PUBLIC_WEB_URL",
-  "PUBLIC_ASSET_BASE_URL",
+  "API_BASE_URL",
   "REDIS_URL",
   "S3_BUCKET_PRIVATE",
   "S3_BUCKET_PUBLIC",
@@ -42,6 +42,11 @@ export function validateRuntimeConfiguration(
     }
   }
 
+  if (
+    (environment.S3_BUCKET_PRIVATE ?? "calligraphy-private") ===
+    (environment.S3_BUCKET_PUBLIC ?? "calligraphy-public")
+  )
+    throw new Error("Private and public buckets must be different.");
   if (environment.NODE_ENV !== "production") return;
 
   const missing = productionRequiredVariables.filter(
@@ -54,7 +59,7 @@ export function validateRuntimeConfiguration(
   }
 
   for (const name of [
-    "PUBLIC_ASSET_BASE_URL",
+    "API_BASE_URL",
     "PUBLIC_WEB_URL",
     "WEB_CACHE_INVALIDATION_URL",
   ] as const) {

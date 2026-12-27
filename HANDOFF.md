@@ -1,5 +1,9 @@
 # AI 辅助书法学习产品：完整 AI 交接文档
 
+> **范字存储切换（优先于下文历史记录）**：现为 82 项契约。新 Worker 将裁图写入私有桶，分析也从私有桶读取。API 通过 `/api/v1/content/glyphs/{glyphId}/glyph.webp` 或同目录 thumbnail.webp 返回已发布且当前许可允许的图，读前后校验权限、核对 SHA-256，禁止缓存。API 进程的 API_BASE_URL 必须是手机和浏览器可达的 Origin；Worker 可单独使用内部 Origin。
+>
+> 部署前暂停旧裁切任务，备份并按 glyph_assets 清点存量文件。先禁止旧公开桶匿名读取范字并清 CDN 缓存，按原键将核验过的裁图迁到私有桶，逐一比对尺寸、类型与摘要；非标准键、缺失或不匹配的文件隔离后重裁复审。不得复制用户作品或原帖到公开桶。同步升级 API 和 Worker，刷新 Web 目录缓存，复测未审、已发布、过期和下架链接；回滚时维持匿名拒绝。**代码不会迁移旧文件或修改云端策略**，迁移与存储审计未验收。旧公开链接可能已有客户端缓存。
+
 > 交接版本：2026-08-06
 > 仓库路径：`C:\Users\asus\Desktop\github\书法`  
 > 当前目标：完成《AI辅助书法学习产品-实施目标与任务拆解》中的阶段 0 技术验证和阶段 1 MVP  
@@ -381,30 +385,30 @@ Web 本地 `e2e` 会先生产构建，再由统一助手启动：Linux/CI 复制
 
 ### 7.1 已有模板和代码支持
 
-| 变量                                       | 消费方             | 用途                              | 本地模板                      |
-| ------------------------------------------ | ------------------ | --------------------------------- | ----------------------------- |
-| `NODE_ENV`、`APP_ENV`                      | 全局/API           | 环境和生产门禁                    | 有                            |
-| `API_PORT`                                 | API                | 默认 3001                         | 有                            |
-| `API_BASE_URL`                             | Worker、Web 服务端 | Worker 回调和 Web 访问 API Origin | 有                            |
-| `NEXT_PUBLIC_API_BASE_URL`                 | Web、Admin         | 浏览器 API 根路径/构建参数        | 有                            |
-| `EXPO_PUBLIC_API_BASE_URL`                 | Mobile             | App API 根路径                    | 有                            |
-| `DATABASE_URL`                             | API/Prisma         | PostgreSQL                        | 有                            |
-| `POSTGRES_DB/USER/PASSWORD`                | Compose            | 本地 PostgreSQL                   | 有，仅开发值                  |
-| `REDIS_URL`                                | API/Worker         | BullMQ 与 Redis                   | 有                            |
-| `JWT_SECRET`                               | API                | 用户和后台签名                    | 有占位，生产必须替换为 32+ 位 |
-| `PHONE_HASH_PEPPER`                        | API                | 手机号 HMAC 去标识化              | 有占位，生产必须独立替换      |
-| `ADMIN_ACCOUNTS_JSON`                      | API                | 后台账号、scrypt 哈希和角色       | 有无效占位；用哈希脚本生成    |
-| `INTERNAL_WORKER_TOKEN`                    | API/Worker         | 内部回调                          | 有占位，生产必须替换          |
-| `ARTWORK_DELETION_DELAY_SECONDS`           | API                | 物理删除延迟 0～2592000 秒        | 有，默认 0                    |
-| `WEB_CACHE_INVALIDATION_URL/TOKEN`         | API/Web            | 目录标签失效                      | 有占位 Token                  |
-| `PUBLIC_WEB_URL`                           | API/Web            | 分享链接和卡片 Origin             | 有                            |
-| `PUBLIC_ASSET_BASE_URL`                    | API                | 公开 Glyph/CDN Origin             | 有本地值，生产必须替换        |
-| `CORS_ORIGINS`                             | API                | 允许的 Web/Admin Origin           | 有本地值，生产必须明确配置    |
-| `S3_ENDPOINT/REGION/ACCESS_KEY/SECRET_KEY` | API/Worker         | S3 兼容存储                       | 有本地值                      |
-| `S3_BUCKET_PRIVATE/PUBLIC`                 | API/Worker         | 私有用户图/公开内容图             | 有                            |
-| `MINIO_ROOT_USER/PASSWORD`                 | Compose            | MinIO 管理账号                    | 有开发值                      |
-| `AI_SERVICE_URL`                           | Worker             | AI HTTP Origin                    | 有                            |
-| `WORKER_HTTP_TIMEOUT_MS`                   | Worker             | AI/API 请求截止时间，250～120000  | 有，默认 15000                |
+| 变量                                       | 消费方             | 用途                                  | 本地模板                       |
+| ------------------------------------------ | ------------------ | ------------------------------------- | ------------------------------ |
+| `NODE_ENV`、`APP_ENV`                      | 全局/API           | 环境和生产门禁                        | 有                             |
+| `API_PORT`                                 | API                | 默认 3001                             | 有                             |
+| `API_BASE_URL`                             | Worker、Web 服务端 | Worker 回调和 Web 访问 API Origin     | 有                             |
+| `NEXT_PUBLIC_API_BASE_URL`                 | Web、Admin         | 浏览器 API 根路径/构建参数            | 有                             |
+| `EXPO_PUBLIC_API_BASE_URL`                 | Mobile             | App API 根路径                        | 有                             |
+| `DATABASE_URL`                             | API/Prisma         | PostgreSQL                            | 有                             |
+| `POSTGRES_DB/USER/PASSWORD`                | Compose            | 本地 PostgreSQL                       | 有，仅开发值                   |
+| `REDIS_URL`                                | API/Worker         | BullMQ 与 Redis                       | 有                             |
+| `JWT_SECRET`                               | API                | 用户和后台签名                        | 有占位，生产必须替换为 32+ 位  |
+| `PHONE_HASH_PEPPER`                        | API                | 手机号 HMAC 去标识化                  | 有占位，生产必须独立替换       |
+| `ADMIN_ACCOUNTS_JSON`                      | API                | 后台账号、scrypt 哈希和角色           | 有无效占位；用哈希脚本生成     |
+| `INTERNAL_WORKER_TOKEN`                    | API/Worker         | 内部回调                              | 有占位，生产必须替换           |
+| `ARTWORK_DELETION_DELAY_SECONDS`           | API                | 物理删除延迟 0～2592000 秒            | 有，默认 0                     |
+| `WEB_CACHE_INVALIDATION_URL/TOKEN`         | API/Web            | 目录标签失效                          | 有占位 Token                   |
+| `PUBLIC_WEB_URL`                           | API/Web            | 分享链接和卡片 Origin                 | 有                             |
+| `API_BASE_URL`（API 进程）                 | API                | 客户端可达的 API Origin，不含 /api/v1 | 替代旧的 PUBLIC_ASSET_BASE_URL |
+| `CORS_ORIGINS`                             | API                | 允许的 Web/Admin Origin               | 有本地值，生产必须明确配置     |
+| `S3_ENDPOINT/REGION/ACCESS_KEY/SECRET_KEY` | API/Worker         | S3 兼容存储                           | 有本地值                       |
+| `S3_BUCKET_PRIVATE/PUBLIC`                 | API/Worker         | 私有用户图/公开内容图                 | 有                             |
+| `MINIO_ROOT_USER/PASSWORD`                 | Compose            | MinIO 管理账号                        | 有开发值                       |
+| `AI_SERVICE_URL`                           | Worker             | AI HTTP Origin                        | 有                             |
+| `WORKER_HTTP_TIMEOUT_MS`                   | Worker             | AI/API 请求截止时间，250～120000      | 有，默认 15000                 |
 
 生成后台密码：
 
@@ -444,7 +448,7 @@ DATABASE_URL
 INTERNAL_WORKER_TOKEN
 JWT_SECRET
 PHONE_HASH_PEPPER
-PUBLIC_ASSET_BASE_URL
+API_BASE_URL
 PUBLIC_WEB_URL
 REDIS_URL
 S3_BUCKET_PRIVATE

@@ -618,6 +618,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/content/glyphs/{glyphId}/{filename}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GlyphImageController_image"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events": {
         parameters: {
             query?: never;
@@ -3222,6 +3238,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CatalogGlyphResult"];
+                };
+            };
+        };
+    };
+    GlyphImageController_image: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 仅返回当前授权的已发布裁图 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": string;
                 };
             };
         };

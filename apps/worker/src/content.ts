@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 export const glyphCropQueueName = "content-glyph-crop-v1";
 
 export interface GlyphCropJob {
@@ -17,7 +19,7 @@ export interface GlyphCropDependencies {
   downloadObject(objectKey: string): Promise<Uint8Array>;
   fetcher: typeof fetch;
   internalToken: string;
-  uploadPublicObject(input: {
+  uploadPrivateCrop(input: {
     body: Uint8Array;
     checksum: string;
     objectKey: string;
@@ -70,7 +72,17 @@ export async function processGlyphCrop(
     throw new Error("Glyph crop response metadata is invalid.");
   }
   const body = new Uint8Array(await cropResponse.arrayBuffer());
-  await dependencies.uploadPublicObject({
+  if (
+    job.outputObjectKey !== `content/glyphs/${job.glyphId}/glyph.webp` ||
+    width !== job.bboxWidth ||
+    height !== job.bboxHeight ||
+    cropResponse.headers.get("content-type") !== "image/webp" ||
+    !body.length ||
+    body.length > 10 * 1024 * 1024 ||
+    createHash("sha256").update(body).digest("hex") !== checksum
+  )
+    throw new Error("Glyph crop does not match its job or checksum.");
+  await dependencies.uploadPrivateCrop({
     body,
     checksum,
     objectKey: job.outputObjectKey,

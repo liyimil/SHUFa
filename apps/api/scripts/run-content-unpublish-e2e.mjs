@@ -5,7 +5,8 @@ import {
 } from "@aws-sdk/client-s3";
 import { PrismaPg } from "@prisma/adapter-pg";
 import dotenv from "dotenv";
-import { randomBytes, scryptSync } from "node:crypto";
+import { createHash, randomBytes, scryptSync } from "node:crypto";
+import sharp from "sharp";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import net from "node:net";
@@ -26,7 +27,7 @@ const pnpmPrefix = process.env.npm_execpath ? [process.env.npm_execpath] : [];
 const cacheToken = randomBytes(32).toString("hex");
 const adminEmail = "unpublish-e2e@example.invalid";
 const adminPassword = randomBytes(24).toString("base64url");
-const publicBucket = process.env.S3_BUCKET_PUBLIC ?? "calligraphy-public";
+const privateBucket = process.env.S3_BUCKET_PRIVATE ?? "calligraphy-private";
 const children = [];
 const fixture = {};
 let invalidationProxy;
@@ -253,20 +254,24 @@ async function createFixture() {
     },
   });
   fixture.glyphId = glyph.id;
-  fixture.objectKey = `content-unpublish-e2e/${glyph.id}/glyph.webp`;
-  const image = Buffer.from(`generated-unpublish-fixture-${suffix}`);
+  fixture.objectKey = `content/glyphs/${glyph.id}/glyph.webp`;
+  const image = await sharp({
+    create: { width: 256, height: 256, channels: 3, background: "white" },
+  })
+    .webp()
+    .toBuffer();
   await s3.send(
     new PutObjectCommand({
       Body: image,
-      Bucket: publicBucket,
-      CacheControl: "public, max-age=86400",
+      Bucket: privateBucket,
+      CacheControl: "private, no-store",
       ContentType: "image/webp",
       Key: fixture.objectKey,
     }),
   );
   await prisma.glyphAsset.create({
     data: {
-      checksum: randomBytes(32).toString("hex"),
+      checksum: createHash("sha256").update(image).digest("hex"),
       glyphId: glyph.id,
       height: 256,
       kind: "GLYPH_CROP",
@@ -510,7 +515,10 @@ async function cleanup() {
   await stopChildren();
   if (fixture.objectKey) {
     await s3.send(
-      new DeleteObjectCommand({ Bucket: publicBucket, Key: fixture.objectKey }),
+      new DeleteObjectCommand({
+        Bucket: privateBucket,
+        Key: fixture.objectKey,
+      }),
     );
   }
   if (fixture.glyphId) {
@@ -563,6 +571,7 @@ async function main() {
   const apiEnvironment = {
     ...process.env,
     ADMIN_ACCOUNTS_JSON: encodedAdminAccounts(),
+    API_BASE_URL: apiOrigin,
     API_PORT: "3001",
     NODE_ENV: "development",
     WEB_CACHE_INVALIDATION_TOKEN: cacheToken,

@@ -74,7 +74,8 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
   const accessKeyId = process.env.S3_ACCESS_KEY;
   const secretAccessKey = process.env.S3_SECRET_KEY;
   const bucket = process.env.S3_BUCKET_PRIVATE ?? "calligraphy-private";
-  const publicBucket = process.env.S3_BUCKET_PUBLIC ?? "calligraphy-public";
+  if (bucket === (process.env.S3_BUCKET_PUBLIC ?? "calligraphy-public"))
+    throw new Error("Private and public buckets must be different.");
   const s3 = new S3Client({
     credentials:
       accessKeyId && secretAccessKey
@@ -147,12 +148,12 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
     (job) =>
       processGlyphCrop(job.data, {
         ...dependencies,
-        async uploadPublicObject(input) {
+        async uploadPrivateCrop(input) {
           await s3.send(
             new PutObjectCommand({
               Body: input.body,
-              Bucket: publicBucket,
-              CacheControl: "public, max-age=31536000, immutable",
+              Bucket: bucket,
+              CacheControl: "private, no-store",
               ContentType: "image/webp",
               Key: input.objectKey,
               Metadata: { sha256: input.checksum },
@@ -232,7 +233,7 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
         apiBaseUrl: dependencies.apiBaseUrl,
         async downloadMaster(objectKey) {
           const response = await s3.send(
-            new GetObjectCommand({ Bucket: publicBucket, Key: objectKey }),
+            new GetObjectCommand({ Bucket: bucket, Key: objectKey }),
           );
           if (!response.Body)
             throw new Error("Master glyph has no response body.");

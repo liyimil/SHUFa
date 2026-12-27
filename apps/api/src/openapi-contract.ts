@@ -1142,6 +1142,7 @@ export const typedClientOperationIds = [
   "WebIdentityController_verifySmsWebSession",
   "CatalogController_findGlyphs",
   "GlyphController_getDetail",
+  "GlyphImageController_image",
   "UploadController_createUpload",
   "UploadController_completeUpload",
   "UploadController_cancelUpload",

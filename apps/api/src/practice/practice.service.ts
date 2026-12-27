@@ -65,13 +65,7 @@ function reorderDirection(value: unknown): "UP" | "DOWN" {
   return value;
 }
 
-function publicAssetUrl(objectKey: string): string {
-  const base = (
-    process.env.PUBLIC_ASSET_BASE_URL ??
-    "http://localhost:9000/calligraphy-public"
-  ).replace(/\/$/, "");
-  return `${base}/${objectKey.split("/").map(encodeURIComponent).join("/")}`;
-}
+import { toPublicAssetUrl as publicAssetUrl } from "../catalog/prisma-catalog.repository.js";
 
 function validStructureMetrics(value: unknown): boolean {
   if (!value || typeof value !== "object") return false;

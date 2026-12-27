@@ -5710,6 +5710,29 @@
         "x-client-contract": true
       }
     },
+    "/api/v1/content/glyphs/{glyphId}/{filename}": {
+      "get": {
+        "operationId": "GlyphImageController_image",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "仅返回当前授权的已发布裁图"
+          }
+        },
+        "tags": [
+          "catalog"
+        ],
+        "x-client-contract": true
+      }
+    },
     "/api/v1/events": {
       "post": {
         "operationId": "InsightsController_track",

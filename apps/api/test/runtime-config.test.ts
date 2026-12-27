@@ -13,7 +13,7 @@ const validProductionEnvironment: NodeJS.ProcessEnv = {
   NODE_ENV: "production",
   PHONE_HASH_PEPPER: "phone-hash-pepper-that-is-long-and-random-123456",
   PUBLIC_WEB_URL: "https://calligraphy.example.com",
-  PUBLIC_ASSET_BASE_URL: "https://assets.example.com",
+  API_BASE_URL: "https://api.example.com",
   REDIS_URL: "redis://redis:6379",
   S3_BUCKET_PRIVATE: "private",
   S3_BUCKET_PUBLIC: "public",
@@ -24,6 +24,16 @@ const validProductionEnvironment: NodeJS.ProcessEnv = {
 };
 
 describe("runtime configuration", () => {
+  it("rejects a shared bucket for drafts and public objects", () => {
+    assert.throws(
+      () =>
+        validateRuntimeConfiguration({
+          ...validProductionEnvironment,
+          S3_BUCKET_PRIVATE: "public",
+        }),
+      /buckets must be different/,
+    );
+  });
   it("accepts an explicit production configuration", () => {
     assert.doesNotThrow(() =>
       validateRuntimeConfiguration(validProductionEnvironment),

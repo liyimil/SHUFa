@@ -395,7 +395,7 @@ async function testArtworkDeletion(artwork) {
 // ─── Task 3: glyph-crop ─────────────────────────────────────────────────────
 async function testGlyphCrop() {
   console.log(
-    "\n[3/5] glyph-crop (admin crop \u2192 AI crop \u2192 public upload \u2192 callback)",
+    "\n[3/5] glyph-crop (admin crop -> AI crop -> private storage -> callback)",
   );
   const queue = new Queue("content-glyph-crop-v1", { connection: redisConn() });
 
@@ -522,6 +522,40 @@ async function testGlyphCrop() {
       "Glyph status updated",
       "PASS",
       `contentStatus=${updatedGlyph.contentStatus}`,
+    );
+    assert.equal(updatedGlyph.contentStatus, "NEEDS_REVIEW");
+    const imageUrl = `${API_BASE}/${outputKey}`;
+    assert.equal((await fetch(imageUrl)).status, 404);
+    await assert.rejects(
+      S3.send(new HeadObjectCommand({ Bucket: PUBLIC_BUCKET, Key: outputKey })),
+      (error) => error.$metadata?.httpStatusCode === 404,
+    );
+    const stored = await S3.send(
+      new HeadObjectCommand({ Bucket: PRIVATE_BUCKET, Key: outputKey }),
+    );
+    assert.equal(stored.Metadata?.sha256, asset.checksum);
+    await prisma.glyph.update({
+      where: { id: glyphId },
+      data: { contentStatus: "PUBLISHED", publishedAt: new Date() },
+    });
+    const published = await fetch(imageUrl);
+    assert.equal(published.status, 200);
+    assert.match(published.headers.get("cache-control"), /no-store/);
+    assert.equal(
+      createHash("sha256")
+        .update(new Uint8Array(await published.arrayBuffer()))
+        .digest("hex"),
+      asset.checksum,
+    );
+    await prisma.rightsRecord.update({
+      where: { id: rights.id },
+      data: { validUntil: new Date(Date.now() - 60000) },
+    });
+    assert.equal((await fetch(imageUrl)).status, 404);
+    await new S3ObjectStorage().deletePrivateObject(outputKey);
+    log(
+      "Private crop gated by publication, checksum and current rights",
+      "PASS",
     );
 
     // Cleanup
@@ -768,12 +802,12 @@ async function testPracticeStructure() {
       },
     });
 
-    // 5d. Upload master glyph to public bucket + create glyph_asset
+    // 5d. Upload master glyph to private bucket + create glyph_asset
     const masterObjectKey = `content/glyphs/${glyph.id}/glyph.webp`;
     const masterImage = sourceImageFixture;
     await S3.send(
       new PutObjectCommand({
-        Bucket: PUBLIC_BUCKET,
+        Bucket: PRIVATE_BUCKET,
         Key: masterObjectKey,
         Body: masterImage,
         ContentType: "image/jpeg",
@@ -1350,7 +1384,7 @@ async function testPracticeStructure() {
     const revisedImage = await createFixtureImage(300, 300, 4);
     await S3.send(
       new PutObjectCommand({
-        Bucket: PUBLIC_BUCKET,
+        Bucket: PRIVATE_BUCKET,
         Key: masterObjectKey,
         Body: revisedImage,
         ContentType: "image/jpeg",

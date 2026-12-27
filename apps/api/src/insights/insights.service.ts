@@ -33,13 +33,7 @@ const maximumEventAgeMs = 7 * 24 * 60 * 60 * 1_000;
 const maximumFutureSkewMs = 5 * 60 * 1_000;
 const maximumFunnelWindowMs = 90 * 24 * 60 * 60 * 1_000;
 
-function publicAssetUrl(objectKey: string): string {
-  const base = (
-    process.env.PUBLIC_ASSET_BASE_URL ??
-    "http://localhost:9000/calligraphy-public"
-  ).replace(/\/$/, "");
-  return `${base}/${objectKey.split("/").map(encodeURIComponent).join("/")}`;
-}
+import { toPublicAssetUrl as publicAssetUrl } from "../catalog/prisma-catalog.repository.js";
 
 function validDate(value: unknown): Date | null {
   if (typeof value !== "string" || value.length > 40) return null;
