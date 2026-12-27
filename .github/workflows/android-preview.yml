@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/android-preview.yml"
       - "scripts/android-preview-smoke.sh"
+      - "scripts/android-draft-smoke.mjs"
       - "apps/mobile/**"
       - "packages/api-contract/**"
       - "pnpm-lock.yaml"
@@ -61,11 +62,18 @@ jobs:
           unzip -Z1 "$apk" | grep -Fx lib/x86_64/libreactnative.so
           cp "$apk" calligraphy-preview.apk
           sha256sum calligraphy-preview.apk | tee SHA256SUMS
-      - name: Cold start the exact preview APK on Android 35
+      - name: Cold start, crop, restore and discard a draft on Android 35
         timeout-minutes: 10
         env:
           PREVIEW_RUNNER: ${{ runner.environment }}
         run: bash scripts/android-preview-smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-draft-checks
+          path: draft-*.png
+          retention-days: 3
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: android-emulator-home

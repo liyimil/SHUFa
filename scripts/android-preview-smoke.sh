@@ -48,6 +48,7 @@ for _ in {1..12}; do
     fi
     device exec-out screencap -p > emulator-home.png
     test -s emulator-home.png
+    node scripts/android-draft-smoke.mjs
     exit 0
   fi
   sleep 1
