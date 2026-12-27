@@ -1823,9 +1823,18 @@ export default function App() {
 
   async function showGlyphDetail(): Promise<void> {
     if (!selectedGlyph || detailLoading) return;
+    setGlyphDetail(null);
     setDetailLoading(true);
     try {
-      setGlyphDetail(await fetchGlyphDetail(apiBaseUrl, selectedGlyph.id));
+      const detail = await fetchGlyphDetail(apiBaseUrl, selectedGlyph.id);
+      if (
+        detail.id !== selectedGlyph.id ||
+        detail.edition.id !== selectedGlyph.edition.id ||
+        detail.work.id !== selectedGlyph.work.id ||
+        detail.authenticityGrade !== selectedGlyph.authenticityGrade
+      )
+        throw new Error("范字版本已变化，请重新查字。");
+      setGlyphDetail(detail);
     } catch (error: unknown) {
       setStatusMessage(
         error instanceof Error ? error.message : "范字详情加载失败。",
@@ -3453,6 +3462,32 @@ export default function App() {
                     署名：{glyphDetail.rights.attributionText}
                   </Text>
                 ) : null}
+                {glyphDetail.sourceContext.nearby?.length ? (
+                  <View>
+                    <Text style={styles.glyphTitle}>同页邻字</Text>
+                    <Text style={styles.sourceText}>
+                      按原图中的距离排列，不代表原文次序。横滑查看更多。
+                    </Text>
+                    <ScrollView horizontal>
+                      {glyphDetail.sourceContext.nearby.map((item) => (
+                        <View key={item.id} style={styles.nearbyGlyph}>
+                          <Image
+                            accessibilityLabel={`同页范字：${item.character}`}
+                            resizeMode="contain"
+                            source={{ uri: item.image.url }}
+                            style={styles.glyphThumbnail}
+                          />
+                          <Text style={styles.glyphTitle}>
+                            {item.character}
+                          </Text>
+                          <Text style={styles.sourceText}>
+                            x={item.boundingBox.x} y={item.boundingBox.y}
+                          </Text>
+                        </View>
+                      ))}
+                    </ScrollView>
+                  </View>
+                ) : null}
                 <Text style={styles.sourceText}>
                   原帖档案图保持私有，仅显示审核后的单字图和位置数据。
                 </Text>
@@ -3879,6 +3914,12 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     height: 100,
     width: 100,
+  },
+  nearbyGlyph: {
+    alignItems: "center",
+    gap: 4,
+    marginRight: 12,
+    paddingVertical: 8,
   },
   missingImage: {
     alignItems: "center",

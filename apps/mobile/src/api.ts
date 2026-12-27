@@ -74,6 +74,7 @@ export interface GlyphDetail extends CatalogGlyph {
   character: string;
   publishedAt: string;
   sourceContext: {
+    nearby?: operations["GlyphController_getDetail"]["responses"][200]["content"]["application/json"]["sourceContext"]["nearby"];
     boundingBox: { height: number; width: number; x: number; y: number };
     pageLabel: string | null;
     sourceImage: { height: number; width: number };

@@ -345,16 +345,100 @@ export class PrismaCatalogRepository implements CatalogRepository {
   async findPublishedGlyphById(
     glyphId: string,
   ): Promise<PublishedGlyphDetail | null> {
+    const visible = publishedGlyphWhere(new Date());
     const glyph = await this.prisma.glyph.findFirst({
-      select: catalogGlyphSelect,
-      where: { ...publishedGlyphWhere(new Date()), id: glyphId },
+      select: {
+        ...catalogGlyphSelect,
+        sourceAsset: {
+          select: {
+            ...catalogGlyphSelect.sourceAsset.select,
+            glyphs: {
+              where: {
+                ...visible,
+                id: { not: glyphId },
+                publishedAt: { not: null },
+              },
+              select: {
+                id: true,
+                authenticityGrade: true,
+                scriptStyle: true,
+                character: { select: { value: true } },
+                bboxX: true,
+                bboxY: true,
+                bboxWidth: true,
+                bboxHeight: true,
+                assets: publicAssets,
+              },
+            },
+          },
+        },
+      },
+      where: { ...visible, id: glyphId },
     });
     if (!glyph?.publishedAt || !hasRequiredCredit(glyph)) return null;
+    // Same source file, credit category and script only. Distance is not reading order.
+    const source = glyph.sourceAsset;
+    const nearby = (source.glyphs ?? [])
+      .flatMap((row) => {
+        if (
+          row.id === glyph.id ||
+          row.authenticityGrade !== glyph.authenticityGrade ||
+          row.scriptStyle !== glyph.scriptStyle ||
+          row.bboxX < 0 ||
+          row.bboxY < 0 ||
+          row.bboxWidth <= 0 ||
+          row.bboxHeight <= 0 ||
+          row.bboxX + row.bboxWidth > source.width ||
+          row.bboxY + row.bboxHeight > source.height
+        )
+          return [];
+        const asset = publicAsset(
+          row.assets,
+          source.rightsRecord.maxPublicWidth,
+        );
+        if (!asset) return [];
+        const filename =
+          asset.kind === "GLYPH_CROP" ? "glyph.webp" : "thumbnail.webp";
+        if (asset.objectKey !== `content/glyphs/${row.id}/${filename}`)
+          return [];
+        const distance = Math.hypot(
+          row.bboxX - glyph.bboxX + (row.bboxWidth - glyph.bboxWidth) / 2,
+          row.bboxY - glyph.bboxY + (row.bboxHeight - glyph.bboxHeight) / 2,
+        );
+        return [
+          {
+            distance,
+            item: {
+              id: row.id,
+              character: row.character.value,
+              boundingBox: {
+                x: row.bboxX,
+                y: row.bboxY,
+                width: row.bboxWidth,
+                height: row.bboxHeight,
+              },
+              image: {
+                id: asset.id,
+                kind: asset.kind as GlyphImage["kind"],
+                width: asset.width,
+                height: asset.height,
+                url: toPublicAssetUrl(asset.objectKey),
+              },
+            },
+          },
+        ];
+      })
+      .sort(
+        (a, b) => a.distance - b.distance || a.item.id.localeCompare(b.item.id),
+      )
+      .slice(0, 6)
+      .map((row) => row.item);
     return {
       ...mapPublishedGlyph(glyph),
       character: glyph.character.value,
       publishedAt: glyph.publishedAt.toISOString(),
       sourceContext: {
+        nearby,
         boundingBox: {
           height: glyph.bboxHeight,
           width: glyph.bboxWidth,

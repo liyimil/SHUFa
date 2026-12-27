@@ -2095,6 +2095,13 @@ export interface components {
         };
         SourceContext: {
             boundingBox: components["schemas"]["SourceRectangle"];
+            nearby?: {
+                boundingBox: components["schemas"]["SourceRectangle"];
+                character: string;
+                /** Format: uuid */
+                id: string;
+                image: components["schemas"]["GlyphImage"];
+            }[];
             pageLabel: string | null;
             sourceImage: components["schemas"]["SourceImageSize"];
         };

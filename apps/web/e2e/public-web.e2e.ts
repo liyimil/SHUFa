@@ -130,6 +130,14 @@ test("查字、筛选并打开来源可追溯的范字详情", async ({ page }, 
   await expect(page.getByText("B · 拓本、摹本或授权版本")).toBeVisible();
   await expect(page.getByText("仅用于自动化测试的合成夹具")).toBeVisible();
   await expectNoAccessibilityViolations(page);
+  await page
+    .getByRole("region", { name: "同页邻字" })
+    .getByRole("link", { name: "水" })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "水 · 欧阳询" }),
+  ).toBeVisible();
+  await expect(page.getByRole("region", { name: "同页邻字" })).toHaveCount(0);
 });
 
 test("主动分享在同一 token 被撤销后立即失效", async ({ page, request }) => {

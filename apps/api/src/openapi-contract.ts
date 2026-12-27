@@ -986,6 +986,20 @@ const schemas: Record<string, SchemaObject> = {
   },
   SourceContext: {
     properties: {
+      nearby: {
+        type: "array",
+        maxItems: 6,
+        items: {
+          type: "object",
+          properties: {
+            id: { type: "string", format: "uuid" },
+            character: { type: "string" },
+            image: { $ref: "#/components/schemas/GlyphImage" },
+            boundingBox: { $ref: "#/components/schemas/SourceRectangle" },
+          },
+          required: ["id", "character", "image", "boundingBox"],
+        },
+      },
       boundingBox: { $ref: "#/components/schemas/SourceRectangle" },
       pageLabel: { nullable: true, type: "string" },
       sourceImage: { $ref: "#/components/schemas/SourceImageSize" },

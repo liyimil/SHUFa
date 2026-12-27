@@ -53,6 +53,12 @@ export interface PublishedGlyphDetail extends PublishedGlyph {
   character: string;
   publishedAt: string;
   sourceContext: {
+    nearby?: Array<{
+      id: string;
+      character: string;
+      image: GlyphImage;
+      boundingBox: { x: number; y: number; width: number; height: number };
+    }>;
     boundingBox: { height: number; width: number; x: number; y: number };
     pageLabel: string | null;
     sourceImage: { height: number; width: number };

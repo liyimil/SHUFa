@@ -3343,6 +3343,34 @@
           "boundingBox": {
             "$ref": "#/components/schemas/SourceRectangle"
           },
+          "nearby": {
+            "items": {
+              "properties": {
+                "boundingBox": {
+                  "$ref": "#/components/schemas/SourceRectangle"
+                },
+                "character": {
+                  "type": "string"
+                },
+                "id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "image": {
+                  "$ref": "#/components/schemas/GlyphImage"
+                }
+              },
+              "required": [
+                "id",
+                "character",
+                "image",
+                "boundingBox"
+              ],
+              "type": "object"
+            },
+            "maxItems": 6,
+            "type": "array"
+          },
           "pageLabel": {
             "nullable": true,
             "type": "string"

@@ -56,6 +56,7 @@ export interface GlyphDetail extends CatalogGlyph {
   character: string;
   publishedAt: string;
   sourceContext: {
+    nearby?: ContractGlyphDetail["sourceContext"]["nearby"];
     boundingBox: { height: number; width: number; x: number; y: number };
     pageLabel: string | null;
     sourceImage: { height: number; width: number };

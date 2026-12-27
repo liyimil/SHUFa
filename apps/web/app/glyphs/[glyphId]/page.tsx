@@ -145,6 +145,30 @@ export default async function GlyphDetailPage({
           <p className="privacy-note">
             原帖档案图保持私有；这里只公开经过审核的单字衍生图和可核验位置数据。
           </p>
+          {glyph.sourceContext.nearby?.length ? (
+            <section aria-label="同页邻字">
+              <h2>同页邻字</h2>
+              <p>按原图中的距离排列，不代表原文次序。选择单字查看出处。</p>
+              <div className="nearby-glyphs">
+                {glyph.sourceContext.nearby.map((item) => (
+                  <Link
+                    key={item.id}
+                    href={`/glyphs/${item.id}`}
+                    prefetch={false}
+                  >
+                    <img
+                      alt=""
+                      loading="lazy"
+                      src={item.image.url}
+                      width={96}
+                      height={96}
+                    />
+                    {item.character}
+                  </Link>
+                ))}
+              </div>
+            </section>
+          ) : null}
         </div>
       </article>
     </main>

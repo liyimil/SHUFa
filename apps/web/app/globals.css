@@ -334,6 +334,22 @@ h1 {
   font-size: clamp(2.5rem, 8vw, 5rem);
 }
 
+.nearby-glyphs {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.nearby-glyphs a {
+  display: grid;
+  gap: 6px;
+  text-align: center;
+  color: #77392e;
+}
+.nearby-glyphs img {
+  object-fit: contain;
+  background: #f5f0e7;
+  border-radius: 6px;
+}
 .privacy-note {
   color: #6d645c;
   font-family: system-ui, sans-serif;

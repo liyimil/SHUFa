@@ -59,6 +59,56 @@ const glyphRecord = {
 };
 
 describe("PrismaCatalogRepository", () => {
+  it("ranks only permitted same-source neighbors and never returns private paths", async () => {
+    const neighbor = (i: number) => ({
+      ...glyphRecord,
+      id: String(i),
+      bboxX: 120 + i * 30,
+      bboxWidth: 100,
+      bboxHeight: 100,
+      assets: [
+        {
+          ...glyphRecord.assets[0],
+          width: 100,
+          objectKey: `content/glyphs/${i}/glyph.webp`,
+        },
+      ],
+    });
+    const rows = [
+      { ...neighbor(0), assets: [{ ...neighbor(0).assets[0], width: 301 }] },
+      {
+        ...neighbor(0),
+        assets: [
+          { ...neighbor(0).assets[0], objectKey: "private/hidden.webp" },
+        ],
+      },
+      { ...neighbor(0), authenticityGrade: "C_MODERN_COPY" },
+      { ...neighbor(0), scriptStyle: "CURSIVE" },
+      { ...neighbor(0), bboxY: -1 },
+      ...[7, 5, 4, 1, 2, 3, 6].map(neighbor),
+    ];
+    const repo = new PrismaCatalogRepository({
+      glyph: {
+        findFirst: async ({ select }: { select: unknown }) => {
+          const nested = JSON.stringify(select);
+          assert.match(nested, /"contentStatus":"PUBLISHED"/);
+          assert.match(nested, /CLEARED_PUBLIC/);
+          return {
+            ...glyphRecord,
+            bboxWidth: 100,
+            bboxHeight: 100,
+            sourceAsset: { ...glyphRecord.sourceAsset, glyphs: rows },
+          };
+        },
+      },
+    } as never);
+    const detail = await repo.findPublishedGlyphById(glyphRecord.id);
+    assert.deepEqual(
+      detail?.sourceContext.nearby?.map((g) => g.id),
+      ["1", "2", "3", "4", "5", "6"],
+    );
+    assert.ok(!JSON.stringify(detail).includes("private/"));
+  });
   it("removes malformed legacy copy credits from results, filters and detail", async () => {
     const copy = {
       ...glyphRecord,

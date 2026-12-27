@@ -214,17 +214,37 @@ const server = createServer((request, response) => {
   }
   if (request.method === "GET" && url.pathname.startsWith("/api/v1/glyphs/")) {
     const glyphId = url.pathname.split("/").at(-1);
-    const glyph = allGlyphs.find((item) => item.id === glyphId);
+    const adjacentId = "77777777-1111-4111-8111-000000000000";
+    const adjacent = glyphId === adjacentId;
+    const glyph = adjacent
+      ? { ...glyphFixture("ouyang"), id: adjacentId }
+      : allGlyphs.find((item) => item.id === glyphId);
     if (!glyph) {
       json(response, 404, { code: "GLYPH_NOT_FOUND", message: "Not found" });
       return;
     }
     json(response, 200, {
       ...glyph,
-      character: "永",
+      character: adjacent ? "水" : "永",
       publishedAt: "2026-07-01T00:00:00.000Z",
       sourceContext: {
-        boundingBox: { height: 260, width: 240, x: 120, y: 180 },
+        nearby:
+          glyphId === glyphIds.ouyang
+            ? [
+                {
+                  id: adjacentId,
+                  character: "水",
+                  image: glyph.image,
+                  boundingBox: { height: 260, width: 240, x: 120, y: 480 },
+                },
+              ]
+            : [],
+        boundingBox: {
+          height: 260,
+          width: 240,
+          x: 120,
+          y: adjacent ? 480 : 180,
+        },
         pageLabel: "测试页 1",
         sourceImage: { height: 2000, width: 1600 },
       },
