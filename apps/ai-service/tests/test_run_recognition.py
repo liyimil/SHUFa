@@ -9,15 +9,17 @@ from PIL import Image, ImageDraw
 
 from calligraphy_ai.calibrate_recognition import Policy, SplitGroups, calibrate
 from calligraphy_ai.evaluate_recognition import Dataset, Label, Run, evaluate
-from calligraphy_ai.reference_matcher import Reference, ReferenceSet
+from calligraphy_ai.reference_matcher import Reference, ReferenceMatcher, ReferenceSet
 from calligraphy_ai.run_recognition import main, run_local
 
 
-def line(directory: Path, vertical: bool, offset: int) -> str:
-    canvas = Image.new("L", (256, 256), 255)
+def line(
+    directory: Path, vertical: bool, offset: int, *, light: bool = False, width: int = 256
+) -> str:
+    canvas = Image.new("L", (width, 256), 0 if light else 255)
     center = 128 + offset
     points = (center, 40, center, 216) if vertical else (40, center, 216, center)
-    ImageDraw.Draw(canvas).line(points, fill=0, width=18)
+    ImageDraw.Draw(canvas).line(points, fill=255 if light else 0, width=18)
     buffer = BytesIO()
     canvas.save(buffer, format="PNG")
     data = buffer.getvalue()
@@ -67,6 +69,28 @@ def test_offline_shape_ranking_deduplicates_and_abstains(tmp_path: Path) -> None
     filtered, _ = run_local(dataset, tmp_path, bank)
     assert filtered.model_version != run.model_version
     assert [c.character for p in filtered.predictions for c in p.candidates] == ["一"]
+
+
+def test_reviewed_light_ink_matches_dark_queries_without_padding_artifacts(tmp_path: Path) -> None:
+    bank = reference_set(tmp_path)
+    legacy = bank.model_copy(update={"references": sorted(bank.references, key=lambda r: r.sha256)})
+    old_json = legacy.model_dump_json(exclude={"references": {"__all__": {"ink"}}})
+    old_version = "shape-v1-" + hashlib.sha256(old_json.encode()).hexdigest()
+    assert ReferenceMatcher(bank, tmp_path, set()).version == old_version
+    row = bank.references[0]
+    with pytest.raises(ValueError):
+        Reference.model_validate({**row.model_dump(), "ink": "auto"})
+    row.sha256 = line(tmp_path, True, 0, light=True, width=240)
+    with pytest.raises(ValueError, match="Invalid reference foreground"):
+        ReferenceMatcher(bank, tmp_path, set())
+    row.ink = "light"
+    matcher = ReferenceMatcher(bank, tmp_path, set())
+    query = line(tmp_path, True, -8, width=240)
+    assert matcher.predict((tmp_path / query).read_bytes())[0].character == "丨"
+    assert hashlib.sha256((tmp_path / row.sha256).read_bytes()).hexdigest() == row.sha256
+    duplicate = line(tmp_path, True, 0, width=240)
+    with pytest.raises(ValueError, match="Duplicate normalized pixels"):
+        matcher.predict((tmp_path / duplicate).read_bytes())
 
 
 def test_reference_permissions_and_disjoint_inputs(tmp_path: Path) -> None:

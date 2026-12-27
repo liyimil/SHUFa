@@ -85,8 +85,13 @@ class StructureComparison(BaseModel):
     user: StructureMetrics
 
 
-def _normalize_grayscale(image_bytes: bytes) -> tuple[np.ndarray, NormalizationTransform]:
+def _normalize_grayscale(
+    image_bytes: bytes, *, light_ink: bool = False
+) -> tuple[np.ndarray, NormalizationTransform]:
     grayscale = _decode_grayscale(image_bytes)
+    # Invert only the decoded source, before resizing and adding white padding.
+    if light_ink:
+        grayscale = np.bitwise_not(grayscale)
     source_height, source_width = grayscale.shape
     scale = min(CANVAS_SIZE / source_width, CANVAS_SIZE / source_height)
     target_width = max(1, min(CANVAS_SIZE, round(source_width * scale)))

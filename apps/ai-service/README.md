@@ -123,6 +123,8 @@ uv run python -m calligraphy_ai.run_recognition D:\evaluation\labels.json D:\eva
 uv run python -m calligraphy_ai.run_recognition D:\evaluation\labels.json D:\evaluation\images D:\evaluation\shape-01.json --references D:\evaluation\references.json
 ```
 
+逐张核对参考图的字色：浅底深字使用 `"ink": "dark"`（默认，旧清单版本摘要不变），深底浅字拓本使用 `"ink": "light"`。不按作品名称猜测，混合底色或字色不明的图片暂不纳入。清单仍登记原文件的 SHA-256，程序仅在内存中对浅字参考图先反色再缩放补白。字色标注纳入版本摘要；规范化后像素完全相同的异文件会被拒绝，不能将同一字形反色后用作独立测试样本。此选项只适用于离线参考库，不改变用户照片、馆藏原图或线上结构测量。
+
 仅此参数启用实验匹配器。以墨迹外框等比例居中，转成 32×32 墨量特征，按余弦相似度排序，每字取最高分，最多返回五个不同汉字。异常前景或没有达到阈值的候选时拒识。报告的 `score_kind=cosine_similarity` 表示候选中的 `confidence` 是相似度，**不是正确概率**。版本摘要绑定参考清单、标签和阈值。串行耗时不含参考库加载。此版本不作为线上模型，不改 FastAPI 的降级行为。几何夹具只验证算法流程，不作为真实书法识别成绩。
 
 ### 独立选阈值与留出测试

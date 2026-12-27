@@ -2,7 +2,7 @@
 
 import hashlib
 from pathlib import Path
-from typing import Self
+from typing import Literal, Self
 
 import cv2
 import numpy as np
@@ -30,6 +30,7 @@ class Reference(Record):
     character: Han
     reviewed: bool
     training_authorized: bool
+    ink: Literal["dark", "light"] = "dark"
 
     @model_validator(mode="after")
     def check_rights(self) -> Self:
@@ -44,8 +45,10 @@ class ReferenceSet(Record):
     minimum_similarity: float = Field(ge=0, le=1)
 
 
-def descriptor(image: bytes, pixel_sources: dict[bytes, str] | None = None) -> np.ndarray | None:
-    canvas, _ = _normalize_grayscale(image)
+def descriptor(
+    image: bytes, pixel_sources: dict[bytes, str] | None = None, *, light_ink: bool = False
+) -> np.ndarray | None:
+    canvas, _ = _normalize_grayscale(image, light_ink=light_ink)
     if pixel_sources is not None:
         # Hash the actual model input, not the centered descriptor: distinct
         # strokes may legitimately have the same translation-invariant features.
@@ -85,13 +88,18 @@ class ReferenceMatcher:
             raise ValueError("At least two distinct labels required")
         vectors = []
         for row in rows:
-            vector = descriptor(read_image(directory, row.sha256), self.pixel_sources)
+            vector = descriptor(
+                read_image(directory, row.sha256), self.pixel_sources, light_ink=row.ink == "light"
+            )
             if vector is None:
                 raise ValueError("Invalid reference foreground")
             vectors.append(vector)
         self.matrix = np.stack(vectors)
         self.minimum = bank.minimum_similarity
-        payload = bank.model_copy(update={"references": rows}).model_dump_json()
+        # Keep existing dark-only model fingerprints stable; bind light ink to its row.
+        payload = bank.model_copy(update={"references": rows}).model_dump_json(
+            exclude_defaults=True
+        )
         self.version = "shape-v1-" + hashlib.sha256(payload.encode()).hexdigest()
 
     def predict(self, image: bytes) -> list[Candidate]:
