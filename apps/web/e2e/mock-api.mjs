@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import process from "node:process";
 import { URL } from "node:url";
 
@@ -111,17 +112,21 @@ function catalogResponse(url) {
   };
 }
 
-function shareFixture() {
+const sharp = createRequire(new URL("../../api/package.json", import.meta.url))(
+  "sharp",
+);
+const preview = await sharp(syntheticTestImage).jpeg().toBuffer();
+function shareFixture(token) {
   return {
     attempts: [
       {
         date: "2026-07-20",
-        imageUrl: `http://${host}:${port}/assets/attempt-one.png`,
+        imageUrl: `/shares/${token}/images/1`,
         sequence: 1,
       },
       {
         date: "2026-07-21",
-        imageUrl: `http://${host}:${port}/assets/attempt-two.png`,
+        imageUrl: `/shares/${token}/images/2`,
         sequence: 2,
       },
     ],
@@ -233,7 +238,12 @@ const server = createServer((request, response) => {
       json(response, 404, { code: "SHARE_NOT_FOUND", message: "Not found" });
       return;
     }
-    const share = shareFixture();
+    if (parts[5] === "images") {
+      response.writeHead(200, { "content-type": "image/jpeg" });
+      response.end(preview);
+      return;
+    }
+    const share = shareFixture(token);
     json(
       response,
       200,

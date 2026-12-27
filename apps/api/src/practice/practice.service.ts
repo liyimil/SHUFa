@@ -1,4 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
+import sharp from "sharp";
+import { MAX_ARTWORK_PIXELS } from "../upload/image-validation.js";
 
 import {
   BadRequestException,
@@ -479,17 +481,44 @@ export class PracticeService {
         calligrapherName: record.master.calligrapherName,
         workTitle: record.master.workTitle,
       },
-      attempts: await Promise.all(
-        record.attempts.map(async (attempt) => ({
-          date: attempt.createdAt.toISOString().slice(0, 10),
-          sequence: attempt.sequence,
-          imageUrl: await this.objectStorage.createDownloadUrl({
-            expiresInSeconds: 5 * 60,
-            objectKey: attempt.objectKey,
-          }),
-        })),
-      ),
+      attempts: record.attempts.map((attempt) => ({
+        date: attempt.createdAt.toISOString().slice(0, 10),
+        sequence: attempt.sequence,
+        imageUrl: new URL(
+          `/shares/${token}/images/${attempt.sequence}`,
+          process.env.PUBLIC_WEB_URL ?? "http://localhost:3000",
+        ).href,
+      })),
     };
+  }
+
+  async getPublicShareImage(token: string, sequence: string) {
+    const missing = () => new NotFoundException({ code: "SHARE_NOT_FOUND" });
+    if (!/^[1-9]\d{0,9}$/.test(sequence)) throw missing();
+    const lookup = async () => {
+      const record = await this.findPublicShareRecord(token, new Date());
+      const attempt = record.attempts.find(
+        (row) => row.sequence === Number(sequence),
+      );
+      if (!attempt) throw missing();
+      return attempt;
+    };
+    const attempt = await lookup();
+    const limit = 10 * 1024 * 1024;
+    const bytes = await this.objectStorage.readPrivateObject(
+      attempt.objectKey,
+      limit,
+    );
+    if (!bytes.length || bytes.length > limit) throw missing();
+    const image = await sharp(bytes, { limitInputPixels: MAX_ARTWORK_PIXELS })
+      .autoOrient()
+      .resize(1600, 1600, { fit: "inside", withoutEnlargement: true })
+      .flatten({ background: "white" })
+      .jpeg({ quality: 88 })
+      .toBuffer();
+    // Do not release bytes if consent changed while storage or rendering was busy.
+    if ((await lookup()).artworkId !== attempt.artworkId) throw missing();
+    return image;
   }
 
   async getPublicShareSummary(token: string, now: Date = new Date()) {

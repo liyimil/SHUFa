@@ -1163,6 +1163,7 @@ export const typedClientOperationIds = [
   "FeedbackController_submit",
   "FeedbackController_list",
   "PublicShareController_getShare",
+  "PublicShareController_getShareImage",
   "PublicShareController_getShareSummary",
   ...adminOperationContracts.map(({ operationId }) => operationId),
 ] as const;
@@ -1517,6 +1518,17 @@ export function enhanceOpenApiDocument(document: OpenAPIObject): OpenAPIObject {
     setJsonResponse(operation, 200, schemaName, description);
   }
 
+  const image = findOperation(document, "PublicShareController_getShareImage");
+  setPathParameter(image, "token", {
+    pattern: "^[A-Za-z0-9_-]{40,60}$",
+    type: "string",
+  });
+  setPathParameter(image, "sequence", { type: "integer", minimum: 1 });
+  image.responses ??= {};
+  image.responses[200] = {
+    description: "已核验授权的练习预览图",
+    content: { "image/jpeg": { schema: { type: "string", format: "binary" } } },
+  };
   for (const contract of adminOperationContracts) {
     const operation = findOperation(document, contract.operationId);
     if (contract.secured) operation.security = [{ bearer: [] }];

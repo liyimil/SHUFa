@@ -18,16 +18,22 @@ function operations() {
 describe("generated OpenAPI contract", () => {
   it("tracks every Nest public operation with a stable operation id", () => {
     const all = operations();
-    assert.equal(all.length, 80);
-    assert.equal(new Set(all.map(({ operationId }) => operationId)).size, 80);
+    assert.equal(all.length, 81);
+    assert.equal(new Set(all.map(({ operationId }) => operationId)).size, 81);
   });
 
   it("provides response schemas for every client operation", () => {
     const typed = operations().filter(
       (operation) => operation["x-client-contract"] === true,
     );
-    assert.equal(typed.length, 80);
+    assert.equal(typed.length, 81);
     for (const operation of typed) {
+      if (operation.operationId === "PublicShareController_getShareImage") {
+        assert.deepEqual(operation.responses[200].content, {
+          "image/jpeg": { schema: { type: "string", format: "binary" } },
+        });
+        continue;
+      }
       assert.ok(
         Object.values(operation.responses).some((response) => {
           return Object.values(response.content ?? {}).some(({ schema }) =>

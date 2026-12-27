@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import dotenv from "dotenv";
 import path from "node:path";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 const __dirname = import.meta.dirname;
 dotenv.config({ path: path.resolve(__dirname, "../../../.env") });
 
@@ -1038,7 +1038,8 @@ async function testPracticeStructure() {
         new Date(Date.now() + 600000),
         { glyphId: glyph.id, artworkIds: ids },
       );
-    const firstHash = randomBytes(32).toString("hex");
+    const firstToken = randomBytes(32).toString("base64url");
+    const firstHash = createHash("sha256").update(firstToken).digest("hex");
     assert.equal(await share(firstHash, [artwork.id]), null);
     await consent(true);
     assert.ok(await share(firstHash, [artwork.id]));
@@ -1046,6 +1047,16 @@ async function testPracticeStructure() {
       (await repo.findPublicShare(firstHash, new Date()))?.attempts.length,
       1,
     );
+    const previewUrl = `${API_BASE}/shares/${firstToken}/images/1`;
+    const preview = await fetch(previewUrl, { redirect: "error" });
+    assert.equal(preview.status, 200);
+    assert.equal(preview.headers.get("content-type"), "image/jpeg");
+    assert.match(preview.headers.get("cache-control") ?? "", /no-store/);
+    const metadata = await sharp(
+      Buffer.from(await preview.arrayBuffer()),
+    ).metadata();
+    assert.equal(metadata.format, "jpeg");
+    assert.equal(metadata.exif, undefined);
     const repeatArtwork = await prisma.userArtwork.create({
       data: {
         userId,
@@ -1070,6 +1081,10 @@ async function testPracticeStructure() {
     );
     assert.deepEqual(repeated, repeat);
     assert.equal(await repo.findPublicShare(firstHash, new Date()), null);
+    const blocked = await fetch(previewUrl, { redirect: "error" });
+    assert.equal(blocked.status, 404);
+    assert.match(blocked.headers.get("cache-control") ?? "", /no-store/);
+    log("Share image from private storage rejected after repeat", "PASS");
     const repeatHash = randomBytes(32).toString("hex");
     assert.equal(await share(repeatHash, [artwork.id]), null);
     const sharedIds = [artwork.id, repeatArtwork.id];

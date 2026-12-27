@@ -769,10 +769,23 @@ describe("application HTTP boundary", () => {
         {
           date: "2026-07-18",
           sequence: 1,
-          imageUrl: "https://storage.example/download",
+          imageUrl: new URL(`/shares/${shareToken}/images/1`, share.body.url)
+            .href,
         },
       ],
     });
+    const imagePath = `/api/v1/shares/${shareToken}/images/1`;
+    const preview = await request(app.getHttpServer())
+      .get(imagePath)
+      .expect("Content-Type", "image/jpeg")
+      .expect("Cache-Control", "private, no-store")
+      .expect(200);
+    const metadata = await sharp(preview.body).metadata();
+    assert.equal(metadata.width, 256);
+    assert.equal(metadata.exif, undefined);
+    await request(app.getHttpServer())
+      .get(imagePath + "2")
+      .expect(404);
     const shareSummary = await request(app.getHttpServer())
       .get(`/api/v1/shares/${shareToken}/summary`)
       .expect("Cache-Control", "private, no-store")
@@ -801,6 +814,7 @@ describe("application HTTP boundary", () => {
       .expect("Cache-Control", "private, no-store")
       .expect(404);
 
+    await request(app.getHttpServer()).get(imagePath).expect(404);
     const shareBeforeDeletion = await request(app.getHttpServer())
       .post(`/api/v1/practices/${practiceSessionId}/shares`)
       .send({

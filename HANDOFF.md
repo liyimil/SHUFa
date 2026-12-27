@@ -93,6 +93,7 @@ M2-04、M2-16、M2-14、三端错误追踪、App 离线草稿、App 内精确框
 - 恢复边界：首次练习和复练沿用本机草稿，PENDING 绑定请求、用户和 API 地址，复练另存 practiceId、expectedGlyphId；重启后用户继续时先读取原练习，记录或范字编号不符、无法取得、旧版缺少范字编号时均不继续传输或自动改为首次练习。进度写入满 24 小时后下次恢复时清除，质检终态标记 SUBMITTED 后下次启动清除。放弃草稿不删除云端作品。PUT 中途、进度写盘前被杀或写盘失败不保证跨重启恢复。移动端测试含模拟两次重启，尚未完成联网真机强退验证。
 - 安卓离线预览：[e825cb2 构建](https://github.com/liyimil/SHUFa/actions/runs/51957569557) 已在 Android 35 模拟器冷启动并检查首页，截图与 APK 分别位于本机 build/android-preview/51957569557-screen/emulator-home.png 和 build/android-preview/51957569557/calligraphy-preview.apk。APK SHA-256 为 D7AD8E093761296AD51DEF02B35E57F7CED82C6451C54ECECBC6BB6DB82C7CC6。只验证离线首页和取图入口，未验证实体手机、实拍和联网。
 - 分享接口升级：POST /practices/:sessionId/shares 必传 expectedGlyphId 和按练习顺序排列的 expectedArtworkIds，缺少快照的旧客户端不能新建链接。同步升级 API 与联网客户端，停用旧写入进程。创建时锁定用户授权和练习，读取时复核授权；追加复练、改换范字、删除作品或撤回公开授权会撤销相关链接。已有旧链接无法还原最初分享范围，部署前由负责人评估是否批量撤销；本次未批量修改历史数据。已签发的图片地址仍有过期窗口。
+- 分享预览须同时部署 Web 和 API。/shares/{token}/images/{sequence} 经 Web 转发到 API，返回去元数据 JPEG，不签发公开存储链接。禁缓存、禁止日志记录令牌。验收：同地址撤销前 200、撤销后 404；已下载副本无法收回。
 - 换范字接口升级：PATCH /practices/:sessionId/glyph 需要新 glyphId、原 expectedGlyphId 和按展示顺序排列的 expectedArtworkIds；联网客户端和 API 配套发布。持有练习行锁时检查作品列表和原范字，旧页面不能覆盖另一端的新选择或清除新增作品的建议。列表一致且已是目标范字时只返回当前状态，不重置分析。旧版请求缺少快照时拒绝写入。
 - 复练接口升级：联网客户端和 API 配套发布，POST /practices/:sessionId/attempts 必传 artworkId 和 expectedGlyphId。持有练习行锁后核对当前范字，防止恢复后到提交前发生换字。真机复测：另一设备分别在断网期间、质检后确认前切换范字，均不应追加次数；重新打开练习核对新范字再选图。
 - 复练真机验收：重复上述两种断网操作，恢复后检查原字、范字及练习编号，确认后只追加一次。另测首次保存成功但收藏响应丢失：应显示已保存，点击“重试收藏范字”只重试收藏，不新增练习；此按钮状态仅保留在当前进程中。

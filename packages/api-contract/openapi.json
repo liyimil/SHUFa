@@ -6844,6 +6844,49 @@
         "x-client-contract": true
       }
     },
+    "/api/v1/shares/{token}/images/{sequence}": {
+      "get": {
+        "operationId": "PublicShareController_getShareImage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{40,60}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sequence",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "已核验授权的练习预览图"
+          }
+        },
+        "summary": "按分享权限获取指定顺序的练习预览图",
+        "tags": [
+          "shares"
+        ],
+        "x-client-contract": true
+      }
+    },
     "/api/v1/shares/{token}/summary": {
       "get": {
         "operationId": "PublicShareController_getShareSummary",

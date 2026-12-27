@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import sharp from "sharp";
 
 import type { ObjectStorage } from "../src/upload/object-storage.js";
 import type { PracticeRepository } from "../src/practice/practice.repository.js";
@@ -113,7 +114,7 @@ class MemoryPracticeRepository implements PracticeRepository {
   findOwnedPractice() {
     return Promise.resolve(record);
   }
-  findPublicShare() {
+  findPublicShare(): Promise<PracticeRecord | null> {
     return Promise.resolve(record);
   }
   listPractices() {
@@ -211,7 +212,7 @@ class MemoryStorage implements ObjectStorage {
   headPrivateObject() {
     return Promise.resolve(null);
   }
-  readPrivateObject() {
+  readPrivateObject(): Promise<Buffer> {
     return Promise.reject(new Error("not used"));
   }
 }
@@ -250,6 +251,32 @@ describe("PracticeService", () => {
       if (previousToken === undefined) delete process.env.INTERNAL_WORKER_TOKEN;
       else process.env.INTERNAL_WORKER_TOKEN = previousToken;
     }
+  });
+
+  it("withholds the preview when sharing is revoked during object retrieval", async () => {
+    const repository = new MemoryPracticeRepository();
+    const storage = new MemoryStorage();
+    let revoked = false;
+    repository.findPublicShare = async () => (revoked ? null : record);
+    storage.readPrivateObject = async () => {
+      revoked = true;
+      return sharp({
+        create: { width: 8, height: 8, channels: 3, background: "white" },
+      })
+        .png()
+        .toBuffer();
+    };
+    const service = new PracticeService(
+      repository,
+      storage,
+      new MemoryPracticeQueue(),
+      new MemoryArtworkDeletionQueue(),
+      allowingPrivacyService,
+    );
+    await assert.rejects(service.getPublicShareImage("a".repeat(43), "1"), {
+      status: 404,
+    });
+    assert.equal(revoked, true);
   });
 
   it("returns a public share summary without signing user artwork URLs", async () => {

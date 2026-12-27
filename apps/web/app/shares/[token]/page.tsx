@@ -95,7 +95,7 @@ export default async function SharePage({ params }: SharePageProps) {
       <section aria-label="练习前后记录" className="attempt-grid">
         {share.attempts.map((attempt) => (
           <article className="glyph-card" key={attempt.sequence}>
-            {/* Signed URLs expire quickly and are emitted only for an active share. */}
+            {/* Each preview request rechecks the public share. */}
             <img
               alt={`第 ${attempt.sequence} 次“${share.character}”字练习`}
               className="glyph-image"

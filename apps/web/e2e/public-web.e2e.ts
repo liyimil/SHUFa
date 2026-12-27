@@ -133,7 +133,7 @@ test("查字、筛选并打开来源可追溯的范字详情", async ({ page }, 
 });
 
 test("主动分享在同一 token 被撤销后立即失效", async ({ page, request }) => {
-  const token = "e2e-active-share";
+  const token = "e2e-active-share".repeat(3);
   const preview = async () => {
     const card = await request.get(`/shares/${token}/opengraph-image`);
     expect(card.status()).toBe(200);
@@ -146,6 +146,11 @@ test("主动分享在同一 token 被撤销后立即失效", async ({ page, requ
   expect(initial?.headers()["cache-control"]).toContain("no-store");
   expect(initial?.headers()["referrer-policy"]).toBe("no-referrer");
   const activeCard = await preview();
+  const imagePath = `/shares/${token}/images/1`;
+  const image = await request.get(imagePath);
+  expect(image.status()).toBe(200);
+  expect(image.headers()["cache-control"]).toContain("no-store");
+  expect(image.headers()["content-type"]).toBe("image/jpeg");
 
   await expect(
     page.getByRole("heading", { level: 1, name: "永" }),
@@ -163,6 +168,7 @@ test("主动分享在同一 token 被撤销后立即失效", async ({ page, requ
   const revoked = await page.reload();
   expect(revoked?.headers()["cache-control"]).toContain("no-store");
   const revokedCard = await preview();
+  expect((await request.get(imagePath)).status()).toBe(404);
   expect(revokedCard.equals(activeCard)).toBe(false);
   expect(revokedCard.equals(await preview())).toBe(true);
 

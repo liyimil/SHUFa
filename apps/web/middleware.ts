@@ -104,6 +104,6 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|_next/data|favicon.ico|icon.svg|api/internal).*)",
+    "/((?!_next/static|_next/image|_next/data|favicon.ico|icon.svg|api/internal|shares/).*)",
   ],
 };
