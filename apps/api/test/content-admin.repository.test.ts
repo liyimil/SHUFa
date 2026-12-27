@@ -681,6 +681,84 @@ describe("PrismaContentAdminRepository lifecycle", () => {
     assert.deepEqual(auditActions, ["UPDATE_CALLIGRAPHER", "UNPUBLISH_GLYPH"]);
   });
 
+  it("publishes only the reviewed crop and checks the approved version again at commit", async () => {
+    const updatedAt = new Date();
+    const checksum = "a".repeat(64);
+    const crop = {
+      id: "crop",
+      objectKey: "content/glyphs/id/glyph.webp",
+      width: 100,
+      checksum,
+    };
+    const glyph = {
+      assets: [crop],
+      updatedAt,
+      authenticityGrade: "A_ORIGINAL",
+      contentStatus: "APPROVED",
+      sourceAsset: {
+        rightsRecord: {
+          status: "CLEARED_PUBLIC",
+          validFrom: null,
+          validUntil: null,
+          maxPublicWidth: null,
+        },
+        edition: {
+          isActive: true,
+          work: { isActive: true, calligrapher: { isActive: true } },
+        },
+      },
+    };
+    const snapshot = {
+      decision: "APPROVED",
+      approvedVersion: updatedAt.toISOString(),
+      cropChecksum: checksum,
+    };
+    let writes = 0,
+      audits = 0;
+    const repo = new PrismaContentAdminRepository({
+      glyph: { findUnique: async () => glyph },
+      contentAudit: { findFirst: async () => ({ id: "review", snapshot }) },
+      $transaction: (run: (tx: unknown) => Promise<boolean>) =>
+        run({
+          glyph: {
+            updateMany: async ({
+              where,
+            }: {
+              where: {
+                updatedAt: Date;
+                contentStatus: string;
+                assets: { some: { checksum: string } };
+              };
+            }) => {
+              assert.equal(where.contentStatus, "APPROVED");
+              assert.equal(where.updatedAt, updatedAt);
+              assert.equal(where.assets.some.checksum, checksum);
+              return { count: writes++ };
+            },
+          },
+          contentAudit: {
+            create: async () => {
+              audits++;
+            },
+          },
+        }),
+    } as never);
+    const publish = (valid = true) =>
+      repo.publishGlyph("staff", "id", new Date(), async () => valid);
+    snapshot.approvedVersion = new Date(0).toISOString();
+    assert.equal(await publish(), false);
+    snapshot.approvedVersion = updatedAt.toISOString();
+    crop.checksum = "b".repeat(64);
+    assert.equal(await publish(), false);
+    crop.checksum = checksum;
+    assert.equal(await publish(false), false);
+    assert.equal(writes, 0);
+    assert.equal(await publish(), false);
+    assert.equal(audits, 0);
+    assert.equal(await publish(), true);
+    assert.equal(audits, 1);
+  });
+
   it("requires credit and permission for modern copies even on repeat publication", async () => {
     const rightsRecord = {
       status: "CLEARED_PUBLIC",

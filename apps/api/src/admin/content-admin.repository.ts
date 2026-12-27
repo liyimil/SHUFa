@@ -121,9 +121,7 @@ export interface ContentAdminRepository {
     sourceObjectKey: string;
   } | null>;
   listGlyphs(): Promise<AdminGlyph[]>;
-  findReviewCrop(
-    glyphId: string,
-  ): Promise<{
+  findReviewCrop(glyphId: string): Promise<{
     checksum: string;
     updatedAt: Date;
     width: number;
@@ -176,7 +174,12 @@ export interface ContentAdminRepository {
     note: string | null,
     expected?: { checksum: string; updatedAt: Date },
   ): Promise<boolean>;
-  publishGlyph(actorKey: string, glyphId: string, now: Date): Promise<boolean>;
+  publishGlyph(
+    actorKey: string,
+    glyphId: string,
+    now: Date,
+    verifyCrop: (checksum: string, version: Date) => Promise<boolean>,
+  ): Promise<boolean>;
   unpublishGlyph(
     actorKey: string,
     glyphId: string,

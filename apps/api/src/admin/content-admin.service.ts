@@ -1026,12 +1026,19 @@ export class ContentAdminService {
         actorKey,
         requiredUuid(glyphId, "单字"),
         now,
+        async (checksum, version) => {
+          const { meta } = await this.checkedCrop(glyphId);
+          return (
+            meta.checksum === checksum &&
+            meta.updatedAt.getTime() === version.getTime()
+          );
+        },
       ))
     ) {
       throw new BadRequestException({
         code: "GLYPH_NOT_PUBLISHABLE",
         message:
-          "请核对审核状态、公开权利及裁切图。现代临摹还需填写许可名称，署名须以“临摹者：姓名”开头。",
+          "请核对审核状态、公开权利及裁切图。审批版本缺失或不符时，请重新提交标注并复审。现代临摹还需填写许可名称，署名须以“临摹者：姓名”开头。",
       });
     }
     await this.publicCatalogInvalidator.invalidate();

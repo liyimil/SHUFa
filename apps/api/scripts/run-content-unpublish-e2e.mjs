@@ -324,10 +324,51 @@ async function reviewPrivateCrop() {
   });
   if (audit?.snapshot?.cropChecksum !== checksum)
     throw new Error("Missing crop audit");
-  await expectJson(
-    `${base}/publish`,
-    { method: "POST", headers, body: "{}" },
-    201,
+  const publish = (status) =>
+    expectJson(
+      `${base}/publish`,
+      { method: "POST", headers, body: "{}" },
+      status,
+    );
+  const store = (Body) =>
+    s3.send(
+      new PutObjectCommand({
+        Bucket: privateBucket,
+        Key: fixture.objectKey,
+        Body,
+        ContentType: "image/webp",
+        CacheControl: "private, no-store",
+      }),
+    );
+  const replacement = await sharp({
+    create: { width: 256, height: 256, channels: 3, background: "black" },
+  })
+    .webp()
+    .toBuffer();
+  await store(replacement);
+  await publish(404);
+  const setDigest = (checksum) =>
+    prisma.glyphAsset.update({
+      where: { objectKey: fixture.objectKey },
+      data: { checksum },
+    });
+  await setDigest(createHash("sha256").update(replacement).digest("hex"));
+  await publish(400);
+  if ((await fetch(`${apiBase}/${fixture.objectKey}`)).status !== 404)
+    throw new Error("Unreviewed replacement became visible");
+  await store(Buffer.from(preview.imageBase64, "base64"));
+  await setDigest(checksum);
+  await publish(201);
+  const publication = await prisma.contentAudit.findFirst({
+    where: { entityId: fixture.glyphId, action: "PUBLISH_GLYPH" },
+  });
+  if (
+    publication?.snapshot?.reviewAuditId !== audit.id ||
+    publication.snapshot.cropChecksum !== checksum
+  )
+    throw new Error("Publication does not reference reviewed bytes");
+  console.log(
+    "PASS: replaced bytes and unreviewed checksum blocked before publication",
   );
   console.log(
     "PASS: authenticated preview, stale approval rejection and reviewed publication",
