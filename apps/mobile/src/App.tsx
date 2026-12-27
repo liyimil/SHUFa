@@ -27,6 +27,7 @@ import {
   cancelArtworkUpload,
   candidateCharactersFor,
   confirmArtworkCharacter,
+  confirmRepeatCharacter,
   createAnonymousSession,
   createArtworkUpload,
   createFavoriteGroup,
@@ -359,6 +360,7 @@ export default function App() {
   const [candidateCharacters, setCandidateCharacters] = useState<string[]>([]);
   const [artworkId, setArtworkId] = useState<string | null>(null);
   const [characterInput, setCharacterInput] = useState("");
+  const [repeatInput, setRepeatInput] = useState("");
   const [catalogCharacter, setCatalogCharacter] = useState<string | null>(null);
   const [showDraftGrid, setShowDraftGrid] = useState(false);
   const [glyphs, setGlyphs] = useState<CatalogGlyph[]>([]);
@@ -918,7 +920,10 @@ export default function App() {
       setQualityFindings([]);
       setArtworkId(null);
       setCurrentArtworkSaved(false);
-      if (practice) trackEvent("SECOND_ATTEMPT_STARTED", practice.id);
+      if (practice) {
+        setRepeatInput(practice.character);
+        trackEvent("SECOND_ATTEMPT_STARTED", practice.id);
+      }
       if (!practice) {
         setCharacterInput("");
         clearCatalog();
@@ -1334,6 +1339,7 @@ export default function App() {
         expectedGlyphId: practice?.master.glyphId,
         restorePractice: (original) => {
           setPractice(visiblePractice(original));
+          setRepeatInput(original.character);
           setCharacterInput(original.character);
           clearCatalog();
         },
@@ -1587,12 +1593,26 @@ export default function App() {
     }
   }
 
-  async function confirmAndSearch(selected = characterInput): Promise<void> {
-    if (!artworkId || isSearching) {
+  async function confirmAndSearch(
+    selected = practice ? repeatInput : characterInput,
+  ): Promise<void> {
+    if (
+      !artworkId ||
+      isSearching ||
+      deletingRef.current ||
+      switchLock.current ||
+      (practice && uploadState !== "passed")
+    ) {
       return;
     }
     setIsSearching(true);
-    setStatusMessage("正在检索已审核的名家同字范字…");
+    setStatusMessage(
+      practice ? "正在核对再练作品…" : "正在检索已审核的名家同字范字…",
+    );
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20000);
+    const boundedFetch: typeof fetch = (url, init) =>
+      fetch(url, { ...init, signal: controller.signal });
     try {
       const { accessToken, owner } = await getIdentity();
       const checkpoint = uploadCheckpointRef.current;
@@ -1608,11 +1628,13 @@ export default function App() {
         return;
       }
       if (practice) {
-        await confirmArtworkCharacter(
+        await confirmRepeatCharacter(
           apiBaseUrl,
           accessToken,
           artworkId,
           selected,
+          practice.character,
+          boundedFetch,
         );
         trackEvent("CHARACTER_CONFIRMED");
         const updated = await addPracticeAttempt(
@@ -1621,6 +1643,7 @@ export default function App() {
           practice.id,
           artworkId,
           practice.master.glyphId,
+          boundedFetch,
         );
         pendingAdviceEvents.current.add(artworkId);
         setPractice(visiblePractice(updated));
@@ -1637,9 +1660,15 @@ export default function App() {
         accessToken,
         artworkId,
         selected,
+        boundedFetch,
       );
       trackEvent("CHARACTER_CONFIRMED");
-      const catalog = await fetchCatalog(apiBaseUrl, character);
+      const catalog = await fetchCatalog(
+        apiBaseUrl,
+        character,
+        {},
+        boundedFetch,
+      );
       trackEvent("CATALOG_RESULTS_VIEWED");
       setCharacterInput(character);
       setCatalogCharacter(catalog.canonicalCharacter);
@@ -1655,9 +1684,16 @@ export default function App() {
       );
     } catch (error: unknown) {
       setStatusMessage(
-        error instanceof Error ? error.message : "检索失败，请稍后重试。",
+        controller.signal.aborted
+          ? practice
+            ? "请求超时，保存结果尚未确认。请用同一作品重试或核对练习历史。"
+            : "查字超时，请稍后重试。"
+          : error instanceof Error
+            ? error.message
+            : "检索失败，请稍后重试。",
       );
     } finally {
+      clearTimeout(timeout);
       setIsSearching(false);
     }
   }
@@ -1967,6 +2003,11 @@ export default function App() {
     }
   }
 
+  const selectionLocked =
+    isSearching ||
+    switching ||
+    uploadCleanupPending ||
+    ["uploading", "cancelling", "analyzing"].includes(uploadState);
   const latestAttempt = practice?.attempts.at(-1);
   const latestAdviceLowConfidence =
     latestAttempt?.advice?.status === "LOW_CONFIDENCE";
@@ -2170,6 +2211,7 @@ export default function App() {
                 <View key={item.id} style={styles.historyPracticeCard}>
                   <Pressable
                     accessibilityRole="button"
+                    disabled={selectionLocked}
                     onPress={() => openHistoricalPractice(item)}
                     style={styles.historyRow}
                   >
@@ -2369,6 +2411,7 @@ export default function App() {
                           <View style={styles.favoriteInlineActions}>
                             <Pressable
                               accessibilityRole="button"
+                              disabled={selectionLocked}
                               onPress={() => chooseFavorite(item)}
                               style={styles.favoriteCompactButton}
                             >
@@ -2655,17 +2698,11 @@ export default function App() {
         <View style={styles.actions}>
           <Pressable
             accessibilityRole="button"
-            disabled={
-              ["uploading", "cancelling", "analyzing"].includes(uploadState) ||
-              uploadCleanupPending
-            }
+            disabled={selectionLocked}
             onPress={openCamera}
             style={[
               styles.primaryButton,
-              ["uploading", "cancelling", "analyzing"].includes(uploadState) ||
-              uploadCleanupPending
-                ? styles.disabledButton
-                : null,
+              selectionLocked ? styles.disabledButton : null,
             ]}
           >
             <Text style={styles.primaryButtonText}>
@@ -2674,17 +2711,11 @@ export default function App() {
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            disabled={
-              ["uploading", "cancelling", "analyzing"].includes(uploadState) ||
-              uploadCleanupPending
-            }
+            disabled={selectionLocked}
             onPress={openLibrary}
             style={[
               styles.secondaryButton,
-              ["uploading", "cancelling", "analyzing"].includes(uploadState) ||
-              uploadCleanupPending
-                ? styles.disabledButton
-                : null,
+              selectionLocked ? styles.disabledButton : null,
             ]}
           >
             <Text style={styles.secondaryButtonText}>从相册选择</Text>
@@ -2814,21 +2845,33 @@ export default function App() {
             <Text style={styles.sectionTitle}>确认你写的字</Text>
             <Text style={styles.helperText}>
               {practice
-                ? `这是“${practice.character}”的再练作品，确认后会加入同一条练习记录。`
+                ? uploadState === "fallback"
+                  ? "本次质检未完成，请重新拍摄后再保存。"
+                  : `正在再练“${practice.character}”。写法不同？可输入原字或点选候选，核对同字后再保存。`
                 : candidateCharacters.length
                   ? "点选你写的字查找名家写法。候选不对？可以手动输入。"
                   : "暂无识别候选，请手动输入一个汉字查找名家写法。"}
             </Text>
-            {!practice && artworkId && candidateCharacters.length > 0 ? (
+            {artworkId &&
+            uploadState === "passed" &&
+            candidateCharacters.length > 0 ? (
               <View style={styles.candidateRow}>
                 {candidateCharacters.map((value) => (
                   <Pressable
                     key={value}
                     accessibilityRole="button"
-                    accessibilityLabel={`确认“${value}”并查找名家写法`}
+                    accessibilityLabel={
+                      practice
+                        ? `选择再练原字“${value}”，待确认保存`
+                        : `确认“${value}”并查找名家写法`
+                    }
                     disabled={isSearching}
                     style={styles.candidateButton}
                     onPress={() => {
+                      if (practice) {
+                        setRepeatInput(value);
+                        return;
+                      }
                       setCharacterInput(value);
                       void confirmAndSearch(value);
                     }}
@@ -2843,15 +2886,21 @@ export default function App() {
                 accessibilityLabel="输入所写汉字"
                 autoCorrect={false}
                 maxLength={2}
-                editable={!isSearching && !practice}
+                editable={
+                  !isSearching && (!practice || uploadState === "passed")
+                }
                 onChangeText={(value) => {
+                  if (practice) {
+                    setRepeatInput(value);
+                    return;
+                  }
                   setCharacterInput(value);
-                  if (!practice) clearCatalog();
+                  clearCatalog();
                 }}
                 placeholder="永"
                 style={styles.characterInput}
                 textAlign="center"
-                value={characterInput}
+                value={practice ? repeatInput : characterInput}
               />
               <Pressable
                 accessibilityRole="button"
@@ -3580,6 +3629,7 @@ export default function App() {
               {practice.attempts.length > 0 && !cleanup ? (
                 <Pressable
                   accessibilityRole="button"
+                  disabled={isSearching}
                   onPress={confirmDeleteLatestArtwork}
                   style={styles.textButton}
                 >

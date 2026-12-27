@@ -6,6 +6,7 @@ import {
   cancelArtworkUpload,
   candidateCharactersFor,
   confirmArtworkCharacter,
+  confirmRepeatCharacter,
   createFavoriteGroup,
   createAnonymousSession,
   createArtworkUpload,
@@ -34,6 +35,86 @@ import {
   switchPracticeGlyph,
   type PracticeView,
 } from "../src/api";
+
+describe("repeat character confirmation", () => {
+  const base = "https://api.example.test/api/v1";
+  it("resolves a variant before confirming the original spelling", async () => {
+    const calls: string[] = [];
+    const confirmed = await confirmRepeatCharacter(
+      base,
+      "private",
+      "art",
+      " 風 ",
+      "风",
+      async (url, init) => {
+        calls.push(String(url));
+        if (init?.method === "GET") {
+          assert.equal(new Headers(init.headers).has("Authorization"), false);
+          return Response.json({
+            query: "風",
+            canonicalCharacter: "风",
+            glyphs: [{ id: "reference" }],
+          });
+        }
+        assert.deepEqual(JSON.parse(String(init?.body)), { character: "風" });
+        return Response.json({ character: "風" });
+      },
+    );
+    assert.equal(confirmed, "風");
+    assert.deepEqual(calls, [
+      base + "/characters/" + encodeURIComponent("風") + "/glyphs",
+      base + "/artworks/art/character",
+    ]);
+  });
+  it("does not change the artwork on missing, unrelated or mismatched catalog results", async () => {
+    for (const alternative of [
+      { query: "水" },
+      { canonicalCharacter: null },
+      { canonicalCharacter: "水" },
+      { glyphs: [] },
+    ]) {
+      const methods: string[] = [];
+      await assert.rejects(
+        confirmRepeatCharacter(
+          base,
+          "private",
+          "art",
+          "風",
+          "风",
+          async (_url, init) => {
+            methods.push(String(init?.method));
+            return Response.json({
+              query: "風",
+              canonicalCharacter: "风",
+              glyphs: [{ id: "reference" }],
+              ...alternative,
+            });
+          },
+        ),
+        /本次尚未保存/,
+      );
+      assert.deepEqual(methods, ["GET"]);
+    }
+  });
+  it("keeps exact repeats independent of catalog availability and rejects a changed confirmation", async () => {
+    const methods: string[] = [];
+    await assert.rejects(
+      confirmRepeatCharacter(
+        base,
+        "private",
+        "art",
+        "𠮷",
+        "𠮷",
+        async (_url, init) => {
+          methods.push(String(init?.method));
+          return Response.json({ character: "吉" });
+        },
+      ),
+      /不一致/,
+    );
+    assert.deepEqual(methods, ["POST"]);
+  });
+});
 
 const pendingPractice: PracticeView = {
   id: "session",

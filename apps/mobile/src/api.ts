@@ -409,6 +409,38 @@ export async function fetchCatalog(
   return requestJson<CatalogResult>(url.toString(), { method: "GET" }, fetcher);
 }
 
+export async function confirmRepeatCharacter(
+  apiBaseUrl: string,
+  accessToken: string,
+  artworkId: string,
+  selected: string,
+  practiceCharacter: string,
+  fetcher: Fetcher = fetch,
+): Promise<string> {
+  const value = selected.trim().normalize("NFC");
+  // The server also checks the mapping when appending the attempt.
+  if (value !== practiceCharacter) {
+    const catalog = await fetchCatalog(apiBaseUrl, value, {}, fetcher);
+    if (
+      catalog.query !== value ||
+      catalog.canonicalCharacter !== practiceCharacter ||
+      !Array.isArray(catalog.glyphs) ||
+      !catalog.glyphs.length
+    ) {
+      throw new Error(
+        `无法确认“${value}”与“${practiceCharacter}”是同一个字。请核对所写汉字，本次尚未保存。`,
+      );
+    }
+  }
+  return confirmArtworkCharacter(
+    apiBaseUrl,
+    accessToken,
+    artworkId,
+    value,
+    fetcher,
+  );
+}
+
 export function fetchGlyphDetail(
   apiBaseUrl: string,
   glyphId: string,
