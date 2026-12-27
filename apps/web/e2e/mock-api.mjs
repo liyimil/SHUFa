@@ -115,25 +115,19 @@ function shareFixture() {
   return {
     attempts: [
       {
-        artworkId: "attempt-one",
-        createdAt: "2026-07-20T08:00:00.000Z",
+        date: "2026-07-20",
         imageUrl: `http://${host}:${port}/assets/attempt-one.png`,
         sequence: 1,
       },
       {
-        artworkId: "attempt-two",
-        createdAt: "2026-07-21T08:00:00.000Z",
+        date: "2026-07-21",
         imageUrl: `http://${host}:${port}/assets/attempt-two.png`,
         sequence: 2,
       },
     ],
     character: "永",
-    createdAt: "2026-07-20T08:00:00.000Z",
-    id: "practice-e2e",
     master: {
       calligrapherName: "欧阳询",
-      glyphId: glyphIds.ouyang,
-      imageUrl: `http://${host}:${port}/assets/ouyang.png`,
       workTitle: "九成宫醴泉铭（测试夹具）",
     },
   };

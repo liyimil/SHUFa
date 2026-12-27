@@ -1,29 +1,7 @@
-export interface PublicPracticeShare {
-  attempts: Array<{
-    artworkId: string;
-    createdAt: string;
-    imageUrl: string;
-    sequence: number;
-  }>;
-  character: string;
-  createdAt: string;
-  id: string;
-  master: {
-    calligrapherName: string;
-    glyphId: string;
-    imageUrl: string | null;
-    workTitle: string;
-  };
-}
+import { readApiClientError, type components } from "@calligraphy/api-contract";
 
-export interface PublicShareSummary {
-  attemptCount: number;
-  character: string;
-  master: {
-    calligrapherName: string;
-    workTitle: string;
-  };
-}
+export type PublicPracticeShare = components["schemas"]["PublicPracticeShare"];
+export type PublicShareSummary = components["schemas"]["ShareSummary"];
 
 export function buildShareApiUrl(apiOrigin: string, token: string): string {
   return `${apiOrigin.replace(/\/$/, "")}/api/v1/shares/${encodeURIComponent(token)}`;
@@ -63,4 +41,3 @@ export async function fetchPublicShareSummary(
   }
   return (await response.json()) as PublicShareSummary;
 }
-import { readApiClientError } from "@calligraphy/api-contract";

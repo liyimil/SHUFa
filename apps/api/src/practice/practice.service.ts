@@ -471,7 +471,25 @@ export class PracticeService {
   }
 
   async getPublicShare(token: string, now: Date = new Date()) {
-    return this.toView(await this.findPublicShareRecord(token, now));
+    const record = await this.findPublicShareRecord(token, now);
+    // Never spread the owner's view here: it includes private analysis and feedback context.
+    return {
+      character: record.character,
+      master: {
+        calligrapherName: record.master.calligrapherName,
+        workTitle: record.master.workTitle,
+      },
+      attempts: await Promise.all(
+        record.attempts.map(async (attempt) => ({
+          date: attempt.createdAt.toISOString().slice(0, 10),
+          sequence: attempt.sequence,
+          imageUrl: await this.objectStorage.createDownloadUrl({
+            expiresInSeconds: 5 * 60,
+            objectKey: attempt.objectKey,
+          }),
+        })),
+      ),
+    };
   }
 
   async getPublicShareSummary(token: string, now: Date = new Date()) {

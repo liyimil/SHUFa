@@ -757,11 +757,22 @@ describe("application HTTP boundary", () => {
     const shareToken = String(share.body.url).split("/").at(-1);
     assert.equal(share.headers["cache-control"], "private, no-store");
     assert.ok(shareToken);
-    await request(app.getHttpServer())
+    const publicView = await request(app.getHttpServer())
       .get(`/api/v1/shares/${shareToken}`)
       .expect("Cache-Control", "private, no-store")
       .expect("X-Robots-Tag", /noindex/)
       .expect(200);
+    assert.deepEqual(publicView.body, {
+      character: "永",
+      master: { calligrapherName: "欧阳询", workTitle: "九成宫醴泉铭" },
+      attempts: [
+        {
+          date: "2026-07-18",
+          sequence: 1,
+          imageUrl: "https://storage.example/download",
+        },
+      ],
+    });
     const shareSummary = await request(app.getHttpServer())
       .get(`/api/v1/shares/${shareToken}/summary`)
       .expect("Cache-Control", "private, no-store")

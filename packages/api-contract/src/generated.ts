@@ -1888,6 +1888,20 @@ export interface components {
             /** @enum {string} */
             status: "RECORDED" | "DUPLICATE";
         };
+        PublicPracticeShare: {
+            attempts: {
+                /** Format: date */
+                date: string;
+                /** Format: uri */
+                imageUrl: string;
+                sequence: number;
+            }[];
+            character: string;
+            master: {
+                calligrapherName: string;
+                workTitle: string;
+            };
+        };
         PublishedEdition: {
             holdingInstitution: string | null;
             /** Format: uuid */
@@ -3942,7 +3956,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PracticeView"];
+                    "application/json": components["schemas"]["PublicPracticeShare"];
                 };
             };
         };

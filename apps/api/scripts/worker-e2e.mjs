@@ -14,6 +14,7 @@ import {
 import { PrismaClient } from "../src/generated/prisma/client.js";
 import { resolvePublishedCharacter } from "../src/catalog/prisma-catalog.repository.js";
 import { PrismaPracticeRepository } from "../src/practice/prisma-practice.repository.js";
+import { S3ObjectStorage } from "../src/upload/object-storage.js";
 import { PrismaPrivacyRepository } from "../src/privacy/prisma-privacy.repository.js";
 import { PrismaInsightsRepository } from "../src/insights/prisma-insights.repository.js";
 import { PrismaFeedbackRepository } from "../src/feedback/prisma-feedback.repository.js";
@@ -203,6 +204,20 @@ async function testArtworkAnalysis(ranked = false) {
       new HeadObjectCommand({ Bucket: PRIVATE_BUCKET, Key: objectKey }),
     );
     assert.equal(uploaded.ContentLength, imageBytes.length);
+    const download = await new S3ObjectStorage().createDownloadUrl({
+      expiresInSeconds: 300,
+      objectKey,
+    });
+    const privateResponse = await fetch(download);
+    assert.equal(privateResponse.status, 200);
+    assert.equal(
+      privateResponse.headers.get("cache-control"),
+      "private, no-store",
+    );
+    assert.ok(
+      Buffer.from(await privateResponse.arrayBuffer()).equals(imageBytes),
+    );
+    log("Private download has no-store and preserves fixture bytes", "PASS");
     log("Upload test image to MinIO", "PASS", `${imageBytes.length} bytes`);
 
     // 1e. Complete upload (triggers artwork-analysis job)

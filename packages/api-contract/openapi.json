@@ -2758,6 +2758,62 @@
         ],
         "type": "object"
       },
+      "PublicPracticeShare": {
+        "additionalProperties": false,
+        "properties": {
+          "attempts": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "date": {
+                  "format": "date",
+                  "type": "string"
+                },
+                "imageUrl": {
+                  "format": "uri",
+                  "type": "string"
+                },
+                "sequence": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "date",
+                "sequence",
+                "imageUrl"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "character": {
+            "type": "string"
+          },
+          "master": {
+            "additionalProperties": false,
+            "properties": {
+              "calligrapherName": {
+                "type": "string"
+              },
+              "workTitle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "calligrapherName",
+              "workTitle"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "attempts",
+          "character",
+          "master"
+        ],
+        "type": "object"
+      },
       "PublishedEdition": {
         "properties": {
           "holdingInstitution": {
@@ -6774,7 +6830,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PracticeView"
+                  "$ref": "#/components/schemas/PublicPracticeShare"
                 }
               }
             },

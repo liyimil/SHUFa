@@ -205,6 +205,21 @@ describe("generated OpenAPI contract", () => {
     );
     assert.equal(byId.PublicShareController_getShare.security, undefined);
     assert.equal(
+      byId.PublicShareController_getShare.responses[200].content[
+        "application/json"
+      ].schema.$ref,
+      "#/components/schemas/PublicPracticeShare",
+    );
+    const share = document.components.schemas.PublicPracticeShare;
+    for (const [schema, keys] of [
+      [share, ["attempts", "character", "master"]],
+      [share.properties.master, ["calligrapherName", "workTitle"]],
+      [share.properties.attempts.items, ["date", "imageUrl", "sequence"]],
+    ]) {
+      assert.equal(schema.additionalProperties, false);
+      assert.deepEqual(Object.keys(schema.properties).sort(), keys);
+    }
+    assert.equal(
       byId.PublicShareController_getShare.parameters.find(
         ({ name }) => name === "token",
       ).schema.pattern,

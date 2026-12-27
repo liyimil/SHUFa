@@ -87,7 +87,11 @@ export class S3ObjectStorage implements ObjectStorage {
   }): Promise<string> {
     return getSignedUrl(
       this.client,
-      new GetObjectCommand({ Bucket: this.bucket, Key: input.objectKey }),
+      new GetObjectCommand({
+        Bucket: this.bucket,
+        Key: input.objectKey,
+        ResponseCacheControl: "private, no-store",
+      }),
       { expiresIn: input.expiresInSeconds },
     );
   }

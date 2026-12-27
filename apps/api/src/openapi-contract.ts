@@ -783,6 +783,36 @@ const schemas: Record<string, SchemaObject> = {
     required: ["expiresAt", "id", "url"],
     type: "object",
   },
+  PublicPracticeShare: {
+    type: "object",
+    additionalProperties: false,
+    required: ["attempts", "character", "master"],
+    properties: {
+      character: { type: "string" },
+      master: {
+        type: "object",
+        additionalProperties: false,
+        required: ["calligrapherName", "workTitle"],
+        properties: {
+          calligrapherName: { type: "string" },
+          workTitle: { type: "string" },
+        },
+      },
+      attempts: {
+        type: "array",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["date", "sequence", "imageUrl"],
+          properties: {
+            date: { format: "date", type: "string" },
+            sequence: { minimum: 1, type: "integer" },
+            imageUrl: { format: "uri", type: "string" },
+          },
+        },
+      },
+    },
+  },
   ShareSummary: {
     properties: {
       attemptCount: { minimum: 0, type: "integer" },
@@ -1472,7 +1502,7 @@ export function enhanceOpenApiDocument(document: OpenAPIObject): OpenAPIObject {
   );
 
   for (const [operationId, schemaName, description] of [
-    ["PublicShareController_getShare", "PracticeView", "公开练习分享。"],
+    ["PublicShareController_getShare", "PublicPracticeShare", "公开练习分享。"],
     [
       "PublicShareController_getShareSummary",
       "ShareSummary",
