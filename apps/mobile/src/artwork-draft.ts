@@ -1,12 +1,16 @@
 import type { UploadCheckpoint } from "./upload-resume";
 
-export interface ArtworkDraft {
+interface DraftInput {
   fileSize: number;
   height: number;
   mimeType: string | null;
   uploadRequestId: string;
   uri: string;
   width: number;
+}
+
+export interface ArtworkDraft extends DraftInput {
+  localChecksum: string;
 }
 
 export interface ArtworkDraftStore {
@@ -16,17 +20,19 @@ export interface ArtworkDraftStore {
     fileName: string,
   ): Promise<{ size: number; uri: string }>;
   deleteImage(uri: string): Promise<void>;
+  checksum(uri: string): Promise<string>;
   getImageSize(uri: string): Promise<number | null>;
   isOwnedImage(uri: string): boolean;
   readMetadata(): Promise<string | null>;
   writeMetadata(value: string): Promise<void>;
 }
 
-interface ArtworkDraftMetadata extends ArtworkDraft {
+interface ArtworkDraftMetadata extends DraftInput {
+  localChecksum?: string;
   savedAt: string;
   status: "DRAFT" | "SUBMITTED" | "PENDING";
   pending?: PendingUpload;
-  version: 1;
+  version: 1 | 2;
 }
 
 export interface PendingUpload extends UploadCheckpoint {
@@ -85,7 +91,10 @@ function parseMetadata(value: string): ArtworkDraftMetadata | null {
   if (!parsed || typeof parsed !== "object") return null;
   const metadata = parsed as Record<string, unknown>;
   if (
-    metadata.version !== 1 ||
+    (metadata.version !== 1 && metadata.version !== 2) ||
+    (metadata.version === 2 &&
+      (typeof metadata.localChecksum !== "string" ||
+        !/^[a-f0-9]{32}$/.test(metadata.localChecksum))) ||
     typeof metadata.status !== "string" ||
     !["DRAFT", "SUBMITTED", "PENDING"].includes(metadata.status) ||
     (metadata.status !== "PENDING" && "pending" in metadata) ||
@@ -105,7 +114,7 @@ function parseMetadata(value: string): ArtworkDraftMetadata | null {
   return metadata as unknown as ArtworkDraftMetadata;
 }
 
-function extensionFor(input: ArtworkDraft): string {
+function extensionFor(input: DraftInput): string {
   if (input.mimeType === "image/png") return "png";
   if (input.mimeType === "image/webp") return "webp";
   if (input.mimeType === "image/jpeg") return "jpg";
@@ -114,7 +123,7 @@ function extensionFor(input: ArtworkDraft): string {
   return "jpg";
 }
 
-function validateInput(input: ArtworkDraft): void {
+function validateInput(input: DraftInput): void {
   if (
     !input.uri ||
     !isFinitePositiveInteger(input.height) ||
@@ -135,13 +144,13 @@ function toMetadata(
     ...draft,
     savedAt: new Date().toISOString(),
     status,
-    version: 1,
+    version: 2,
   };
 }
 
 export async function saveArtworkDraft(
   store: ArtworkDraftStore,
-  input: ArtworkDraft,
+  input: DraftInput,
 ): Promise<ArtworkDraft> {
   validateInput(input);
   const previousRaw = await store.readMetadata();
@@ -150,6 +159,7 @@ export async function saveArtworkDraft(
   if (previous?.uploadRequestId === input.uploadRequestId) {
     throw new Error("草稿编号重复，请重新裁切。");
   }
+  const localChecksum = await store.checksum(input.uri);
   const copied = await store.copyImage(input.uri, fileName);
   if (input.fileSize !== copied.size || !store.isOwnedImage(copied.uri)) {
     if (store.isOwnedImage(copied.uri) && previous?.uri !== copied.uri) {
@@ -158,6 +168,7 @@ export async function saveArtworkDraft(
     throw new Error("本地图片草稿不完整或存储位置无效，请重新选择。");
   }
   const draft: ArtworkDraft = {
+    localChecksum,
     fileSize: copied.size,
     height: input.height,
     mimeType: input.mimeType,
@@ -166,6 +177,7 @@ export async function saveArtworkDraft(
     width: input.width,
   };
   try {
+    await verifyDraftContent(store, draft);
     await store.writeMetadata(JSON.stringify(toMetadata(draft, "DRAFT")));
   } catch (error: unknown) {
     await store.deleteImage(copied.uri).catch(() => undefined);
@@ -179,6 +191,19 @@ export async function saveArtworkDraft(
     await store.deleteImage(previous.uri).catch(() => undefined);
   }
   return draft;
+}
+
+export async function verifyDraftContent(
+  store: ArtworkDraftStore,
+  draft: ArtworkDraft,
+) {
+  if (
+    !store.isOwnedImage(draft.uri) ||
+    !/^[a-f0-9]{32}$/.test(draft.localChecksum) ||
+    (await store.checksum(draft.uri)) !== draft.localChecksum
+  ) {
+    throw new Error("本地草稿内容已变化，请重新选择作品。");
+  }
 }
 
 export async function savePendingUpload(
@@ -239,7 +264,19 @@ export async function restoreArtworkDraft(
     }
     if (!(await acceptPending?.(metadata.pending))) return null;
   }
+  const localChecksum = await store.checksum(metadata.uri);
+  if (metadata.version === 2 && metadata.localChecksum !== localChecksum) {
+    await store.clear();
+    throw new Error("本地草稿内容已变化，请重新选择作品。");
+  }
+  if (metadata.version === 1) {
+    // Establish a baseline once, preserving the original checkpoint expiry.
+    await store.writeMetadata(
+      JSON.stringify({ ...metadata, version: 2, localChecksum }),
+    );
+  }
   return {
+    localChecksum,
     fileSize: actualSize,
     height: metadata.height,
     mimeType: metadata.mimeType,
@@ -261,6 +298,7 @@ export async function updateArtworkDraft(
   if (size !== draft.fileSize) {
     throw new Error("本地图片草稿已丢失或大小已变化。");
   }
+  await verifyDraftContent(store, draft);
   await store.writeMetadata(
     JSON.stringify(toMetadata({ ...draft, fileSize: size }, "DRAFT")),
   );

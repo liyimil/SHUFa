@@ -80,6 +80,7 @@ import {
   savePendingUpload,
   saveArtworkDraft,
   updateArtworkDraft,
+  verifyDraftContent,
 } from "./artwork-draft";
 import { createExpoArtworkDraftStore } from "./artwork-draft-storage";
 import { pickArtwork, recoverPickerResult } from "./artwork-picker";
@@ -1357,6 +1358,7 @@ export default function App() {
           }
         },
         transfer: async () => {
+          await verifyDraftContent(artworkDraftStore, artwork);
           const localFileResponse = await fetch(artwork.uri, {
             signal: run.controller.signal,
           });

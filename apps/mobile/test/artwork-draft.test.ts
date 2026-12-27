@@ -9,6 +9,7 @@ import {
   savePendingUpload,
   saveArtworkDraft,
   updateArtworkDraft,
+  verifyDraftContent,
 } from "../src/artwork-draft";
 import { resumeSubmission, type UploadCheckpoint } from "../src/upload-resume";
 
@@ -18,6 +19,10 @@ class MemoryDraftStore implements ArtworkDraftStore {
   metadata: string | null = null;
   readonly root = "file:///documents/calligraphy-artwork-draft-v1/";
   sourceSize = 1_024;
+  storedChecksum = "a".repeat(32);
+  async checksum(uri: string) {
+    return this.isOwnedImage(uri) ? this.storedChecksum : "a".repeat(32);
+  }
 
   async clear(): Promise<void> {
     this.clearCount += 1;
@@ -69,6 +74,37 @@ function selectedInput(uploadRequestId = "mobile-request-1") {
 describe("mobile artwork draft", () => {
   const owner = "anonymous-1";
   const baseUrl = "https://api.example.test/v1";
+  it("rejects a same-size change during copy, upload, renewal and restart", async () => {
+    const store = new MemoryDraftStore();
+    const first = await saveArtworkDraft(store, selectedInput());
+    store.storedChecksum = "b".repeat(32);
+    await assert.rejects(
+      saveArtworkDraft(store, selectedInput("replacement")),
+      /内容已变化/,
+    );
+    assert.deepEqual([...store.files.keys()], [first.uri]);
+    await assert.rejects(verifyDraftContent(store, first), /内容已变化/);
+    await assert.rejects(updateArtworkDraft(store, first), /内容已变化/);
+    await assert.rejects(restoreArtworkDraft(store), /内容已变化/);
+    assert.equal(store.files.size, 0);
+  });
+
+  it("upgrades legacy drafts without changing their timestamp or retry identity", async () => {
+    const store = new MemoryDraftStore();
+    const draft = await saveArtworkDraft(store, selectedInput());
+    const legacy = JSON.parse(store.metadata!);
+    delete legacy.localChecksum;
+    legacy.version = 1;
+    store.metadata = JSON.stringify(legacy);
+    assert.deepEqual(await restoreArtworkDraft(store), draft);
+    assert.deepEqual(JSON.parse(store.metadata!), {
+      ...legacy,
+      version: 2,
+      localChecksum: draft.localChecksum,
+    });
+    store.storedChecksum = "b".repeat(32);
+    await assert.rejects(restoreArtworkDraft(store), /内容已变化/);
+  });
   it("reopens the original repeat before completion and again before polling after restart", async () => {
     const store = new MemoryDraftStore();
     const draft = await saveArtworkDraft(store, selectedInput());

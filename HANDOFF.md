@@ -69,7 +69,7 @@ M2-04、M2-16、M2-14、三端错误追踪、App 离线草稿、App 内精确框
 | `apps/api`               | NestJS 11、Prisma 7、PostgreSQL             | 模块化单体业务事实和权限边界                                                 | 209 项测试通过；22 组迁移已在本地 PostgreSQL 17 验证                  |
 | `apps/worker`            | Node 24、BullMQ、AWS S3 SDK                 | 质量、裁切、预切分、结构分析和物理删除任务                                   | 16 项测试通过；五类 Worker 端到端真实任务全通（19/19）                |
 | `apps/ai-service`        | Python 3.12、FastAPI、OpenCV、NumPy、Pillow | 图片质量、裁切、预切分、归一化和几何结构比较                                 | `uv.lock`、mypy strict、23 项 pytest；没有 Top-K 模型和正式固定评测集 |
-| `packages/api-contract`  | OpenAPI、openapi-typescript                 | 稳定 OpenAPI 和跨客户端类型                                                  | 80/80 个操作强类型，9 项契约测试                                      |
+| `packages/api-contract`  | OpenAPI、openapi-typescript                 | 稳定 OpenAPI 和跨客户端类型                                                  | 81/81 个操作强类型，9 项契约测试                                      |
 | `packages/observability` | TypeScript                                  | API/Worker 共用路径和诊断脱敏                                                | 3 项测试通过                                                          |
 | `packages/domain-types`  | TypeScript                                  | 平台无关领域类型占位包                                                       | 可构建；暂无运行时测试和大规模复用                                    |
 
@@ -90,6 +90,7 @@ M2-04、M2-16、M2-14、三端错误追踪、App 离线草稿、App 内精确框
 - 中心线、外框和重心辅助线与 AI 几何参数一致。
 - 创建练习、异步结构建议、失败终态、再练一次和前后尝试关联。
 - 手机端弱网复测：首次练习分别在私有图片 PUT 成功后的完成确认和质检轮询阶段断网，等待重试按钮出现再强退重启。恢复网络后手动点击“重试确认上传”应复用原 uploadId，“重新查询质检结果”只读取原 artworkId。核对请求次数，不记录签名链接、令牌或原图。若服务端明确返回 UPLOAD_OBJECT_NOT_FOUND，下一次允许重新传图。换图后不得沿用上一张的进度。需配置后端，离线预览包不具备网络流程。
+- 本地草稿 v2 使用 Expo 文件校验值（MD5）检测意外损坏，仅保存在本机，不作身份认证或抗篡改保证。v1 首次恢复建立基准，不重置进度时间；恢复时发现校验不符清除本地草稿，不影响系统相册或云端。
 - 恢复边界：首次练习和复练沿用本机草稿，PENDING 绑定请求、用户和 API 地址，复练另存 practiceId、expectedGlyphId；重启后用户继续时先读取原练习，记录或范字编号不符、无法取得、旧版缺少范字编号时均不继续传输或自动改为首次练习。进度写入满 24 小时后下次恢复时清除，质检终态标记 SUBMITTED 后下次启动清除。放弃草稿不删除云端作品。PUT 中途、进度写盘前被杀或写盘失败不保证跨重启恢复。移动端测试含模拟两次重启，尚未完成联网真机强退验证。
 - 安卓离线预览：[e825cb2 构建](https://github.com/liyimil/SHUFa/actions/runs/51957569557) 已在 Android 35 模拟器冷启动并检查首页，截图与 APK 分别位于本机 build/android-preview/51957569557-screen/emulator-home.png 和 build/android-preview/51957569557/calligraphy-preview.apk。APK SHA-256 为 D7AD8E093761296AD51DEF02B35E57F7CED82C6451C54ECECBC6BB6DB82C7CC6。只验证离线首页和取图入口，未验证实体手机、实拍和联网。
 - 分享接口升级：POST /practices/:sessionId/shares 必传 expectedGlyphId 和按练习顺序排列的 expectedArtworkIds，缺少快照的旧客户端不能新建链接。同步升级 API 与联网客户端，停用旧写入进程。创建时锁定用户授权和练习，读取时复核授权；追加复练、改换范字、删除作品或撤回公开授权会撤销相关链接。已有旧链接无法还原最初分享范围，部署前由负责人评估是否批量撤销；本次未批量修改历史数据。已签发的图片地址仍有过期窗口。
@@ -195,7 +196,7 @@ AI 已提供 `/v1/glyph-recognition` 降级接口，但没有 Top-K 模型：它
 - `apps/api/src/openapi-contract.ts` 在 Nest 路由扫描上补充真实 Schema。
 - `apps/api/scripts/generate-openapi.mts` 稳定排序并写 `packages/api-contract/openapi.json`。
 - `openapi-typescript` 生成 `packages/api-contract/src/generated.ts`。
-- 已结构化 80/80：身份（含手机号和 Web Cookie 会话）、目录、上传、质检、隐私、练习（含切换范字）、收藏、分享、删除、反馈、埋点、健康和全部管理端操作。
+- 已结构化 81/81：身份（含手机号和 Web Cookie 会话）、目录、上传、质检、隐私、练习（含切换范字）、收藏、分享、删除、反馈、埋点、健康和全部管理端操作。
 - 管理端 38 个操作均具有请求/响应、鉴权、UUID/查询参数和 CSV 契约。
 - Mobile 已消费身份、上传、质检、隐私、练习、收藏、删除、反馈和事件类型；Web 已消费目录类型。
 - Admin 的响应、教师抽检和反馈请求已消费 `@calligraphy/api-contract` 生成类型。
@@ -207,7 +208,7 @@ AI 已提供 `/v1/glyph-recognition` 降级接口，但没有 Top-K 模型：它
 | 范围          | 结果                                                                                                |
 | ------------- | --------------------------------------------------------------------------------------------------- |
 | API           | 209/209 Node 测试；类型和生产构建通过                                                               |
-| API 契约      | 9/9；80 个操作均标记且有响应 Schema，后台鉴权、请求、参数与 CSV 契约通过                            |
+| API 契约      | 9/9；81 个操作均标记且有响应 Schema，后台鉴权、请求、参数与 CSV 契约通过                            |
 | Worker        | 16/16；生产构建通过                                                                                 |
 | Mobile        | 35/35；类型检查和 Expo Android 静态导出通过；自包含 APK 已在 Android Studio 模拟器安装启动          |
 | Web           | 14/14 模块测试；桌面/Pixel 7 Chromium 4/4 含 axe E2E；首页/单字页 Lighthouse 三轮预算；生产构建通过 |

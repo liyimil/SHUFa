@@ -22,6 +22,14 @@ function metadataFile(directory = draftDirectory()): File {
 export function createExpoArtworkDraftStore(): ArtworkDraftStore {
   const copying = new Set<string>();
   return {
+    async checksum(uri) {
+      // Detect accidental local corruption only. Never used for authentication.
+      const value = new File(uri).md5?.toLowerCase();
+      if (!value || !/^[a-f0-9]{32}$/.test(value)) {
+        throw new Error("无法核对本地图片，请重新选择。");
+      }
+      return value;
+    },
     async clear() {
       const directory = draftDirectory();
       if (directory.exists) directory.delete();
