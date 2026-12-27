@@ -44,8 +44,15 @@ class ReferenceSet(Record):
     minimum_similarity: float = Field(ge=0, le=1)
 
 
-def descriptor(image: bytes) -> np.ndarray | None:
+def descriptor(image: bytes, pixel_sources: dict[bytes, str] | None = None) -> np.ndarray | None:
     canvas, _ = _normalize_grayscale(image)
+    if pixel_sources is not None:
+        # Hash the actual model input, not the centered descriptor: distinct
+        # strokes may legitimately have the same translation-invariant features.
+        pixels = hashlib.sha256(canvas.tobytes()).digest()
+        source = hashlib.sha256(image).hexdigest()
+        if pixel_sources.setdefault(pixels, source) != source:
+            raise ValueError("Duplicate normalized pixels under different file digests")
     mask = _foreground_mask(canvas)
     anomalies, _, _ = _measurement_quality(mask)
     if anomalies:
@@ -61,7 +68,14 @@ def descriptor(image: bytes) -> np.ndarray | None:
 
 
 class ReferenceMatcher:
-    def __init__(self, bank: ReferenceSet, directory: Path, held_out: set[str]) -> None:
+    def __init__(
+        self,
+        bank: ReferenceSet,
+        directory: Path,
+        held_out: set[str],
+        pixel_sources: dict[bytes, str] | None = None,
+    ) -> None:
+        self.pixel_sources = {} if pixel_sources is None else pixel_sources
         rows = sorted(bank.references, key=lambda row: row.sha256)
         digests = {row.sha256 for row in rows}
         if len(digests) != len(rows) or digests & held_out:
@@ -71,7 +85,7 @@ class ReferenceMatcher:
             raise ValueError("At least two distinct labels required")
         vectors = []
         for row in rows:
-            vector = descriptor(read_image(directory, row.sha256))
+            vector = descriptor(read_image(directory, row.sha256), self.pixel_sources)
             if vector is None:
                 raise ValueError("Invalid reference foreground")
             vectors.append(vector)
@@ -81,7 +95,7 @@ class ReferenceMatcher:
         self.version = "shape-v1-" + hashlib.sha256(payload.encode()).hexdigest()
 
     def predict(self, image: bytes) -> list[Candidate]:
-        vector = descriptor(image)
+        vector = descriptor(image, self.pixel_sources)
         if vector is None:
             return []
         scores: dict[str, float] = {}

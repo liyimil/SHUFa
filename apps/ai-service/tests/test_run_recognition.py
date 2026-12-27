@@ -80,6 +80,35 @@ def test_reference_permissions_and_disjoint_inputs(tmp_path: Path) -> None:
         run_local(dataset, tmp_path, bank)
 
 
+@pytest.mark.parametrize("copy_reference", [True, False])
+def test_rejects_lossless_reencoding_across_splits(tmp_path: Path, copy_reference: bool) -> None:
+    bank = reference_set(tmp_path)
+    validation = fixture(tmp_path)
+    sample = validation.samples[0]
+    sample.sha256 = line(tmp_path, False, -12)
+    sample.character = "一"
+    original = bank.references[0].sha256 if copy_reference else sample.sha256
+    buffer = BytesIO()
+    with Image.open(tmp_path / original) as image:
+        image.save(buffer, format="PNG", compress_level=0)
+    data = buffer.getvalue()
+    digest = hashlib.sha256(data).hexdigest()
+    assert digest != original
+    (tmp_path / digest).write_bytes(data)
+    test = fixture(tmp_path)
+    test.samples[0].sha256 = digest
+    groups = SplitGroups(
+        groups={
+            sample.sha256: ["validation"],
+            digest: ["test"],
+            **{r.sha256: ["reference"] for r in bank.references},
+        }
+    )
+    policy = Policy(thresholds=[0.0], minimum_coverage=1, minimum_top5_when_shown=1)
+    with pytest.raises(ValueError, match="Duplicate normalized pixels"):
+        calibrate(validation, test, bank, tmp_path, policy, groups)
+
+
 def test_threshold_selection_is_frozen_before_test(tmp_path: Path) -> None:
     bank = reference_set(tmp_path)
     validation = fixture(tmp_path)

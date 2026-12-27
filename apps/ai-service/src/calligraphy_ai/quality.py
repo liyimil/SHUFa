@@ -59,9 +59,9 @@ def _decode_grayscale(image_bytes: bytes) -> np.ndarray:
 
     try:
         with Image.open(BytesIO(image_bytes)) as image:
-            image.load()
             if image.width * image.height > MAX_IMAGE_PIXELS:
                 raise InvalidImageError("图片像素尺寸过大。")
+            image.load()
             grayscale = np.asarray(image.convert("L"), dtype=np.uint8)
     except (Image.DecompressionBombError, Image.DecompressionBombWarning) as error:
         raise InvalidImageError("图片像素尺寸过大。") from error

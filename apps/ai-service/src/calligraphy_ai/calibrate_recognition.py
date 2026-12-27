@@ -92,7 +92,13 @@ def calibrate(
         [r.sha256 for r in bank.references],
     )
     # Lower thresholds cannot reorder candidates. Score once without censoring the grid.
-    raw, _ = run_local(validation, images, bank.model_copy(update={"minimum_similarity": 0.0}))
+    pixel_sources: dict[bytes, str] = {}
+    raw, _ = run_local(
+        validation,
+        images,
+        bank.model_copy(update={"minimum_similarity": 0.0}),
+        pixel_sources=pixel_sources,
+    )
     points = curve(validation, raw, policy, policy.thresholds)
     report: dict[str, object] = {
         "policy": policy.model_dump(),
@@ -110,7 +116,7 @@ def calibrate(
     if best is None:
         return report
     frozen = bank.model_copy(update={"minimum_similarity": best.threshold})
-    held_out, metrics = run_local(test, images, frozen)
+    held_out, metrics = run_local(test, images, frozen, pixel_sources=pixel_sources)
     result = curve(test, held_out, policy, [best.threshold])[0]
     report.update(
         selected=best.model_dump(),

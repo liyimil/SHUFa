@@ -12,7 +12,11 @@ from calligraphy_ai.reference_matcher import ReferenceMatcher, ReferenceSet, rea
 
 
 def run_local(
-    dataset: Dataset, images: Path, references: ReferenceSet | None = None
+    dataset: Dataset,
+    images: Path,
+    references: ReferenceSet | None = None,
+    *,
+    pixel_sources: dict[bytes, str] | None = None,
 ) -> tuple[Run, dict[str, object]]:
     digests = sorted(sample.sha256 for sample in dataset.samples)
     if len(set(digests)) != len(digests):
@@ -20,7 +24,9 @@ def run_local(
     predictions: list[Prediction] = []
     model_version: str | None = None
     durations: list[float] = []
-    matcher = ReferenceMatcher(references, images, set(digests)) if references else None
+    matcher = (
+        ReferenceMatcher(references, images, set(digests), pixel_sources) if references else None
+    )
     for digest in digests:
         image = read_image(images, digest)
         start = perf_counter()
