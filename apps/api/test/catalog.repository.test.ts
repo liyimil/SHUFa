@@ -228,6 +228,7 @@ describe("PrismaCatalogRepository", () => {
   const now = new Date("2026-07-19T00:00:00Z");
   function master(): Parameters<typeof masterImageKey>[0] {
     const crop = {
+      checksum: "a".repeat(64),
       height: 500,
       width: 500,
       kind: "GLYPH_CROP" as const,

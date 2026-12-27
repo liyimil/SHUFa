@@ -6,6 +6,7 @@ import {
   catalogGlyphSelect,
   hasRequiredCredit,
   masterImageKey,
+  matchesAnalysisInputs,
   masterSelect,
   mapPublishedGlyph,
   publishedGlyphWhere,
@@ -19,7 +20,16 @@ const practiceSelect = {
     orderBy: { sequence: "asc" },
     select: {
       adviceSnapshot: true,
-      analysisRun: { select: { id: true, failureCode: true, status: true } },
+      analysisRun: {
+        select: {
+          id: true,
+          failureCode: true,
+          status: true,
+          masterObjectKey: true,
+          masterChecksumSha256: true,
+          userObjectKey: true,
+        },
+      },
       artwork: {
         select: { id: true, mimeType: true, originalObjectKey: true },
       },
@@ -42,17 +52,37 @@ type PracticeRow = Prisma.PracticeSessionGetPayload<{
 }>;
 
 function mapPractice(row: PracticeRow): PracticeRecord {
+  const imageObjectKey = masterImageKey(row.selectedGlyph);
   return {
-    attempts: row.attempts.map((attempt) => ({
-      attemptId: attempt.id,
-      artworkId: attempt.artwork.id,
-      advice: attempt.adviceSnapshot,
-      analysis: attempt.analysisRun,
-      createdAt: attempt.createdAt,
-      objectKey: attempt.artwork.originalObjectKey,
-      mimeType: attempt.artwork.mimeType,
-      sequence: attempt.sequence,
-    })),
+    attempts: row.attempts.map((attempt) => {
+      const run = attempt.analysisRun;
+      const stale =
+        run?.status === "READY" &&
+        (!attempt.adviceSnapshot ||
+          !matchesAnalysisInputs(
+            row.selectedGlyph,
+            imageObjectKey,
+            attempt.artwork.originalObjectKey,
+            run,
+          ));
+      return {
+        attemptId: attempt.id,
+        artworkId: attempt.artwork.id,
+        advice:
+          run?.status === "READY" && !stale ? attempt.adviceSnapshot : null,
+        analysis: run
+          ? {
+              id: run.id,
+              failureCode: stale ? "ANALYSIS_INPUT_CHANGED" : run.failureCode,
+              status: stale ? ("FAILED" as const) : run.status,
+            }
+          : null,
+        createdAt: attempt.createdAt,
+        objectKey: attempt.artwork.originalObjectKey,
+        mimeType: attempt.artwork.mimeType,
+        sequence: attempt.sequence,
+      };
+    }),
     character: row.character.value,
     createdAt: row.createdAt,
     id: row.id,
@@ -60,7 +90,7 @@ function mapPractice(row: PracticeRow): PracticeRecord {
       calligrapherName:
         row.selectedGlyph.sourceAsset.edition.work.calligrapher.name,
       glyphId: row.selectedGlyph.id,
-      imageObjectKey: masterImageKey(row.selectedGlyph),
+      imageObjectKey,
       workTitle: row.selectedGlyph.sourceAsset.edition.work.title,
     },
   };

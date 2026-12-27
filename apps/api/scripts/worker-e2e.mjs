@@ -785,7 +785,7 @@ async function testPracticeStructure() {
         kind: "GLYPH_CROP",
         objectKey: masterObjectKey,
         mimeType: "image/jpeg",
-        checksum: randomBytes(32).toString("hex"),
+        checksum: createHash("sha256").update(masterImage).digest("hex"),
         width: 300,
         height: 300,
       },
@@ -1173,6 +1173,7 @@ async function testPracticeStructure() {
           data: {
             attemptId: attempt.id,
             masterObjectKey,
+            masterChecksumSha256: result.masterChecksumSha256,
             userObjectKey,
             status: "READY",
             updatedAt: new Date(),
@@ -1332,6 +1333,22 @@ async function testPracticeStructure() {
       previous,
     );
     assert.ok(replay?.attempts[0]?.advice);
+    await prisma.glyphAsset.update({
+      where: { id: masterAsset.id },
+      data: { checksum: randomBytes(32).toString("hex") },
+    });
+    const stale = await repo.findOwnedPractice(userId, practiceSession.id);
+    assert.equal(stale?.attempts[0]?.advice, null);
+    assert.equal(
+      stale?.attempts[0]?.analysis?.failureCode,
+      "ANALYSIS_INPUT_CHANGED",
+    );
+    assert.deepEqual(Object.keys(stale.attempts[0].analysis).sort(), [
+      "failureCode",
+      "id",
+      "status",
+    ]);
+    log("Same-key reference replacement hides earlier advice", "PASS");
     await prisma.glyph.delete({ where: { id: alternate.id } });
     log(
       "Reference switch rejects stale callbacks and reanalyses the same artwork",

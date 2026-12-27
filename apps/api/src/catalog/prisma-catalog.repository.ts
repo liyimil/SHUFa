@@ -28,7 +28,10 @@ const publicAssets = {
 } satisfies Prisma.GlyphSelect["assets"];
 
 export const masterSelect = {
-  assets: publicAssets,
+  assets: {
+    ...publicAssets,
+    select: { ...publicAssets.select, checksum: true },
+  },
   id: true,
   contentStatus: true,
   authenticityGrade: true,
@@ -72,7 +75,10 @@ export function hasRequiredCredit(glyph: {
   );
 }
 
-function publicAsset(assets: MasterRow["assets"], maximumWidth: number | null) {
+function publicAsset<T extends Omit<MasterRow["assets"][number], "checksum">>(
+  assets: T[],
+  maximumWidth: number | null,
+) {
   return assets.find(
     (asset) =>
       (asset.kind === "GLYPH_CROP" || asset.kind === "THUMBNAIL") &&
@@ -101,6 +107,29 @@ export function masterImageKey(
   )
     return null;
   return publicAsset(glyph.assets, rights.maxPublicWidth)?.objectKey ?? null;
+}
+
+export function matchesAnalysisInputs(
+  glyph: MasterRow,
+  imageKey: string | null,
+  artworkKey: string,
+  run: {
+    masterObjectKey: string;
+    masterChecksumSha256: string | null;
+    userObjectKey: string;
+  },
+) {
+  return (
+    !!imageKey &&
+    run.masterObjectKey === imageKey &&
+    run.userObjectKey === artworkKey &&
+    !!run.masterChecksumSha256 &&
+    glyph.assets.some(
+      (asset) =>
+        asset.objectKey === imageKey &&
+        asset.checksum === run.masterChecksumSha256,
+    )
+  );
 }
 
 export const catalogGlyphSelect = {

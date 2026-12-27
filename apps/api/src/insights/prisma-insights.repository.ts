@@ -2,6 +2,7 @@ import { Inject, Injectable } from "@nestjs/common";
 
 import {
   masterImageKey,
+  matchesAnalysisInputs,
   masterSelect,
 } from "../catalog/prisma-catalog.repository.js";
 import { PrismaService } from "../database/prisma.service.js";
@@ -17,6 +18,9 @@ const adviceSampleSelect = {
   analysisRun: {
     select: {
       id: true,
+      masterObjectKey: true,
+      masterChecksumSha256: true,
+      userObjectKey: true,
       review: {
         select: {
           comment: true,
@@ -44,6 +48,19 @@ const adviceSampleSelect = {
 type AdviceSampleRow = Prisma.PracticeAttemptGetPayload<{
   select: typeof adviceSampleSelect;
 }>;
+
+function currentSample(row: AdviceSampleRow) {
+  const glyph = row.session.selectedGlyph;
+  return (
+    !!row.analysisRun &&
+    matchesAnalysisInputs(
+      glyph,
+      masterImageKey(glyph),
+      row.artwork.originalObjectKey,
+      row.analysisRun,
+    )
+  );
+}
 
 function mapAdviceSample(row: AdviceSampleRow): AdviceSampleRecord {
   if (!row.analysisRun) throw new Error("Missing analysis for advice sample");
@@ -89,25 +106,35 @@ export class PrismaInsightsRepository implements InsightsRepository {
   async listAdviceSamples(
     filters: Parameters<InsightsRepository["listAdviceSamples"]>[0],
   ) {
-    const rows = await this.prisma.practiceAttempt.findMany({
-      orderBy: { createdAt: "desc" },
-      select: adviceSampleSelect,
-      take: filters.limit,
-      where: {
-        analysisRun: {
-          status: "READY",
-          review:
-            filters.status === "REVIEWED"
-              ? { isNot: null }
-              : filters.status === "UNREVIEWED"
-                ? null
-                : undefined,
-        },
-        adviceSnapshot: { not: Prisma.DbNull },
-        artwork: { status: "READY" },
-      },
-    });
-    return rows.map(mapAdviceSample);
+    const samples: AdviceSampleRecord[] = [];
+    const pageSize = Math.max(20, filters.limit);
+    let cursor: string | undefined;
+    while (samples.length < filters.limit) {
+      const rows: AdviceSampleRow[] =
+        await this.prisma.practiceAttempt.findMany({
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+          select: adviceSampleSelect,
+          take: pageSize,
+          where: {
+            analysisRun: {
+              status: "READY",
+              review:
+                filters.status === "REVIEWED"
+                  ? { isNot: null }
+                  : filters.status === "UNREVIEWED"
+                    ? null
+                    : undefined,
+            },
+            adviceSnapshot: { not: Prisma.DbNull },
+            artwork: { status: "READY" },
+          },
+        });
+      samples.push(...rows.filter(currentSample).map(mapAdviceSample));
+      if (rows.length < pageSize) break;
+      cursor = rows.at(-1)!.id;
+    }
+    return samples.slice(0, filters.limit);
   }
 
   async readFunnel(from: Date, to: Date) {
@@ -188,7 +215,8 @@ export class PrismaInsightsRepository implements InsightsRepository {
           id: input.attemptId,
         },
       });
-      if (attempt?.analysisRun?.id !== input.runId) return null;
+      if (attempt?.analysisRun?.id !== input.runId || !currentSample(attempt))
+        return null;
       const before = attempt.analysisRun.review;
       await transaction.adviceReview.upsert({
         create: {

@@ -93,6 +93,9 @@ export function usableAdvice(attempt: Attempt | undefined) {
 }
 
 export function reviewMessage(attempt: Attempt | undefined): string | null {
+  if (attempt?.analysis?.failureCode === "ANALYSIS_INPUT_CHANGED") {
+    return "原分析与当前图片无法核对，已隐藏旧提示。作品仍保留，可切换范字后重新分析。";
+  }
   if (attempt?.analysis?.status === "FAILED") {
     return "本次结构分析失败，作品已保留。可直接对照范字或再练一次。";
   }

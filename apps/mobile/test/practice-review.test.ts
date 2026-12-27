@@ -62,6 +62,17 @@ function attempt(
   };
 }
 
+it("explains when old analysis cannot be paired with the current reference", () => {
+  const row = attempt(1);
+  row.analysis = {
+    id: "old",
+    status: "FAILED",
+    failureCode: "ANALYSIS_INPUT_CHANGED",
+  };
+  assert.equal(usableAdvice(row), null);
+  assert.match(reviewMessage(row) ?? "", /隐藏旧提示/);
+});
+
 function selected(sequence: number) {
   const row = attempt(sequence);
   row.createdAt = new Date(sequence * 1000).toISOString();
