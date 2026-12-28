@@ -57,6 +57,10 @@ def test_request_id_is_validated_echoed_and_logged_without_query() -> None:
     handler = MemoryHandler()
     HTTP_LOGGER.addHandler(handler)
     try:
+        missing = TestClient(app).get("/private-secret/unknown")
+        assert missing.status_code == 404
+        assert json.loads(messages[-1])["path"] == "/unmatched"
+        assert "private-secret" not in messages[-1]
         response = TestClient(app).get(
             "/health?token=must-not-be-logged",
             headers={"X-Request-Id": "analysis-4b02e7dd"},

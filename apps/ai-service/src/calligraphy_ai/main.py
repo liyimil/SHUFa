@@ -76,7 +76,7 @@ async def request_metadata_middleware(
                     "durationMs": round((perf_counter() - started_at) * 1_000),
                     "event": "ai_http_request_completed",
                     "method": request.method,
-                    "path": request.url.path,
+                    "path": getattr(request.scope.get("route"), "path", "/unmatched"),
                     "requestId": request_id,
                     "statusCode": 500,
                 },
@@ -93,9 +93,10 @@ async def request_metadata_middleware(
                 "durationMs": round((perf_counter() - started_at) * 1_000),
                 "event": "ai_http_request_completed",
                 "method": request.method,
-                "path": request.url.path,
+                "path": getattr(request.scope.get("route"), "path", "/unmatched"),
                 "requestId": request_id,
                 "statusCode": response.status_code,
+                **getattr(request.state, "recognition_metrics", {}),
             },
             ensure_ascii=False,
             separators=(",", ":"),
@@ -245,6 +246,7 @@ def get_recognizer(request: Request) -> Recognizer:
     tags=["analysis"],
 )
 async def recognize_glyph_endpoint(
+    request: Request,
     file: Annotated[UploadFile, File()],
     recognize: Annotated[Recognizer, Depends(get_recognizer)],
 ) -> RecognitionResult | RankedRecognition:
@@ -255,7 +257,9 @@ async def recognize_glyph_endpoint(
     if len(image_bytes) > 10 * 1024 * 1024:
         raise HTTPException(status_code=413, detail={"code": "IMAGE_TOO_LARGE"})
     try:
-        return recognize(image_bytes)
+        result = recognize(image_bytes)
+        request.state.recognition_metrics = {"recognitionStatus": result.status}
+        return result
     except InvalidImageError as error:
         raise HTTPException(
             status_code=422,

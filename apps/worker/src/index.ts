@@ -111,6 +111,7 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
       JSON.stringify({
         analysisId: job.data.analysisId,
         event: "artwork_analysis_completed",
+        ...jobTiming(job),
         jobId: job.id,
         requestId: job.data.analysisId,
       }),
@@ -167,6 +168,7 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
     console.log(
       JSON.stringify({
         event: "glyph_crop_completed",
+        ...jobTiming(job),
         glyphId: job.data.glyphId,
         jobId: job.id,
         requestId: job.data.glyphId,
@@ -193,6 +195,7 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
     console.log(
       JSON.stringify({
         event: "source_segmentation_completed",
+        ...jobTiming(job),
         jobId: job.id,
         requestId: job.data.jobId,
         segmentationJobId: job.data.jobId,
@@ -250,6 +253,7 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
       JSON.stringify({
         attemptId: job.data.attemptId,
         event: "practice_analysis_completed",
+        ...jobTiming(job),
         jobId: job.id,
         requestId: job.data.attemptId,
       }),
@@ -302,6 +306,7 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
         artworkId: job.data.artworkId,
         deletionId: job.data.deletionId,
         event: "artwork_deletion_completed",
+        ...jobTiming(job),
         jobId: job.id,
         requestId: job.data.deletionId,
       }),
@@ -335,6 +340,18 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
     }
   });
   return worker;
+}
+
+function jobTiming(job: {
+  timestamp: number;
+  processedOn?: number;
+  finishedOn?: number;
+}) {
+  if (job.processedOn === undefined || job.finishedOn === undefined) return {};
+  return {
+    startDelayMs: Math.max(0, job.processedOn - job.timestamp),
+    runMs: Math.max(0, job.finishedOn - job.processedOn),
+  };
 }
 
 const invokedFile = process.argv[1] ?? "";

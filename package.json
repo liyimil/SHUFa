@@ -8,6 +8,7 @@
   },
   "scripts": {
     "build": "turbo run build",
+    "ops:report": "node packages/observability/report.mjs",
     "chaos:local": "pnpm --filter @calligraphy/observability build && pnpm --filter @calligraphy/api build && pnpm --filter @calligraphy/worker build && pnpm --filter @calligraphy/api exec tsx scripts/run-chaos-e2e.mjs",
     "content:unpublish:local": "pnpm --filter @calligraphy/observability build && pnpm --filter @calligraphy/api build && pnpm --filter @calligraphy/web build && pnpm --filter @calligraphy/api exec tsx scripts/run-content-unpublish-e2e.mjs",
     "dev": "turbo run dev --parallel",
