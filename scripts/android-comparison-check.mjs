@@ -28,21 +28,39 @@ export async function checkComparison(png, mode) {
     right = 0,
     top = height,
     bottom = 0;
-  for (let y = Math.floor(height * 0.1); y < height; y += 4) {
+  // The earlier full-size draft can also be visible at the top of the page.
+  // Only measure the bottom continuous image region, below the mode controls.
+  for (let y = height - 1; y >= 0; y -= 4) {
+    let count = 0;
+    let rowLeft = width;
+    let rowRight = 0;
     for (let x = 0; x < width; x += 4) {
       if (!color(x, y)) continue;
-      left = Math.min(left, x);
-      right = Math.max(right, x);
-      top = Math.min(top, y);
-      bottom = Math.max(bottom, y);
+      count++;
+      rowLeft = Math.min(rowLeft, x);
+      rowRight = Math.max(rowRight, x);
     }
+    if (count * 4 < width * 0.55) {
+      if (bottom && top - y > 12) break;
+      continue;
+    }
+    left = Math.min(left, rowLeft);
+    right = Math.max(right, rowRight);
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y);
   }
   assert.ok(
     right - left > width * 0.65 && bottom - top > width * 0.3,
     "Comparison images missing or clipped",
   );
-  const side = mode === "side";
-  const expected = side ? ["RRRB", "BBRB"] : ["RP", "PB"];
+  // A counterclockwise replacement should be blue on top on the right;
+  // the original draft on the left must remain red on top.
+  const expected = {
+    side: ["RRRB", "BBRB"],
+    replaced: ["RRBB", "BBRR"],
+    overlay: ["RP", "PB"],
+  }[mode];
+  assert.ok(expected, "Unknown comparison mode");
   for (const [index, row] of expected.entries()) {
     const y = top + (bottom - top) * (index ? 0.75 : 0.25);
     const actual = Array.from(row, (_, i) =>

@@ -29,6 +29,7 @@ export interface CropEditorSource extends ImageBounds {
 
 interface ArtworkCropEditorProps {
   busy: boolean;
+  destination: "draft" | "replacement" | "comparison";
   onCancel: () => void;
   onConfirm: (crop: PixelCropRect, rotation: QuarterTurn) => void;
   source: CropEditorSource;
@@ -43,6 +44,7 @@ const rotationLabels: Record<QuarterTurn, string> = {
 
 export function ArtworkCropEditor({
   busy,
+  destination,
   onCancel,
   onConfirm,
   source,
@@ -107,7 +109,13 @@ export function ArtworkCropEditor({
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.eyebrow}>单字裁切与方向修正</Text>
+      <Text style={styles.eyebrow}>
+        {destination === "comparison"
+          ? "裁切对照图 · 保留原草稿"
+          : destination === "replacement"
+            ? "确认后替换本地草稿并清除对照图"
+            : "单字裁切与方向修正"}
+      </Text>
       <Text style={styles.title}>让字完整落在方框内</Text>
       <Text style={styles.helper}>
         拖动方框定位，使用按钮调整边界；四周保留少量纸面。旋转会在裁切后应用，原图不会被覆盖。

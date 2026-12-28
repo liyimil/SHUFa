@@ -216,8 +216,10 @@ async function exerciseDraft() {
       row["content-desc"] === "显示米字格辅助线" && row.checked === "true",
   );
   capture("grid");
+  await control("拍摄对照图", true);
   tap(await control("从相册添加对照图", true));
   tap(await findThumbnail());
+  await control("裁切对照图 · 保留原草稿");
   tap(await control("确认裁切", true));
   await control("本地作品对比", true);
   await control("放大对照图", true);
@@ -230,6 +232,21 @@ async function exerciseDraft() {
   tap(await control("恢复默认对齐", true));
   await control("100% · 0° · X 0 / Y 0", true);
   await checkComparison(capture("reset"), "overlay");
+  tap(await control("并排"));
+  const replace = async () => {
+    tap(await control("从相册更换对照图"));
+    tap(await findThumbnail());
+    await control("裁切对照图 · 保留原草稿");
+    tap(await control("向左转 90°", true));
+  };
+  await replace();
+  tap(await control("取消", true));
+  await control("放大对照图", true);
+  await checkComparison(capture("cancelled"), "side");
+  await replace();
+  tap(await control("确认裁切", true));
+  await control("放大对照图", true);
+  await checkComparison(capture("replaced"), "replaced");
   restart();
   await checkDraft("restored");
   await control("从相册添加对照图", true);
@@ -243,7 +260,7 @@ async function exerciseDraft() {
   await control("拍摄单字");
   assert.ok(readOriginal().equals(original));
   console.log(
-    "PASS: rotated crop, grid, cold restart, discard and original preservation",
+    "PASS: rotated crop, grid, comparison, reset, cancelled and confirmed replacement, cold restart, discard and original preservation",
   );
 }
 

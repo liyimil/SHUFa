@@ -899,10 +899,11 @@ export default function App() {
     );
   }
 
-  async function openCamera(): Promise<void> {
+  async function openCamera(comparisonOnly = false): Promise<void> {
     pickerOpenedRef.current = true;
     const result = await pickArtwork("camera", ImagePicker);
-    if (typeof result !== "string") return handlePickerResult(result);
+    if (typeof result !== "string")
+      return handlePickerResult(result, comparisonOnly);
     Alert.alert(
       result === "unavailable" ? "无法启动相机" : "需要相机权限",
       result === "unavailable"
@@ -910,9 +911,9 @@ export default function App() {
         : "允许使用相机后，请返回这里重新拍摄。也可以直接从相册选字。",
       [
         { text: "取消", style: "cancel" },
-        { text: "从相册选择", onPress: () => void openLibrary() },
+        { text: "从相册选择", onPress: () => void openLibrary(comparisonOnly) },
         result === "denied"
-          ? { text: "重新授权", onPress: openCamera }
+          ? { text: "重新授权", onPress: () => void openCamera(comparisonOnly) }
           : { text: "打开设置", onPress: openSettings },
       ],
     );
@@ -2214,6 +2215,13 @@ export default function App() {
           {pendingArtworkCrop ? (
             <ArtworkCropEditor
               busy={cropProcessing}
+              destination={
+                pendingArtworkCrop.comparisonOnly
+                  ? "comparison"
+                  : localPreview && artwork
+                    ? "replacement"
+                    : "draft"
+              }
               onCancel={cancelArtworkCrop}
               onConfirm={confirmArtworkCrop}
               source={pendingArtworkCrop}
@@ -2805,7 +2813,7 @@ export default function App() {
           <Pressable
             accessibilityRole="button"
             disabled={selectionLocked}
-            onPress={openCamera}
+            onPress={() => void openCamera()}
             style={[
               styles.primaryButton,
               selectionLocked ? styles.disabledButton : null,
@@ -2842,18 +2850,30 @@ export default function App() {
           {artwork && localPreview ? (
             <>
               <Text style={styles.helperText}>
-                再选一张照片，和草稿并排或叠加查看。对照图仅临时缓存，重启后不恢复。
+                再写一次，拍照或从相册添加对照图。对照图仅临时缓存，重启后只保留草稿。
               </Text>
-              <Pressable
-                accessibilityRole="button"
-                disabled={selectionLocked}
-                onPress={() => void openLibrary(true)}
-                style={styles.secondaryButton}
-              >
-                <Text style={styles.secondaryButtonText}>
-                  {localComparisonUri ? "更换对照图" : "从相册添加对照图"}
-                </Text>
-              </Pressable>
+              <View style={styles.comparisonActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={selectionLocked}
+                  onPress={() => void openCamera(true)}
+                  style={[styles.secondaryButton, styles.comparisonAction]}
+                >
+                  <Text style={styles.secondaryButtonText}>拍摄对照图</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={selectionLocked}
+                  onPress={() => void openLibrary(true)}
+                  style={[styles.secondaryButton, styles.comparisonAction]}
+                >
+                  <Text style={styles.secondaryButtonText}>
+                    {localComparisonUri
+                      ? "从相册更换对照图"
+                      : "从相册添加对照图"}
+                  </Text>
+                </Pressable>
+              </View>
               {localComparisonUri ? (
                 <Pressable
                   accessibilityRole="button"
@@ -3769,7 +3789,7 @@ export default function App() {
             <View style={styles.practiceActions}>
               <Pressable
                 accessibilityRole="button"
-                onPress={openCamera}
+                onPress={() => void openCamera()}
                 style={styles.primaryButton}
               >
                 <Text style={styles.primaryButtonText}>再练一次</Text>
@@ -3879,6 +3899,8 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   actions: { gap: 12 },
+  comparisonActions: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  comparisonAction: { flexGrow: 1, flexBasis: 140 },
   primaryButton: {
     alignItems: "center",
     backgroundColor: "#8C3C2D",
