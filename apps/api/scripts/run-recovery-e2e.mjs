@@ -15,6 +15,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import pg from "pg";
+import { auditVersions } from "./glyph-version-checks.ts";
 import {
   migrationNames,
   requireLocalRecovery,
@@ -34,7 +35,7 @@ const databaseUser = decodeURIComponent(parsedDatabaseUrl.username);
 const suffix = randomBytes(8).toString("hex");
 const temporaryDatabase = `calligraphy_recovery_${suffix}`;
 const temporaryBucket = `calligraphy-recovery-${suffix}`;
-const objectKey = "recovery/probe.bin";
+const objectKey = "content/glyphs/recovery/probe.bin";
 const nullEnvFile = process.platform === "win32" ? "NUL" : "/dev/null";
 const pnpmExecutable = process.env.npm_execpath ? process.execPath : "pnpm";
 const pnpmPrefix = process.env.npm_execpath ? [process.env.npm_execpath] : [];
@@ -369,6 +370,25 @@ async function exerciseObjectRecovery() {
     throw new Error("Object version or delete marker was not retained.");
   }
 
+  const hidden = await auditVersions(
+    s3,
+    new URL(process.env.S3_ENDPOINT),
+    temporaryBucket,
+    fetch,
+    1,
+  );
+  if (
+    hidden.versions !== 1 ||
+    hidden.noncurrent !== 1 ||
+    hidden.deleteMarkers !== 1 ||
+    hidden.anonymousReads ||
+    hidden.unverified
+  ) {
+    throw new Error("Version audit failed for hidden recovery probe.");
+  }
+  console.log(
+    "PASS: paged audit found one private version behind a delete marker",
+  );
   const restoreStartedAt = performance.now();
   const recovered = await objectBytes(
     new GetObjectCommand({

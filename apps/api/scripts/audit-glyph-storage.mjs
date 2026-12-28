@@ -8,6 +8,7 @@ import dotenv from "dotenv";
 import path from "node:path";
 import { PrismaClient } from "../src/generated/prisma/client.js";
 import { auditCrop, maxBytes } from "./glyph-storage-checks.ts";
+import { auditVersions } from "./glyph-version-checks.ts";
 
 dotenv.config({
   path: path.resolve(import.meta.dirname, "../../../.env"),
@@ -111,14 +112,27 @@ try {
       after = row.id;
     }
   }
+  const privateHistory = await auditVersions(s3, origin, buckets.private);
+  const legacyHistory = await auditVersions(s3, origin, buckets.legacy);
   console.log(
     JSON.stringify({
       checked,
       flagged,
+      privateHistory,
+      legacyHistory,
       unregisteredLegacyObjects: legacy.size,
     }),
   );
-  if (!checked || flagged || legacy.size) process.exitCode = 1;
+  if (
+    !checked ||
+    flagged ||
+    legacy.size ||
+    legacyHistory.versions ||
+    privateHistory.anonymousReads ||
+    privateHistory.unverified ||
+    privateHistory.versions < checked
+  )
+    process.exitCode = 1;
 } catch {
   console.error(
     "Glyph storage audit incomplete. Check configuration, database and read/list permissions.",
