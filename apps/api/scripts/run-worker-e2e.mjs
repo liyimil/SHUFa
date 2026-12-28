@@ -114,16 +114,8 @@ async function main() {
 
   const api = start(process.execPath, ["apps/api/dist/main.js"]);
   const ai = start(python, [
-    "-m",
-    "uvicorn",
-    "worker_fixture:create_app",
-    "--factory",
-    "--app-dir",
-    "apps/ai-service/tests",
-    "--host",
-    "127.0.0.1",
-    "--port",
-    "8000",
+    "apps/ai-service/tests/worker_fixture.py",
+    "serve",
   ]);
   await Promise.all([
     waitForHealth("http://127.0.0.1:3001/api/v1/health", api),

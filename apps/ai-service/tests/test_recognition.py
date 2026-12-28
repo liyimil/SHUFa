@@ -3,9 +3,9 @@ from io import BytesIO
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
-from worker_fixture import create_app, query, stroke
+from worker_fixture import query, stroke, trial_fixture
 
-from calligraphy_ai.main import app, get_recognizer
+from calligraphy_ai.main import app
 from calligraphy_ai.quality import InvalidImageError
 from calligraphy_ai.recognition import recognize_glyph
 
@@ -53,7 +53,7 @@ def test_recognition_rejects_invalid_image_bytes() -> None:
         recognize_glyph(b"not-an-image")
 
 
-def test_worker_fixture_only_ranks_its_exact_query() -> None:
+def test_worker_fixture_ranks_unseen_queries_and_rejects_unrelated_shapes() -> None:
     def upload(
         client: TestClient, data: bytes, route: str = "glyph-recognition"
     ) -> dict[str, object]:
@@ -61,18 +61,19 @@ def test_worker_fixture_only_ranks_its_exact_query() -> None:
         assert response.status_code == 200
         return dict(response.json())
 
-    try:
-        with TestClient(create_app()) as client:
+    with trial_fixture():
+        with TestClient(app) as client:
             assert upload(client, query, "image-quality")["status"] == "PASS"
             ranked = upload(client, query)
             assert ranked["status"] == "AVAILABLE"
             assert len(str(ranked["model_version"])) <= 80
             candidates = ranked["candidates"]
             assert isinstance(candidates, list)
-            assert [c["character"] for c in candidates] == ["一", "丨"]
+            assert [c["character"] for c in candidates] == ["一", "十"]
             assert candidates[0]["confidence"] > candidates[1]["confidence"]
             assert upload(client, stroke(True, 8))["status"] == "DEGRADED"
-    finally:
-        app.dependency_overrides.pop(get_recognizer, None)
+            assert upload(client, stroke(False, -6))["status"] == "AVAILABLE"
+    with TestClient(app) as client:
+        assert upload(client, query)["status"] == "DEGRADED"
     with TestClient(app) as client:
         assert upload(client, query)["status"] == "DEGRADED"

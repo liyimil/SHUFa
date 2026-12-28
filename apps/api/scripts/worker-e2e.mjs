@@ -259,10 +259,10 @@ async function testArtworkAnalysis(ranked = false) {
     if (ranked) {
       const recognition = analysis.analysis.recognition;
       assert.equal(recognition.status, "AVAILABLE");
-      assert.match(recognition.modelVersion, /^e2e-shape-v1-[a-f0-9]{64}$/);
+      assert.match(recognition.modelVersion, /^shape-v1-[a-f0-9]{64}$/);
       assert.deepEqual(
         recognition.candidates.map((c) => c.character),
-        ["一", "丨"],
+        ["一", "十"],
       );
       assert.ok(
         recognition.candidates[0].confidence >

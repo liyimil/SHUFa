@@ -15,8 +15,7 @@ from calligraphy_ai.component import ComponentAnalysisResult, analyze_components
 from calligraphy_ai.crop import crop_glyph_bytes
 from calligraphy_ai.quality import ImageQualityResult, InvalidImageError, analyze_image_bytes
 from calligraphy_ai.recognition import RankedRecognition, RecognitionResult, recognize_glyph
-from calligraphy_ai.recognition_release import Recognizer as Recognizer
-from calligraphy_ai.recognition_release import configured_recognizer
+from calligraphy_ai.recognition_release import Recognizer, configured_recognizer
 from calligraphy_ai.segmentation import SourceSegmentationResult, segment_source_bytes
 from calligraphy_ai.structure import (
     GlyphNormalizationPreview,
