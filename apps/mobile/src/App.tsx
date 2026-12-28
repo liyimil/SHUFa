@@ -256,6 +256,7 @@ interface ActiveUploadRun {
 }
 
 interface PendingArtworkCrop extends CropEditorSource {
+  comparisonOnly: boolean;
   mimeType: string | null;
 }
 
@@ -417,6 +418,20 @@ export default function App() {
   const [pendingArtworkCrop, setPendingArtworkCrop] =
     useState<PendingArtworkCrop | null>(null);
   const [cropProcessing, setCropProcessing] = useState(false);
+  const [localComparisonUri, setLocalComparisonUri] = useState<string | null>(
+    null,
+  );
+  useEffect(
+    () => () => {
+      if (!localComparisonUri) return;
+      try {
+        deleteTemporaryCroppedArtwork(localComparisonUri);
+      } catch {
+        // The OS may already have evicted this cache entry.
+      }
+    },
+    [localComparisonUri],
+  );
   const artworkSelectionStartedRef = useRef(false);
   const recoveryRef = useRef<ReturnType<typeof recoverPickerResult> | null>(
     null,
@@ -553,6 +568,7 @@ export default function App() {
       ImagePicker.getPendingResultAsync,
     ));
     let restored: UploadCheckpoint | null = null;
+    let recoveredDraft = false;
     let owner: string | null = null;
     void restoreArtworkDraft(artworkDraftStore, async (p) => {
       if (localPreview || p.baseUrl !== apiBaseUrl) return false;
@@ -565,6 +581,7 @@ export default function App() {
       .then((draft) => {
         if (!active || !draft || artworkSelectionStartedRef.current) return;
         setArtwork(draft);
+        recoveredDraft = true;
         if (restored) {
           uploadCheckpointRef.current = restored;
           uploadOwnerRef.current = owner;
@@ -606,7 +623,8 @@ export default function App() {
           setStatusMessage("未能恢复上次选图，请重新拍摄或选择图片。");
           return;
         }
-        await handlePickerResult(result);
+        // A pending Android picker result does not identify which button opened it.
+        await handlePickerResult(result, localPreview && recoveredDraft);
       });
     return () => {
       active = false;
@@ -892,7 +910,7 @@ export default function App() {
         : "允许使用相机后，请返回这里重新拍摄。也可以直接从相册选字。",
       [
         { text: "取消", style: "cancel" },
-        { text: "从相册选择", onPress: openLibrary },
+        { text: "从相册选择", onPress: () => void openLibrary() },
         result === "denied"
           ? { text: "重新授权", onPress: openCamera }
           : { text: "打开设置", onPress: openSettings },
@@ -900,10 +918,11 @@ export default function App() {
     );
   }
 
-  async function openLibrary(): Promise<void> {
+  async function openLibrary(comparisonOnly = false): Promise<void> {
     pickerOpenedRef.current = true;
     const result = await pickArtwork("library", ImagePicker);
-    if (typeof result !== "string") return handlePickerResult(result);
+    if (typeof result !== "string")
+      return handlePickerResult(result, comparisonOnly);
     Alert.alert("无法打开相册", "请稍后重试，或在设置中检查照片访问权限。", [
       { text: "取消", style: "cancel" },
       { text: "打开设置", onPress: openSettings },
@@ -912,6 +931,7 @@ export default function App() {
 
   async function handlePickerResult(
     result: ImagePicker.ImagePickerResult,
+    comparisonOnly = false,
   ): Promise<void> {
     if (result.canceled) {
       return;
@@ -942,6 +962,7 @@ export default function App() {
 
     artworkSelectionStartedRef.current = true;
     setPendingArtworkCrop({
+      comparisonOnly,
       height: asset.height,
       mimeType: asset.mimeType ?? null,
       uri: asset.uri,
@@ -964,7 +985,9 @@ export default function App() {
     if (!source || cropProcessing) return;
 
     setCropProcessing(true);
-    setStatusMessage("正在生成裁切后的本地草稿…");
+    setStatusMessage(
+      source.comparisonOnly ? "正在裁切对照图…" : "正在生成裁切后的本地草稿…",
+    );
     let temporaryUri: string | null = null;
     try {
       const cropped = await renderCroppedArtwork(
@@ -974,6 +997,16 @@ export default function App() {
         rotation,
       );
       temporaryUri = cropped.uri;
+      if (source.comparisonOnly) {
+        if (!localPreview || !artwork) throw new Error("请先选择本地草稿。");
+        setLocalComparisonUri(cropped.uri);
+        temporaryUri = null;
+        setPendingArtworkCrop(null);
+        resetComparison();
+        setComparisonMode("side");
+        setStatusMessage(null);
+        return;
+      }
       const savedArtwork = await saveArtworkDraft(artworkDraftStore, {
         fileSize: cropped.fileSize,
         height: cropped.height,
@@ -984,6 +1017,7 @@ export default function App() {
       });
 
       setArtwork(savedArtwork);
+      setLocalComparisonUri(null);
       uploadCheckpointRef.current = null;
       uploadOwnerRef.current = null;
       setRetryStage(null);
@@ -1023,6 +1057,7 @@ export default function App() {
   async function discardLocalArtworkDraft(): Promise<void> {
     try {
       await clearArtworkDraft(artworkDraftStore);
+      setLocalComparisonUri(null);
       uploadCheckpointRef.current = null;
       uploadOwnerRef.current = null;
       setRetryStage(null);
@@ -2089,6 +2124,10 @@ export default function App() {
     : null;
   const historyReview = historicalReview(historicalComparison);
   const targets = issueTargets(uploadState, artworkId, selectedGlyph?.id);
+  const referenceUri = localPreview
+    ? localComparisonUri
+    : selectedGlyph?.image?.url;
+  const referenceLabel = localPreview ? "对照图" : "范字";
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -2779,7 +2818,7 @@ export default function App() {
           <Pressable
             accessibilityRole="button"
             disabled={selectionLocked}
-            onPress={openLibrary}
+            onPress={() => void openLibrary()}
             style={[
               styles.secondaryButton,
               selectionLocked ? styles.disabledButton : null,
@@ -2799,6 +2838,32 @@ export default function App() {
             >
               <Text style={styles.cancelUploadText}>放弃本地草稿</Text>
             </Pressable>
+          ) : null}
+          {artwork && localPreview ? (
+            <>
+              <Text style={styles.helperText}>
+                再选一张照片，和草稿并排或叠加查看。对照图仅临时缓存，重启后不恢复。
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                disabled={selectionLocked}
+                onPress={() => void openLibrary(true)}
+                style={styles.secondaryButton}
+              >
+                <Text style={styles.secondaryButtonText}>
+                  {localComparisonUri ? "更换对照图" : "从相册添加对照图"}
+                </Text>
+              </Pressable>
+              {localComparisonUri ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setLocalComparisonUri(null)}
+                  style={styles.cancelUploadButton}
+                >
+                  <Text style={styles.cancelUploadText}>移除对照图</Text>
+                </Pressable>
+              ) : null}
+            </>
           ) : null}
           {artwork && !localPreview ? (
             <Pressable
@@ -3162,9 +3227,11 @@ export default function App() {
           </View>
         ) : null}
 
-        {selectedGlyph?.image && artwork ? (
+        {referenceUri && artwork ? (
           <View style={styles.compareSection}>
-            <Text style={styles.sectionTitle}>与范字对比</Text>
+            <Text style={styles.sectionTitle}>
+              {localPreview ? "本地作品对比" : "与范字对比"}
+            </Text>
             <View style={styles.modeRow}>
               {(["side", "overlay"] as const).map((mode) => (
                 <Pressable
@@ -3228,7 +3295,7 @@ export default function App() {
                 <View style={styles.compareCell}>
                   <View style={styles.compareImageViewport}>
                     <Image
-                      source={{ uri: selectedGlyph.image.url }}
+                      source={{ uri: referenceUri }}
                       style={[
                         styles.compareImage,
                         { transform: [{ scale: masterSideScale }] },
@@ -3236,11 +3303,11 @@ export default function App() {
                     />
                   </View>
                   <Text style={styles.caption}>
-                    {selectedGlyph.calligrapher.name}
+                    {localPreview ? "对照图" : selectedGlyph?.calligrapher.name}
                   </Text>
                   <View style={styles.zoomControls}>
                     <Pressable
-                      accessibilityLabel="缩小范字"
+                      accessibilityLabel={"缩小" + referenceLabel}
                       accessibilityRole="button"
                       onPress={() =>
                         setMasterSideScale((value) =>
@@ -3255,7 +3322,7 @@ export default function App() {
                       {Math.round(masterSideScale * 100)}%
                     </Text>
                     <Pressable
-                      accessibilityLabel="放大范字"
+                      accessibilityLabel={"放大" + referenceLabel}
                       accessibilityRole="button"
                       onPress={() =>
                         setMasterSideScale((value) =>
@@ -3302,7 +3369,7 @@ export default function App() {
                     ]}
                   >
                     <Image
-                      source={{ uri: selectedGlyph.image.url }}
+                      source={{ uri: referenceUri }}
                       style={styles.overlayImage}
                     />
                     {guidesVisible && guideAdvice ? (
@@ -3320,7 +3387,7 @@ export default function App() {
                   ) : null}
                 </View>
                 <Text style={styles.gestureHelp}>
-                  单指移动范字，双指缩放并旋转；原图和范字文件不会被修改。
+                  单指移动{referenceLabel}，双指缩放并旋转；不会修改原图。
                 </Text>
                 <View style={styles.opacityRow}>
                   {[0.25, 0.5, 0.75].map((opacity) => (
@@ -3343,7 +3410,7 @@ export default function App() {
                 </View>
                 <View style={styles.transformControls}>
                   <Pressable
-                    accessibilityLabel="缩小叠加范字"
+                    accessibilityLabel={"缩小叠加" + referenceLabel}
                     accessibilityRole="button"
                     onPress={() => changeOverlayScale(-0.1)}
                     style={styles.compactControl}
@@ -3351,7 +3418,7 @@ export default function App() {
                     <Text style={styles.modeButtonText}>缩小</Text>
                   </Pressable>
                   <Pressable
-                    accessibilityLabel="放大叠加范字"
+                    accessibilityLabel={"放大叠加" + referenceLabel}
                     accessibilityRole="button"
                     onPress={() => changeOverlayScale(0.1)}
                     style={styles.compactControl}
@@ -3359,7 +3426,7 @@ export default function App() {
                     <Text style={styles.modeButtonText}>放大</Text>
                   </Pressable>
                   <Pressable
-                    accessibilityLabel="逆时针旋转范字"
+                    accessibilityLabel={"逆时针旋转" + referenceLabel}
                     accessibilityRole="button"
                     onPress={() => changeOverlayRotation(-5)}
                     style={styles.compactControl}
@@ -3367,7 +3434,7 @@ export default function App() {
                     <Text style={styles.modeButtonText}>左转</Text>
                   </Pressable>
                   <Pressable
-                    accessibilityLabel="顺时针旋转范字"
+                    accessibilityLabel={"顺时针旋转" + referenceLabel}
                     accessibilityRole="button"
                     onPress={() => changeOverlayRotation(5)}
                     style={styles.compactControl}
@@ -3392,9 +3459,13 @@ export default function App() {
                 </View>
                 <View style={styles.guideToggleRow}>
                   <View style={styles.guideToggleCopy}>
-                    <Text style={styles.glyphTitle}>辅助线与测量框</Text>
+                    <Text style={styles.glyphTitle}>
+                      {localPreview ? "中心辅助线" : "辅助线与测量框"}
+                    </Text>
                     <Text style={styles.helperText}>
-                      绿框为我的字，红框为范字；圆点是结构测量重心。
+                      {localPreview
+                        ? "用横竖中心线观察两次书写的位置。"
+                        : "绿框为我的字，红框为范字；圆点是结构测量重心。"}
                     </Text>
                   </View>
                   <Switch
@@ -3403,7 +3474,7 @@ export default function App() {
                     value={guidesVisible}
                   />
                 </View>
-                {guidesVisible && !guideAdvice ? (
+                {!localPreview && guidesVisible && !guideAdvice ? (
                   <Text style={styles.helperText}>
                     {latestAdviceLowConfidence
                       ? "本次图像结构测量置信度不足，仅保留手动中心线和叠加对比。"
@@ -3415,103 +3486,109 @@ export default function App() {
                 </Text>
               </>
             )}
-            <Text style={styles.sourceText}>
-              {authenticityLabels[selectedGlyph.authenticityGrade]}
-              {"\n"}
-              范字出处：{selectedGlyph.calligrapher.name}《
-              {selectedGlyph.work.title}》 ·{selectedGlyph.edition.name} ·{" "}
-              {selectedGlyph.rights.sourceName}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              disabled={detailLoading}
-              onPress={showGlyphDetail}
-              style={styles.detailButton}
-            >
-              <Text style={styles.secondaryButtonText}>
-                {detailLoading ? "加载出处…" : "查看完整出处与原帖位置"}
-              </Text>
-            </Pressable>
-            {glyphDetail && glyphDetail.id === selectedGlyph.id ? (
-              <View style={styles.glyphDetailCard}>
-                <Text style={styles.glyphTitle}>范字出处详情</Text>
+            {!localPreview && selectedGlyph ? (
+              <>
                 <Text style={styles.sourceText}>
-                  来源等级：{authenticityLabels[glyphDetail.authenticityGrade]}
-                  {glyphDetail.edition.holdingInstitution
-                    ? ` · ${glyphDetail.edition.holdingInstitution}`
-                    : ""}
+                  {authenticityLabels[selectedGlyph.authenticityGrade]}
+                  {"\n"}
+                  范字出处：{selectedGlyph.calligrapher.name}《
+                  {selectedGlyph.work.title}》 ·{selectedGlyph.edition.name} ·{" "}
+                  {selectedGlyph.rights.sourceName}
                 </Text>
-                <Text style={styles.helperText}>
-                  {glyphDetail.calligrapher.dynasty} ·{" "}
-                  {glyphDetail.calligrapher.name}《{glyphDetail.work.title}》 ·{" "}
-                  {glyphDetail.edition.name}
-                </Text>
-                <Text style={styles.helperText}>
-                  原帖位置：{glyphDetail.sourceContext.pageLabel ?? "未标页码"}
-                  ； x={glyphDetail.sourceContext.boundingBox.x}, y=
-                  {glyphDetail.sourceContext.boundingBox.y}, 范围{" "}
-                  {glyphDetail.sourceContext.boundingBox.width}×
-                  {glyphDetail.sourceContext.boundingBox.height}
-                </Text>
-                <Text style={styles.helperText}>
-                  来源：{glyphDetail.rights.sourceName}；许可：
-                  {glyphDetail.rights.licenseName ?? "按来源权利记录审核"}
-                </Text>
-                {glyphDetail.rights.attributionText ? (
-                  <Text style={styles.sourceText}>
-                    署名：{glyphDetail.rights.attributionText}
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={detailLoading}
+                  onPress={showGlyphDetail}
+                  style={styles.detailButton}
+                >
+                  <Text style={styles.secondaryButtonText}>
+                    {detailLoading ? "加载出处…" : "查看完整出处与原帖位置"}
                   </Text>
-                ) : null}
-                {glyphDetail.sourceContext.nearby?.length ? (
-                  <View>
-                    <Text style={styles.glyphTitle}>同页邻字</Text>
+                </Pressable>
+                {glyphDetail && glyphDetail.id === selectedGlyph.id ? (
+                  <View style={styles.glyphDetailCard}>
+                    <Text style={styles.glyphTitle}>范字出处详情</Text>
                     <Text style={styles.sourceText}>
-                      按原图中的距离排列，不代表原文次序。横滑查看更多。
+                      来源等级：
+                      {authenticityLabels[glyphDetail.authenticityGrade]}
+                      {glyphDetail.edition.holdingInstitution
+                        ? ` · ${glyphDetail.edition.holdingInstitution}`
+                        : ""}
                     </Text>
-                    <ScrollView horizontal>
-                      {glyphDetail.sourceContext.nearby.map((item) => (
-                        <View key={item.id} style={styles.nearbyGlyph}>
-                          <Image
-                            accessibilityLabel={`同页范字：${item.character}`}
-                            resizeMode="contain"
-                            source={{ uri: item.image.url }}
-                            style={styles.glyphThumbnail}
-                          />
-                          <Text style={styles.glyphTitle}>
-                            {item.character}
-                          </Text>
-                          <Text style={styles.sourceText}>
-                            x={item.boundingBox.x} y={item.boundingBox.y}
-                          </Text>
-                        </View>
-                      ))}
-                    </ScrollView>
+                    <Text style={styles.helperText}>
+                      {glyphDetail.calligrapher.dynasty} ·{" "}
+                      {glyphDetail.calligrapher.name}《{glyphDetail.work.title}
+                      》 · {glyphDetail.edition.name}
+                    </Text>
+                    <Text style={styles.helperText}>
+                      原帖位置：
+                      {glyphDetail.sourceContext.pageLabel ?? "未标页码"}； x=
+                      {glyphDetail.sourceContext.boundingBox.x}, y=
+                      {glyphDetail.sourceContext.boundingBox.y}, 范围{" "}
+                      {glyphDetail.sourceContext.boundingBox.width}×
+                      {glyphDetail.sourceContext.boundingBox.height}
+                    </Text>
+                    <Text style={styles.helperText}>
+                      来源：{glyphDetail.rights.sourceName}；许可：
+                      {glyphDetail.rights.licenseName ?? "按来源权利记录审核"}
+                    </Text>
+                    {glyphDetail.rights.attributionText ? (
+                      <Text style={styles.sourceText}>
+                        署名：{glyphDetail.rights.attributionText}
+                      </Text>
+                    ) : null}
+                    {glyphDetail.sourceContext.nearby?.length ? (
+                      <View>
+                        <Text style={styles.glyphTitle}>同页邻字</Text>
+                        <Text style={styles.sourceText}>
+                          按原图中的距离排列，不代表原文次序。横滑查看更多。
+                        </Text>
+                        <ScrollView horizontal>
+                          {glyphDetail.sourceContext.nearby.map((item) => (
+                            <View key={item.id} style={styles.nearbyGlyph}>
+                              <Image
+                                accessibilityLabel={`同页范字：${item.character}`}
+                                resizeMode="contain"
+                                source={{ uri: item.image.url }}
+                                style={styles.glyphThumbnail}
+                              />
+                              <Text style={styles.glyphTitle}>
+                                {item.character}
+                              </Text>
+                              <Text style={styles.sourceText}>
+                                x={item.boundingBox.x} y={item.boundingBox.y}
+                              </Text>
+                            </View>
+                          ))}
+                        </ScrollView>
+                      </View>
+                    ) : null}
+                    <Text style={styles.sourceText}>
+                      原帖档案图保持私有，仅显示审核后的单字图和位置数据。
+                    </Text>
                   </View>
                 ) : null}
-                <Text style={styles.sourceText}>
-                  原帖档案图保持私有，仅显示审核后的单字图和位置数据。
-                </Text>
-              </View>
-            ) : null}
-            {!practice && uploadState === "passed" ? (
-              <Pressable
-                accessibilityRole="button"
-                disabled={isSearching}
-                onPress={savePractice}
-                style={[
-                  styles.uploadButton,
-                  isSearching ? styles.disabledButton : null,
-                ]}
-              >
-                <Text style={styles.primaryButtonText}>
-                  {isSearching ? "保存中…" : "收藏范字并保存练习"}
-                </Text>
-              </Pressable>
-            ) : null}
-            {uploadState === "fallback" ? (
-              <Text style={styles.helperText}>
-                质检未完成时仅提供手动对比，不保存为可分析练习，也不会生成结构建议。
-              </Text>
+                {!practice && uploadState === "passed" ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={isSearching}
+                    onPress={savePractice}
+                    style={[
+                      styles.uploadButton,
+                      isSearching ? styles.disabledButton : null,
+                    ]}
+                  >
+                    <Text style={styles.primaryButtonText}>
+                      {isSearching ? "保存中…" : "收藏范字并保存练习"}
+                    </Text>
+                  </Pressable>
+                ) : null}
+                {uploadState === "fallback" ? (
+                  <Text style={styles.helperText}>
+                    质检未完成时仅提供手动对比，不保存为可分析练习，也不会生成结构建议。
+                  </Text>
+                ) : null}
+              </>
             ) : null}
           </View>
         ) : null}

@@ -194,15 +194,16 @@ async function exerciseDraft() {
   }
   assert.match(details, /is_pending=0.*width=1000.*height=800/);
   tap(await control("从相册选择"));
-  const thumbnail = await find(
-    "system photo picker thumbnail",
-    (row) =>
-      row.package.includes("providers.media") &&
-      /:id\/(icon_thumbnail|photo_thumbnail|thumbnail)$/.test(
-        row["resource-id"],
-      ),
-  );
-  tap(thumbnail);
+  const findThumbnail = () =>
+    find(
+      "system photo picker thumbnail",
+      (row) =>
+        row.package.includes("providers.media") &&
+        /:id\/(icon_thumbnail|photo_thumbnail|thumbnail)$/.test(
+          row["resource-id"],
+        ),
+    );
+  tap(await findThumbnail());
   tap(await control("收紧选框", true));
   tap(await control("向右转 90°", true));
   tap(await control("确认裁切", true));
@@ -214,8 +215,18 @@ async function exerciseDraft() {
       row["content-desc"] === "显示米字格辅助线" && row.checked === "true",
   );
   capture("grid");
+  tap(await control("从相册添加对照图", true));
+  tap(await findThumbnail());
+  tap(await control("确认裁切", true));
+  await control("本地作品对比", true);
+  await control("放大对照图", true);
+  capture("side");
+  tap(await control("叠加"));
+  await control("顺时针旋转对照图", true);
+  capture("overlay");
   restart();
   await checkDraft("restored");
+  await control("从相册添加对照图", true);
   await control("已恢复上次保存在本机的草稿。", true);
   tap(await control("放弃本地草稿", true));
   tap(await control("放弃草稿"));
