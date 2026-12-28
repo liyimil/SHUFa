@@ -1,4 +1,4 @@
-"""Offline-only shape retrieval baseline. No production model selection."""
+"""Shape retrieval baseline shared by offline evaluation and gated inference."""
 
 import hashlib
 from pathlib import Path
@@ -103,7 +103,13 @@ class ReferenceMatcher:
         self.version = "shape-v1-" + hashlib.sha256(payload.encode()).hexdigest()
 
     def predict(self, image: bytes) -> list[Candidate]:
-        vector = descriptor(image, self.pixel_sources)
+        return self._rank(descriptor(image, self.pixel_sources))
+
+    def infer(self, image: bytes) -> list[Candidate]:
+        # Live uploads must never enter the offline overlap registry.
+        return self._rank(descriptor(image))
+
+    def _rank(self, vector: np.ndarray | None) -> list[Candidate]:
         if vector is None:
             return []
         scores: dict[str, float] = {}

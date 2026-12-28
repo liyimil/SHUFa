@@ -1,7 +1,8 @@
 import json
 import logging
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from time import perf_counter
 from typing import Annotated, Literal
@@ -14,6 +15,8 @@ from calligraphy_ai.component import ComponentAnalysisResult, analyze_components
 from calligraphy_ai.crop import crop_glyph_bytes
 from calligraphy_ai.quality import ImageQualityResult, InvalidImageError, analyze_image_bytes
 from calligraphy_ai.recognition import RankedRecognition, RecognitionResult, recognize_glyph
+from calligraphy_ai.recognition_release import Recognizer as Recognizer
+from calligraphy_ai.recognition_release import configured_recognizer
 from calligraphy_ai.segmentation import SourceSegmentationResult, segment_source_bytes
 from calligraphy_ai.structure import (
     GlyphNormalizationPreview,
@@ -38,7 +41,17 @@ class HealthResponse(BaseModel):
     timestamp: datetime
 
 
+@asynccontextmanager
+async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+    application.state.recognizer = configured_recognizer()
+    try:
+        yield
+    finally:
+        application.state.recognizer = recognize_glyph
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="AI 辅助书法学习推理服务",
     description="图片质量、单字识别和结构分析的内部服务边界",
     version="0.1.0",
@@ -222,11 +235,9 @@ async def preview_glyph_normalization(
         ) from error
 
 
-type Recognizer = Callable[[bytes], RecognitionResult | RankedRecognition]
-
-
-def get_recognizer() -> Recognizer:
-    return recognize_glyph
+def get_recognizer(request: Request) -> Recognizer:
+    recognize: Recognizer = getattr(request.app.state, "recognizer", recognize_glyph)
+    return recognize
 
 
 @app.post(

@@ -5,10 +5,12 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
 from calligraphy_ai.calibrate_recognition import Policy, SplitGroups, calibrate
 from calligraphy_ai.evaluate_recognition import Dataset, Label, Run, evaluate
+from calligraphy_ai.main import app
 from calligraphy_ai.reference_matcher import Reference, ReferenceMatcher, ReferenceSet
 from calligraphy_ai.run_recognition import main, run_local
 
@@ -131,6 +133,74 @@ def test_rejects_lossless_reencoding_across_splits(tmp_path: Path, copy_referenc
     policy = Policy(thresholds=[0.0], minimum_coverage=1, minimum_top5_when_shown=1)
     with pytest.raises(ValueError, match="Duplicate normalized pixels"):
         calibrate(validation, test, bank, tmp_path, policy, groups)
+
+
+def test_trial_endpoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    images = tmp_path / "images"
+    images.mkdir()
+    bank = reference_set(images)
+    validation, test = fixture(images), fixture(images)
+    for sample, vertical, offset in [
+        (validation.samples[0], False, -12),
+        (test.samples[0], True, 12),
+    ]:
+        sample.sha256 = line(images, vertical, offset)
+        sample.character = "丨" if vertical else "一"
+    groups = SplitGroups(
+        groups={
+            validation.samples[0].sha256: ["a"],
+            test.samples[0].sha256: ["b"],
+            **{r.sha256: ["c"] for r in bank.references},
+        }
+    )
+    policy = Policy(thresholds=[0.8], minimum_coverage=1, minimum_top5_when_shown=1)
+    report = calibrate(validation, test, bank, images, policy, groups)
+    raw = json.dumps(report).encode()
+    (tmp_path / "report.json").write_bytes(raw)
+    manifest = tmp_path / "references.json"
+    manifest.write_text(bank.model_dump_json(), encoding="utf8")
+    monkeypatch.setenv("AI_TRIAL_DIRECTORY", str(tmp_path))
+    monkeypatch.setenv(
+        "AI_TRIAL_APPROVAL",
+        json.dumps(
+            {
+                "report_sha256": hashlib.sha256(raw).hexdigest(),
+                "expires_at": 200,
+            }
+        ),
+    )
+    monkeypatch.setattr("calligraphy_ai.recognition_release.time", lambda: 100)
+    query = (images / line(images, False, 4)).read_bytes()
+    route = "/v1/glyph-recognition"
+
+    def post(client: TestClient, data: bytes = query) -> dict[str, object]:
+        response = client.post(route, files={"file": ("input.png", data, "image/png")})
+        assert response.status_code == 200
+        return dict(response.json())
+
+    with TestClient(app) as client:
+        result = post(client)
+        assert result["status"] == "AVAILABLE"
+        assert isinstance(report["test"], dict)
+        assert result["model_version"] == report["test"]["model_version"]
+        assert isinstance(result["candidates"], list)
+        assert [row["character"] for row in result["candidates"]] == ["一"]
+        assert post(client) == result
+        assert client.post(route, files={"file": ("x.png", b"bad", "image/png")}).status_code == 422
+        blank = BytesIO()
+        Image.new("L", (256, 256), 255).save(blank, format="PNG")
+        assert post(client, blank.getvalue())["candidates"] == []
+        monkeypatch.setattr("calligraphy_ai.recognition_release.time", lambda: 200)
+        assert post(client)["status"] == "DEGRADED"
+    monkeypatch.setattr("calligraphy_ai.recognition_release.time", lambda: 100)
+    (tmp_path / "report.json").write_bytes(raw + b" ")
+    with TestClient(app) as client:
+        assert post(client)["status"] == "DEGRADED"
+    (tmp_path / "report.json").write_bytes(raw)
+    bank.references[0].character = "十"
+    manifest.write_text(bank.model_dump_json(), encoding="utf8")
+    with TestClient(app) as client:
+        assert post(client)["status"] == "DEGRADED"
 
 
 def test_threshold_selection_is_frozen_before_test(tmp_path: Path) -> None:
