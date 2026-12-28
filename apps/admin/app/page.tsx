@@ -33,6 +33,7 @@ import {
 
 import { readBox, type AnnotationBox } from "../lib/source-box";
 import { SourceCanvas } from "./SourceCanvas";
+import { SeedFinder } from "./SeedFinder";
 import { annotationDefaults, glyphPayload } from "../lib/glyph-form";
 
 function GlyphLabels({ glyph }: { glyph?: AdminGlyph }) {
@@ -1321,6 +1322,7 @@ export default function AdminHomePage() {
               算法只定位可能的单字区域。字符、异体字、出处与真实性仍需人工标注和双人审核。
             </p>
           </div>
+          {(canEdit || canReview) && <SeedFinder />}
           <div className="segmentation-source-list">
             {sourceAssets.map((source) => {
               const activeJob = segmentationJobs.find(

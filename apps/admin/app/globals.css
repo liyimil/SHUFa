@@ -171,6 +171,29 @@ button:disabled {
 .segmentation-panel {
   grid-column: 1 / -1;
 }
+.seed-finder {
+  background: #fcfbf8;
+  padding: 14px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.seed-finder summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.seed-finder a {
+  color: #853927;
+}
+.seed-finder label {
+  min-width: 0;
+}
+.seed-finder ul {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 8px;
+}
 .segmentation-source-list {
   display: grid;
   gap: 8px;
