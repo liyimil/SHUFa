@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { checkComparison } from "./android-comparison-check.mjs";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -37,7 +38,7 @@ async function find(label, match, scroll = false) {
     const found = rows.find(match);
     if (found) return found;
     if (scroll && i >= 1)
-      adb("shell", "input", "swipe", "800", "1900", "800", "900", "400");
+      adb("shell", "input", "swipe", "48", "1900", "48", "900", "400");
     await delay(500);
   }
   console.error(
@@ -220,10 +221,15 @@ async function exerciseDraft() {
   tap(await control("确认裁切", true));
   await control("本地作品对比", true);
   await control("放大对照图", true);
-  capture("side");
+  await checkComparison(capture("side"), "side");
   tap(await control("叠加"));
-  await control("顺时针旋转对照图", true);
-  capture("overlay");
+  const rotate = await control("顺时针旋转对照图", true);
+  await checkComparison(capture("overlay"), "overlay");
+  tap(rotate);
+  await control("100% · 5° · X 0 / Y 0", true);
+  tap(await control("恢复默认对齐", true));
+  await control("100% · 0° · X 0 / Y 0", true);
+  await checkComparison(capture("reset"), "overlay");
   restart();
   await checkDraft("restored");
   await control("从相册添加对照图", true);

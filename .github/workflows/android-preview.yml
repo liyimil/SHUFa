@@ -7,6 +7,7 @@ on:
       - ".github/workflows/android-preview.yml"
       - "scripts/android-preview-smoke.sh"
       - "scripts/android-draft-smoke.mjs"
+      - "scripts/android-comparison-check.mjs"
       - "apps/mobile/**"
       - "packages/api-contract/**"
       - "pnpm-lock.yaml"

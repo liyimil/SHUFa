@@ -1,5 +1,7 @@
 # AI 辅助书法学习产品：完整 AI 交接文档
 
+> 可安装的双图离线 APK：build/android-preview/52314629565/calligraphy-preview.apk，提交 f42327ab1c88031eaa0c1ea4641fd7d0ea1e8bda，SHA-256 5E75D00A0BAC817C354C4CF7CA915BB7951E7C737FE39F71B1DF4A37B06CDA06。Android 35 模拟器完成合成图裁切、双图模式切换、重启恢复、删除和原图保留检查。旧测试滚动手势使叠图上移，不能作为默认对齐证据。后续测试改用边缘滚动并检查像素、旋转与复位；实体手机和联网仍待验收。
+
 > 后台「原帖候选框任务 → 查找种子字」：输入单字跨帖定位，或选择馆藏版本列出候选。结果只读，不改动原帖标注。维护时同步更新 docs/seed-transcription-index.md 与 apps/admin/lib/seed-index.json，运行 pnpm --filter @calligraphy/admin test 核对。可用「園」检查文徵明楷书第 191 段和赵孟頫法帖第 44 段。定位后须另核对图档、原字和出处。
 
 > 安卓预览：861e7a1 的 CI 52125061573 全部通过，离线包 52125061618 已校验 SHA-256：00AE787E5F9E8E3E54C7DBCF766832A475C43746A3FDD2B9E086B199AFFA6969。该包不含后续的本地双图对比。
