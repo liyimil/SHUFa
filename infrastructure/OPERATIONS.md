@@ -86,6 +86,14 @@ Web 和后台的 `NEXT_PUBLIC_API_BASE_URL` 是构建参数。生产默认不公
 - 值班时按 analysis ID 关联 Worker 失败日志与数据库终态，检查失败回调是否成功；禁止直接把失败分析改成 `PASSED`。恢复服务后由用户重新拍摄，后续若增加显式重试必须创建可审计的新一轮任务。
 - 迟到的成功与失败回调都不得覆盖先到达的终态；本地 8/8 演练已覆盖挂起 AI 超时、API 回调响应丢失和迟到相反回调，发布前仍需在 Staging 重复故障矩阵。
 
+## 用户作品延迟物理删除
+
+Worker 处理已排期的用户删除任务时，需要私有桶 GetBucketVersioning、ListBucketVersions 和用户原图 DeleteObject 权限；每个任务仅接受上传服务生成的 users/{UUID}/artworks/{UUID}/original.jpg、png 或 webp 键。非版本桶删除后也要复查无数据版本。若版本控制已启用或暂停，默认不允许永久清除版本，仍有数据时任务将报错，不能据此宣称已物理删除。
+
+仅在负责人确认保留期限、删除范围、备份策略和不可逆风险后，给 Worker 的用户原图前缀授予 DeleteObjectVersion，并在 Worker 环境显式设置 ARTWORK_VERSION_PURGE=approved。先验证隔离演练，再重启和重试失败任务。先用删除标记隐藏当前版本，再清除精确键的数据版本，保留标记，复查无残留后才回调完成。不绕过对象锁或法定保留。关闭配置不能恢复已清除的数据。
+
+该流程不覆盖已完成的历史任务、尚未完成上传的取消路径、备份和跨区副本；需另核查过期签名上传、并发迟到写入和生命周期规则。勿在清理中切换桶版本策略。隔离演练 `pnpm recovery:local` 只在临时桶使用合成对象，重复清理后检查同前缀文件未被误删。
+
 ## 日志与告警
 
 在仓库根目录运行 `Get-Content -Encoding utf8 window.ndjson | node packages/observability/report.mjs`（Linux：`node packages/observability/report.mjs < window.ndjson`）。只把受控时间窗口内的 API、Worker、AI 应用 JSON 日志逐行传入，排除容器前缀、Uvicorn 访问日志和启动文本。每次最多十万条，建议由采集器按五分钟切窗，先校验日志来源、大小及服务心跳。输出一行聚合 JSON，不回显原文、ID、异常或路径。退出 0 表示已识别数据未触发规则，1 表示告警，2 表示无可用记录、数据损坏或窗口过大。未知事件计入 ignored；单服务缺失不会自动判为断流，不能以空指标证明健康。

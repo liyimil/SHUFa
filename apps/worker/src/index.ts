@@ -1,11 +1,11 @@
 import {
-  DeleteObjectCommand,
   GetObjectCommand,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
 import { sanitizeDiagnosticMessage } from "@calligraphy/observability";
 import { Worker } from "bullmq";
+import { deleteArtworkOriginal } from "./artwork-storage.js";
 
 import {
   artworkDeletionQueueName,
@@ -291,8 +291,11 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
       processArtworkDeletion(job.data, {
         apiBaseUrl: dependencies.apiBaseUrl,
         async deletePrivateObject(objectKey) {
-          await s3.send(
-            new DeleteObjectCommand({ Bucket: bucket, Key: objectKey }),
+          await deleteArtworkOriginal(
+            s3,
+            bucket,
+            objectKey,
+            process.env.ARTWORK_VERSION_PURGE === "approved",
           );
         },
         fetcher: dependencies.fetcher,

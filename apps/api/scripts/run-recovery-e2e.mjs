@@ -11,7 +11,8 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 import dotenv from "dotenv";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { deleteArtworkOriginal } from "../../worker/src/artwork-storage.ts";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import pg from "pg";
@@ -489,6 +490,39 @@ async function cleanup() {
     throw new AggregateError(failures, "Recovery cleanup failed.");
 }
 
+async function exerciseVersionedArtworkDeletion() {
+  assertTemporaryBucketName(temporaryBucket);
+  if (!bucketCreated) throw new Error("Missing disposable storage fixture");
+  const Key = `users/${randomUUID()}/artworks/${randomUUID()}/original.jpg`;
+  const sibling = Key + ".other";
+  for (const target of [Key, Key, sibling]) {
+    await s3.send(
+      new PutObjectCommand({
+        Bucket: temporaryBucket,
+        Key: target,
+        Body: randomBytes(24),
+      }),
+    );
+  }
+  await deleteArtworkOriginal(s3, temporaryBucket, Key, true);
+  await deleteArtworkOriginal(s3, temporaryBucket, Key, true);
+  const page = await s3.send(
+    new ListObjectVersionsCommand({ Bucket: temporaryBucket, Prefix: Key }),
+  );
+  if (
+    page.IsTruncated !== false ||
+    page.Versions?.length !== 1 ||
+    page.Versions[0].Key !== sibling ||
+    page.DeleteMarkers?.length !== 1 ||
+    page.DeleteMarkers[0].Key !== Key
+  ) {
+    throw new Error("Unexpected data after isolated artwork deletion");
+  }
+  console.log(
+    "PASS: versioned artwork deletion removed both revisions, retained one marker and preserved the sibling",
+  );
+}
+
 async function main() {
   assertTemporaryDatabaseName(temporaryDatabase);
   assertTemporaryBucketName(temporaryBucket);
@@ -499,6 +533,7 @@ async function main() {
     `[1/2] PASS: isolated PostgreSQL restore preserved ${database.migrationCount} migrations, ${database.tableCount} tables, and the fixture checksum`,
   );
   const objectStorage = await exerciseObjectRecovery();
+  await exerciseVersionedArtworkDeletion();
   console.log(
     "[2/2] PASS: versioned MinIO delete marker was recovered to a verified current version",
   );
