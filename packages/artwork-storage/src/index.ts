@@ -53,7 +53,7 @@ async function versions(client: S3Client, Bucket: string, Key: string) {
   }
 }
 
-/** Called only for a scheduled user deletion. Never remove privacy tombstones. */
+/** For claimed upload cancellations and scheduled deletions. Keep tombstones. */
 export async function deleteArtworkOriginal(
   client: S3Client,
   Bucket: string,

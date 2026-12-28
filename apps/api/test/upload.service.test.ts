@@ -421,6 +421,16 @@ describe("UploadService", () => {
       now,
     );
 
+    const remove = storage.deletePrivateObject.bind(storage);
+    storage.deletePrivateObject = async () => {
+      throw new Error("Artwork data versions remain");
+    };
+    await assert.rejects(
+      service.cancelUpload(uploadId, userId),
+      /versions remain/,
+    );
+    assert.equal(repository.record?.status, "DELETION_PENDING");
+    storage.deletePrivateObject = remove;
     const result = await service.cancelUpload(uploadId, userId);
     const retried = await service.cancelUpload(uploadId, userId);
 

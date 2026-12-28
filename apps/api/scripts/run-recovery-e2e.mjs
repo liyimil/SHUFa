@@ -12,7 +12,7 @@ import {
 } from "@aws-sdk/client-s3";
 import dotenv from "dotenv";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { deleteArtworkOriginal } from "../../worker/src/artwork-storage.ts";
+import { deleteArtworkOriginal } from "@calligraphy/artwork-storage";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import pg from "pg";

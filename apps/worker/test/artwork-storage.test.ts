@@ -6,7 +6,7 @@ import {
   ListObjectVersionsCommand,
   type S3Client,
 } from "@aws-sdk/client-s3";
-import { deleteArtworkOriginal } from "../src/artwork-storage.js";
+import { deleteArtworkOriginal } from "@calligraphy/artwork-storage";
 
 const id = "a5a04cf0-1234-4321-abcd-123456789abc";
 const Key = "users/" + id + "/artworks/" + id + "/original.jpg";

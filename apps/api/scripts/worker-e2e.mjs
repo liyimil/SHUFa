@@ -127,7 +127,10 @@ async function poll(
 }
 
 // ─── Task 1: artwork-analysis ──────────────────────────────────────────────
-async function testArtworkAnalysis(ranked = false) {
+async function testArtworkAnalysis(
+  ranked = false,
+  cancelBeforeCompletion = false,
+) {
   console.log(
     "\n[1/5] artwork-analysis (user upload \u2192 AI quality \u2192 callback)",
   );
@@ -219,6 +222,41 @@ async function testArtworkAnalysis(ranked = false) {
     );
     log("Private download has no-store and preserves fixture bytes", "PASS");
     log("Upload test image to MinIO", "PASS", `${imageBytes.length} bytes`);
+
+    if (cancelBeforeCompletion) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const response = await fetch(`${API_BASE}/uploads/${uploadId}/cancel`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        assert.equal(response.status, 201);
+        assert.deepEqual(await response.json(), {
+          artworkId,
+          uploadId,
+          status: "DELETED",
+        });
+      }
+      await assert.rejects(
+        S3.send(
+          new HeadObjectCommand({ Bucket: PRIVATE_BUCKET, Key: objectKey }),
+        ),
+        (error) => error?.$metadata?.httpStatusCode === 404,
+      );
+      const removed = await prisma.userArtwork.findUniqueOrThrow({
+        where: { id: artworkId },
+        select: { status: true, analysis: true, deletionTask: true },
+      });
+      assert.deepEqual(removed, {
+        status: "DELETED",
+        analysis: null,
+        deletionTask: null,
+      });
+      log(
+        "Cancelled upload retry removed private original without creating a scheduled deletion",
+        "PASS",
+      );
+      return;
+    }
 
     // 1e. Complete upload (triggers artwork-analysis job)
     const completeRes = await fetch(
@@ -1485,6 +1523,7 @@ async function main() {
   await testArtworkDeletion(artwork);
   if (process.argv[2] === "--ranked-fixture") {
     await testArtworkDeletion(await testArtworkAnalysis(true));
+    await testArtworkAnalysis(false, true);
   }
 
   // Task 3: glyph-crop

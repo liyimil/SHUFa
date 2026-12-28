@@ -1,5 +1,7 @@
 # AI 辅助书法学习产品：完整 AI 交接文档
 
+> API 取消上传、拒收图片与 Worker 现共用 packages/artwork-storage。两服务都需要 GetBucketVersioning 和 ListBucketVersions；API 的 UPLOAD_VERSION_PURGE 与 Worker 的 ARTWORK_VERSION_PURGE 分开审批，均默认关闭。单独启动前先执行 `pnpm --filter @calligraphy/artwork-storage --filter @calligraphy/observability build`。仍需核查签名有效期内迟到写入。
+
 > 用户作品删除 Worker 新增桶版本状态查询和版本列举要求。版本桶永久删除开关 ARTWORK_VERSION_PURGE 默认 disabled，未获批准不得开启；残留版本不能回调完成。见 infrastructure/OPERATIONS.md「用户作品延迟物理删除」。未运行生产删除或迁移。
 
 > 存量裁图核查需要两桶的 ListBucketVersions 权限，现在会核查被删除标记隐藏的图像版本。旧桶仍有数据版本、私有版本匿名可读或结果不确定均不能放行。执行方法及退出码见 infrastructure/OPERATIONS.md。工具不会迁移或清除数据，未在生产环境执行。

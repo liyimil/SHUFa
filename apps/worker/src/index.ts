@@ -5,7 +5,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { sanitizeDiagnosticMessage } from "@calligraphy/observability";
 import { Worker } from "bullmq";
-import { deleteArtworkOriginal } from "./artwork-storage.js";
+import { deleteArtworkOriginal } from "@calligraphy/artwork-storage";
 
 import {
   artworkDeletionQueueName,

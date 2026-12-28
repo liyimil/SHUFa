@@ -110,6 +110,9 @@ importers:
       '@aws-sdk/s3-request-presigner':
         specifier: 3.1090.0
         version: 3.1090.0
+      '@calligraphy/artwork-storage':
+        specifier: workspace:*
+        version: link:../../packages/artwork-storage
       '@calligraphy/observability':
         specifier: workspace:*
         version: link:../../packages/observability
@@ -290,6 +293,9 @@ importers:
       '@aws-sdk/client-s3':
         specifier: 3.1090.0
         version: 3.1090.0
+      '@calligraphy/artwork-storage':
+        specifier: workspace:*
+        version: link:../../packages/artwork-storage
       '@calligraphy/observability':
         specifier: workspace:*
         version: link:../../packages/observability
@@ -315,6 +321,16 @@ importers:
       openapi-typescript:
         specifier: 7.12.0
         version: 7.12.0(typescript@5.9.3)
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  packages/artwork-storage:
+    dependencies:
+      '@aws-sdk/client-s3':
+        specifier: 3.1090.0
+        version: 3.1090.0
+    devDependencies:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
