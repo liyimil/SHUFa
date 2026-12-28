@@ -146,15 +146,45 @@ def test_trial_endpoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     ]:
         sample.sha256 = line(images, vertical, offset)
         sample.character = "丨" if vertical else "一"
+    for split, offset in [(validation, -12), (test, 12)]:
+        canvas = Image.new("L", (256, 256), 255)
+        ImageDraw.Draw(canvas).line((40, 128 + offset, 216, 128 + offset), fill=0, width=18)
+        ImageDraw.Draw(canvas).line((128, 40, 128, 216), fill=0, width=18)
+        buffer = BytesIO()
+        canvas.save(buffer, format="PNG")
+        digest = hashlib.sha256(buffer.getvalue()).hexdigest()
+        (images / digest).write_bytes(buffer.getvalue())
+        split.samples.append(
+            split.samples[0].model_copy(update={"sha256": digest, "character": "十"})
+        )
     groups = SplitGroups(
         groups={
-            validation.samples[0].sha256: ["a"],
-            test.samples[0].sha256: ["b"],
+            **{s.sha256: ["a"] for s in validation.samples},
+            **{s.sha256: ["b"] for s in test.samples},
             **{r.sha256: ["c"] for r in bank.references},
         }
     )
-    policy = Policy(thresholds=[0.8], minimum_coverage=1, minimum_top5_when_shown=1)
+    policy = Policy(
+        thresholds=[0.5, 0.8],
+        minimum_coverage=0.5,
+        minimum_top5_when_shown=0.5,
+        maximum_unknown_acceptance=0,
+    )
     report = calibrate(validation, test, bank, images, policy, groups)
+    points = report["validation_curve"]
+    assert isinstance(points, list)
+    assert points[0]["top5_when_shown"] == 0.5
+    assert points[0]["unknown_acceptance"] == 1
+    assert not points[0]["meets_policy"]
+    assert points[1]["unknown_acceptance"] == 0
+    assert report["status"] == "TEST_MET_POLICY"
+    test.samples.pop()
+    groups.groups = {
+        k: v for k, v in groups.groups.items() if v != ["b"] or k == test.samples[0].sha256
+    }
+    missing = calibrate(validation, test, bank, images, policy, groups)
+    assert missing["selected"] == report["selected"]
+    assert missing["status"] == "TEST_MISSED_POLICY"
     raw = json.dumps(report).encode()
     (tmp_path / "report.json").write_bytes(raw)
     manifest = tmp_path / "references.json"
@@ -193,6 +223,25 @@ def test_trial_endpoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
         monkeypatch.setattr("calligraphy_ai.recognition_release.time", lambda: 200)
         assert post(client)["status"] == "DEGRADED"
     monkeypatch.setattr("calligraphy_ai.recognition_release.time", lambda: 100)
+    # Even a pinned report claiming a pass needs actual held-out negatives.
+    assert isinstance(report["test_point"], dict)
+    bypass = dict(
+        report, test_point={**report["test_point"], "unknown_total": 0, "unknown_acceptance": None}
+    )
+    invalid = json.dumps(bypass).encode()
+    (tmp_path / "report.json").write_bytes(invalid)
+    with monkeypatch.context() as config:
+        config.setenv(
+            "AI_TRIAL_APPROVAL",
+            json.dumps(
+                {
+                    "report_sha256": hashlib.sha256(invalid).hexdigest(),
+                    "expires_at": 200,
+                }
+            ),
+        )
+        with TestClient(app) as client:
+            assert post(client)["status"] == "DEGRADED"
     (tmp_path / "report.json").write_bytes(raw + b" ")
     with TestClient(app) as client:
         assert post(client)["status"] == "DEGRADED"
@@ -223,6 +272,12 @@ def test_threshold_selection_is_frozen_before_test(tmp_path: Path) -> None:
     assert report["status"] == "TEST_MET_POLICY"
     assert isinstance(report["selected"], dict)
     assert report["selected"]["threshold"] == 0.8
+    assert report["selected"]["unknown_acceptance"] is None
+    strict = policy.model_copy(update={"maximum_unknown_acceptance": 0.1})
+    assert (
+        calibrate(validation, test, bank, tmp_path, strict, groups)["status"]
+        == "NO_ELIGIBLE_THRESHOLD"
+    )
     assert bank.minimum_similarity == 0
     test.samples[0].character = "一"
     missed = calibrate(validation, test, bank, tmp_path, policy, groups)

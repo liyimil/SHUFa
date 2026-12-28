@@ -54,12 +54,13 @@ def trial_fixture() -> Iterator[None]:
                 version=group,
                 samples=[
                     Label(
-                        sha256=save(stroke(False, offset), group),
-                        character="一",
+                        sha256=save(stroke(vertical, offset), group),
+                        character="丨" if vertical else "一",
                         cohort="geometry",
                         reviewed=True,
                         evaluation_authorized=True,
                     )
+                    for vertical in (False, True)
                 ],
             )
 
@@ -75,7 +76,12 @@ def trial_fixture() -> Iterator[None]:
             dataset("test", 12),
             bank,
             images,
-            Policy(thresholds=[0.65], minimum_coverage=1, minimum_top5_when_shown=1),
+            Policy(
+                thresholds=[0.65],
+                minimum_coverage=0.5,
+                minimum_top5_when_shown=1,
+                maximum_unknown_acceptance=0,
+            ),
             SplitGroups(groups=groups),
         )
         assert report["status"] == "TEST_MET_POLICY"

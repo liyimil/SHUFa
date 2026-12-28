@@ -1,5 +1,7 @@
 # AI 辅助书法学习产品：完整 AI 交接文档
 
+> 识别校准策略新增 maximum_unknown_acceptance。内部试用必须在验证集和独立测试集分别包含真实库外字并满足预先约定的误报率上限。无此证据的旧报告只能用于离线分析，不能启用服务。详见 apps/ai-service/README.md。
+
 > 识别试用：见 apps/ai-service/README.md「受控试用」。AI_TRIAL_DIRECTORY 与 AI_TRIAL_APPROVAL 默认未配置，生产仍为手动确认。已接入经校准的参考库加载和到期降级，未提供真实授权库、独立测试报告或审批。合成图 FastAPI 测试仅验证流程。
 
 > 可安装的双图离线 APK：build/android-preview/52314629565/calligraphy-preview.apk，提交 f42327ab1c88031eaa0c1ea4641fd7d0ea1e8bda，SHA-256 5E75D00A0BAC817C354C4CF7CA915BB7951E7C737FE39F71B1DF4A37B06CDA06。Android 35 模拟器完成合成图裁切、双图模式切换、重启恢复、删除和原图保留检查。旧测试滚动手势使叠图上移，不能作为默认对齐证据。后续测试改用边缘滚动并检查像素、旋转与复位；实体手机和联网仍待验收。

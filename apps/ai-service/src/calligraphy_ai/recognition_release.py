@@ -45,6 +45,7 @@ def load_trial(root: Path, approval: Approval) -> Recognizer:
     for point in (selected, measured):
         if (
             not point.meets_policy
+            or not point.checks_unknowns(policy)
             or not 0 < point.hits <= point.shown
             or point.coverage < policy.minimum_coverage
             or point.top5_when_shown != point.hits / point.shown
