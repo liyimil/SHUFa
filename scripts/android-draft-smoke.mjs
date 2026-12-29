@@ -270,6 +270,13 @@ async function exerciseDraft() {
   tap(await control("临写宋理宗《王維詩》水"));
   await control("宋理宗《王維詩》 · 馆藏局部");
   restart();
+  await control("临写「水」");
+  await control("宋理宗《王維詩》");
+  capture("resume-home");
+  tap(await control("继续练习"));
+  await control("宋理宗《王維詩》 · 馆藏局部");
+  adb("shell", "input", "keyevent", "BACK");
+  await control("继续练习");
   tap(await control("字库"));
   tap(await control("浏览碑帖与书家"));
   tap(await control("宋理宗"));

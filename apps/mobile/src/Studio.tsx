@@ -318,6 +318,10 @@ export default function Studio() {
     () => lessons[new Date().getDate() % lessons.length]!,
   );
   const current = book.current;
+  const heroSample = current ?? { char: today.text[0]!, face: 0 as const };
+  const attempts = current
+    ? book.history.filter((row) => same(row, current)).length
+    : 0;
   function save(next: Notebook) {
     try {
       if (!initial) throw new Error();
@@ -511,35 +515,47 @@ export default function Studio() {
         {searchBox}
         <View style={s.hero}>
           <View style={{ flex: 1, gap: 10 }}>
-            <Text style={{ color: "#f4d3a5", letterSpacing: 3 }}>今日临写</Text>
+            <Text style={{ color: "#f4d3a5", letterSpacing: 3 }}>
+              {current ? "上次选字" : "今日临写"}
+            </Text>
             <Text style={{ color: paper, fontSize: 24, fontWeight: "600" }}>
-              {today.name}
+              {current ? "临写「" + current.char + "」" : today.name}
             </Text>
             <Text style={{ color: "#dfdfcf", lineHeight: 21 }}>
-              {today.tip}
+              {current ? fonts[current.face] : today.tip}
             </Text>
+            {attempts > 0 && (
+              <Text style={{ color: "#dfdfcf" }}>已记录 {attempts} 次</Text>
+            )}
             <Button
-              label="开始临摹"
-              press={() => start({ char: today.text[0]!, face: 0 })}
+              label={current ? "继续练习" : "开始临摹"}
+              press={() => (current ? go("习字") : start(heroSample))}
             />
           </View>
-          <Text
-            allowFontScaling={false}
-            style={{ fontFamily: "Ma", fontSize: 123, color: paper }}
-          >
-            {today.text[0]}
-          </Text>
+          {heroSample.face >= 2 ? (
+            <View style={{ borderRadius: 8, overflow: "hidden" }}>
+              <LiangImage
+                char={heroSample.char}
+                face={heroSample.face}
+                size={108}
+              />
+            </View>
+          ) : (
+            <Text
+              allowFontScaling={false}
+              style={{
+                fontFamily: families[heroSample.face],
+                fontSize: 114,
+                color: paper,
+              }}
+            >
+              {heroSample.char}
+            </Text>
+          )}
         </View>
-        {current && (
-          <Button
-            soft
-            label={"继续练习 · " + current.char + "　" + fonts[current.face]}
-            press={() => go("习字")}
-          />
-        )}
         {heading("馆藏选读")}
         {featured}
-        {heading("选字入帖")}
+        {heading("选字入帖 · " + today.name)}
         {strip(today.text)}
         <Text style={s.body}>点一个字，看看两种写法。</Text>
         <Button soft label="精选碑帖 · 按书家看帖" press={() => browse()} />
@@ -859,9 +875,7 @@ export default function Studio() {
                 )
                   setNotice(
                     "已记下第 " +
-                      (book.history.filter((item) => same(item, current))
-                        .length +
-                        1) +
+                      (attempts + 1) +
                       " 次临写，可在「我的」复习。",
                   );
               }}
