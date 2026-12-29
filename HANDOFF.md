@@ -1,5 +1,7 @@
 # AI 辅助书法学习产品：完整 AI 交接文档
 
+> 结构对比基准 benchmark_structure 复用建议评测清单。Windows AMD64 / Python 3.12.13 合成矩形偏移、近似重合、空白各一组，共 30 轮 90 次，P50 9.40 ms、P95 11.61 ms、约 106 次/秒、进程峰值 64,950,272 字节。仅验证计时，不是真实教师评审或线上数据。
+
 > M1-10 新增离线 CPU 基准，命令见 apps/ai-service/README.md。Windows AMD64 / Python 3.12.13 合成冒烟：3 张线条参考图、1 张偏移横线重复 100 次，P50 4.59 ms、P95 6.10 ms、211 次/秒、进程峰值 65,191,936 字节。仅验证采集链路，不代表真实识别质量、生产容量或成本，不能作为采购依据。
 
 > API 新增单实例定时复查 CANCELLED_UPLOAD_SWEEP，默认 disabled。启用前核对环境和清理范围，见 infrastructure/OPERATIONS.md「取消后的迟到图片复查」。不替代版本桶清理审批或只读审计。node-forge 已从 1.4.4 更新到 1.5.0，需按锁文件安装。

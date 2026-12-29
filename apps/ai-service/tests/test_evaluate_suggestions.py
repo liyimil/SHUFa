@@ -8,6 +8,8 @@ import pytest
 from PIL import Image, ImageDraw
 from pydantic import ValidationError
 
+from calligraphy_ai.benchmark_structure import benchmark
+from calligraphy_ai.benchmark_structure import main as benchmark_main
 from calligraphy_ai.evaluate_suggestions import (
     Action,
     Dataset,
@@ -46,6 +48,51 @@ def pair(
         character="永",
         reviews=[Review(reviewer=name, actions=actions) for name in ("teacher2", "teacher1")],
     )
+
+
+def test_structure_benchmark(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    blank = pair(tmp_path, None, None)
+    with pytest.raises(ValueError, match="No comparable"):
+        benchmark(Dataset(version="test", samples=[blank]), tmp_path, 1, None)
+    samples = [
+        blank,
+        pair(tmp_path, (208, 256, 399, 383), ["LEFT", "UP", "NARROW"]),
+        pair(tmp_path, (193, 193, 320, 320), []),
+    ]
+    dataset = Dataset(version="test", samples=samples)
+    ticks = iter([0, 999_000_000] * 3 + [0, 1_000_000] * 6)
+    monkeypatch.setattr("calligraphy_ai.benchmark_structure.perf_counter_ns", ticks.__next__)
+    report = benchmark(dataset, tmp_path, 2, None)
+    assert report["p95_ms"] == 1
+    assert report["calls"] == 6
+    assert report["comparable_samples"] == 2
+    assert report["samples_with_advice"] == 1
+    assert report["estimated_cny_per_1000_calls"] is None
+    assert report["dataset_sha256"] == dataset.fingerprint()
+    for sensitive in (blank.sha256, blank.master_sha256, "teacher1", str(tmp_path)):
+        assert sensitive not in json.dumps(report)
+
+
+@pytest.mark.parametrize("tampered", [True, False])
+def test_structure_benchmark_invalid_input(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tampered: bool,
+) -> None:
+    row = pair(tmp_path, (193, 193, 320, 320), [])
+    dataset = Dataset(version="test", samples=[row])
+    if tampered:
+        (tmp_path / row.master_sha256).write_bytes(b"changed")
+    else:
+        row.master_evaluation_authorized = False
+    manifest = tmp_path / "dataset.json"
+    manifest.write_text(dataset.model_dump_json(), encoding="utf8")
+    monkeypatch.setattr(sys, "argv", ["benchmark", str(manifest), str(tmp_path)])
+    with pytest.raises(SystemExit) as exc:
+        benchmark_main()
+    assert exc.value.code == 2
+    assert not capsys.readouterr().out
 
 
 def test_compare_with_teacher_rankings(tmp_path: Path) -> None:

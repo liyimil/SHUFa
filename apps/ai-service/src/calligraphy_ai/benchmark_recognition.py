@@ -2,51 +2,18 @@
 
 import argparse
 import json
-import math
-import platform
-import sys
 from pathlib import Path
 from time import perf_counter_ns
 
+from calligraphy_ai.benchmark_metrics import summarize, validate_options
 from calligraphy_ai.evaluate_recognition import Dataset
 from calligraphy_ai.reference_matcher import ReferenceMatcher, ReferenceSet, read_image
-
-
-def peak_rss_bytes() -> int:
-    if sys.platform == "win32":
-        import ctypes as c
-
-        class Counters(c.Structure):
-            _fields_ = [
-                ("size", c.c_ulong),
-                ("faults", c.c_ulong),
-                ("peak_working_set", c.c_size_t),
-                ("remaining", c.c_size_t * 7),
-            ]
-
-        counters = Counters()
-        counters.size = c.sizeof(counters)
-        # Pseudo-handle for the current process, including on 64-bit Windows.
-        if not c.windll.psapi.GetProcessMemoryInfo(
-            c.c_void_p(-1), c.byref(counters), counters.size
-        ):
-            raise OSError("Process memory unavailable")
-        return int(counters.peak_working_set)
-
-    else:
-        import resource
-
-        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-        return peak if platform.system() == "Darwin" else peak * 1024
 
 
 def benchmark(
     dataset: Dataset, images: Path, bank: ReferenceSet, rounds: int, hourly_cny: float | None
 ) -> dict[str, object]:
-    if not 1 <= rounds <= 100:
-        raise ValueError("Invalid rounds")
-    if hourly_cny is not None and (not math.isfinite(hourly_cny) or hourly_cny <= 0):
-        raise ValueError("Invalid hourly rate")
+    validate_options(rounds, hourly_cny)
     digests = sorted(row.sha256 for row in dataset.samples)
     if not digests or len(set(digests)) != len(digests):
         raise ValueError("Invalid samples")
@@ -64,25 +31,14 @@ def benchmark(
             start = perf_counter_ns()
             matcher.infer(data)
             timings.append(perf_counter_ns() - start)
-    timings.sort()
-    rate = len(timings) * 1e9 / sum(timings)
     return {
         "scope": "cpu_serial_warm_shape_infer",
-        "platform": [platform.system(), platform.machine(), platform.python_version()],
         "model_version": matcher.version,
         "dataset_sha256": dataset.fingerprint(),
         "references": len(bank.references),
         "samples": len(digests),
         "samples_with_candidates": available,
-        "calls": len(timings),
-        "p50_ms": timings[math.ceil(len(timings) * 0.5) - 1] / 1e6,
-        "p95_ms": timings[math.ceil(len(timings) * 0.95) - 1] / 1e6,
-        "calls_per_second": rate,
-        "process_peak_rss_bytes": peak_rss_bytes(),
-        "hourly_cny": hourly_cny,
-        "estimated_cny_per_1000_calls": (
-            hourly_cny / 3600 * 1000 / rate if hourly_cny is not None else None
-        ),
+        **summarize(timings, hourly_cny),
     }
 
 

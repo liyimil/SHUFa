@@ -46,6 +46,14 @@
 
 ## 离线建议评测
 
+结构对比 CPU 基准复用下方双人评审清单，在独立进程运行：
+
+```powershell
+uv run python -m calligraphy_ai.benchmark_structure reviews.json images --rounds 5
+```
+
+预热一轮后计时 compare_structure（两张图片解码、归一化、测量和建议生成），不计文件读取、摘要校验、评审打分或网络。计时包括低置信度样本；全部不可比时不输出报告。comparable_samples 表示可比较的样本数，samples_with_advice 只统计有建议的样本，均不乘轮数。两者都不代表教师认可。可选时价、内存与吞吐口径同下方识别基准。
+
 在本目录执行 `uv run python -m calligraphy_ai.evaluate_suggestions reviews.json images`。输入和报告留在仓库外受控目录，图片命名、大小和授权核验要求同下方结构测量。一张练习图固定配一张同字范字，人工核对字形、范字版本和两图评测权限。每组至少两位不同教师独立标注，不提前展示系统输出；仅使用匿名代号，另行保管身份与授权记录。下例仅演示格式：
 
 ```json
