@@ -117,6 +117,8 @@ import {
 import { issueTargets } from "./issue-targets";
 import { families, fonts, same, type Sample } from "./study";
 import { LiangImage } from "./LiangImage";
+import { InkGuide } from "./InkGuide";
+import { baselines } from "./ink";
 
 const accessTokenKey = "calligraphy-access-token";
 const identitySessionKey = "calligraphy-identity-session-v1";
@@ -2225,6 +2227,8 @@ export default function App({
     : localPreview
       ? "对照图"
       : "范字";
+  const inkModel =
+    studyReference && baselines[studyReference.face]?.[studyReference.char];
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -3447,6 +3451,13 @@ export default function App({
                   ? " · 馆藏局部，叠加时可调节原帖透明度。"
                   : "字体示范，非碑帖原迹。叠加时红色为示范字。"}
               </Text>
+            )}
+            {inkModel && (
+              <InkGuide
+                key={artwork.uri + ":" + inkModel}
+                uri={artwork.uri}
+                model={inkModel}
+              />
             )}
             <View style={styles.modeRow}>
               {(["side", "overlay"] as const).map((mode) => (

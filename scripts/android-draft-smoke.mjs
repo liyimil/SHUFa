@@ -436,6 +436,21 @@ async function exerciseDraft() {
   await control("拍摄单字");
   await delay(1500);
   await control("拍摄单字");
+  restart();
+  tap(await control("看梁启超对联书法", true));
+  tap(await control("原帖选字永"));
+  tap(await control("临写原帖", true));
+  tap(await control("拍字对比", true));
+  tap(await control("从相册选择", true));
+  tap(await findThumbnail());
+  tap(await control("确认裁切", true));
+  tap(await control("对照「永」", true));
+  tap(await control("本机测量 · 对照原帖宽高", true));
+  await control(
+    "墨迹边界不够清晰，暂不比较。请用浅色无格纸，避开阴影，四周留白，或直接并排观察。",
+    true,
+  );
+  capture("measurement-rejected");
   assert.ok(readOriginal().equals(original));
   console.log(
     "PASS: rotated crop, grid, comparison, reset, cancelled and confirmed replacement, cold restart, discard and original preservation",

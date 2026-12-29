@@ -1,0 +1,68 @@
+import { useState } from "react";
+import { Pressable, Text, View } from "react-native";
+import { File } from "expo-file-system";
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
+import { decode } from "jpeg-js";
+import { compareInk, inkRatio } from "./ink";
+
+async function measure(uri: string) {
+  const context = ImageManipulator.manipulate(uri).resize({
+    width: 128,
+    height: 128,
+  });
+  try {
+    const result = await context.renderAsync();
+    try {
+      const temp = new File(
+        (await result.saveAsync({ format: SaveFormat.JPEG, compress: 0.94 }))
+          .uri,
+      );
+      try {
+        const image = decode(await temp.bytes(), {
+          useTArray: true,
+          formatAsRGBA: false,
+          maxResolutionInMP: 1,
+          maxMemoryUsageInMB: 8,
+        });
+        return inkRatio(image.data, 128);
+      } finally {
+        if (temp.exists) temp.delete();
+      }
+    } finally {
+      result.release();
+    }
+  } finally {
+    context.release();
+  }
+}
+export function InkGuide({ uri, model }: { uri: string; model: number }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  async function run() {
+    setBusy(true);
+    try {
+      setMessage(compareInk(await measure(uri), model));
+    } catch {
+      setMessage("本机无法读取墨迹，可继续手动对照。");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <View style={{ gap: 8 }}>
+      <Pressable
+        accessibilityRole="button"
+        disabled={busy}
+        style={{ backgroundColor: "#eee7da", borderRadius: 10, padding: 14 }}
+        onPress={run}
+      >
+        <Text style={{ color: "#252f2a", textAlign: "center", fontSize: 16 }}>
+          {busy ? "正在测量…" : "本机测量 · 对照原帖宽高"}
+        </Text>
+      </Pressable>
+      <Text style={{ color: "#625949", lineHeight: 22 }}>
+        {message || "请先确认是同一个字。只测量墨迹外框，不识字、不上传。"}
+      </Text>
+    </View>
+  );
+}
