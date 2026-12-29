@@ -1,5 +1,7 @@
 # AI 辅助书法学习产品：完整 AI 交接文档
 
+> M1-10 新增离线 CPU 基准，命令见 apps/ai-service/README.md。Windows AMD64 / Python 3.12.13 合成冒烟：3 张线条参考图、1 张偏移横线重复 100 次，P50 4.59 ms、P95 6.10 ms、211 次/秒、进程峰值 65,191,936 字节。仅验证采集链路，不代表真实识别质量、生产容量或成本，不能作为采购依据。
+
 > API 新增单实例定时复查 CANCELLED_UPLOAD_SWEEP，默认 disabled。启用前核对环境和清理范围，见 infrastructure/OPERATIONS.md「取消后的迟到图片复查」。不替代版本桶清理审批或只读审计。node-forge 已从 1.4.4 更新到 1.5.0，需按锁文件安装。
 
 > 安卓离线包 build/android-preview/52323169824/calligraphy-preview.apk（f0ee997；SHA-256 D765DFCBE65A210B59E6F4BE9C43A153D753EE63548A25294EE0AC21072601DB）含拍摄对照图入口，模拟器已通过相册换图取消、替换和重启检查，未验收真机相机。取消上传重试可再次清理迟到对象；未重试的历史记录可用 scripts/audit-deleted-artworks.mjs 只读复查，详见运维手册。

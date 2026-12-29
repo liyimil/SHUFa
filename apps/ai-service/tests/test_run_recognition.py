@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
+from calligraphy_ai.benchmark_recognition import benchmark
 from calligraphy_ai.calibrate_recognition import Policy, SplitGroups, calibrate
 from calligraphy_ai.evaluate_recognition import Dataset, Label, Run, evaluate
 from calligraphy_ai.main import app
@@ -44,6 +45,28 @@ def reference_set(directory: Path) -> ReferenceSet:
             for vertical, offset in [(True, 0), (False, 0), (False, 8)]
         ],
     )
+
+
+def test_warm_benchmark(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    bank = reference_set(tmp_path)
+    dataset = fixture(tmp_path)
+    with pytest.raises(ValueError, match="No predictions"):
+        benchmark(dataset, tmp_path, bank, 1, None)
+    dataset.samples[0].sha256 = line(tmp_path, False, -12)
+    for rate in (0, -1, float("nan"), float("inf")):
+        with pytest.raises(ValueError):
+            benchmark(dataset, tmp_path, bank, 1, rate)
+    ticks = iter([0, 1_000_000, 4_000_000, 7_000_000])
+    monkeypatch.setattr("calligraphy_ai.benchmark_recognition.perf_counter_ns", ticks.__next__)
+    report = benchmark(dataset, tmp_path, bank, 2, 1.8)
+    assert report["calls"] == 2
+    assert report["p50_ms"] == 1
+    assert report["p95_ms"] == 3
+    assert report["calls_per_second"] == 500
+    assert report["estimated_cny_per_1000_calls"] == pytest.approx(0.001)
+    peak = report["process_peak_rss_bytes"]
+    assert isinstance(peak, int) and peak > 0
+    assert str(tmp_path) not in json.dumps(report)
 
 
 def test_offline_shape_ranking_deduplicates_and_abstains(tmp_path: Path) -> None:

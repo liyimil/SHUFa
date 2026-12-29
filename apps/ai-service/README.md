@@ -123,6 +123,14 @@ uv run python -m calligraphy_ai.run_recognition D:\evaluation\labels.json D:\eva
 uv run python -m calligraphy_ai.run_recognition D:\evaluation\labels.json D:\evaluation\images D:\evaluation\shape-01.json --references D:\evaluation\references.json
 ```
 
+用相同输入在独立进程运行 CPU 基准：
+
+```powershell
+uv run python -m calligraphy_ai.benchmark_recognition D:\evaluation\labels.json D:\evaluation\images D:\evaluation\references.json --rounds 5
+```
+
+先预热一轮并检查授权标记、摘要和像素重叠；全无候选时拒绝出报告。随后每轮按摘要顺序逐图调用线上同款形状匹配函数 infer，计入无候选的调用。P50/P95 和吞吐仅计函数时间，不含读盘、建库、排队或网络。峰值内存为整个进程（含预热）的最大驻留集，非模型增量。轮数 1–100。可传 --hourly-cny 指定实例每小时人民币成本，估算满负载串行千次费用（时价 × 1000 ÷ 3600 ÷ 每秒调用数），未传则为 null。比对时保留机器型号、线程配置、报价来源和报告中的数据集、模型指纹；不外传评测图片。本命令不测试 GPU、结构分析或端到端接口。
+
 逐张核对参考图的字色：浅底深字使用 `"ink": "dark"`（默认，旧清单版本摘要不变），深底浅字拓本使用 `"ink": "light"`。不按作品名称猜测，混合底色或字色不明的图片暂不纳入。清单仍登记原文件的 SHA-256，程序仅在内存中对浅字参考图先反色再缩放补白。字色标注纳入版本摘要；规范化后像素完全相同的异文件会被拒绝，不能将同一字形反色后用作独立测试样本。此选项只适用于离线参考库，不改变用户照片、馆藏原图或线上结构测量。
 
 此离线命令仅通过该参数启用实验匹配器。以墨迹外框等比例居中，转成 32×32 墨量特征，按余弦相似度排序，每字取最高分，最多返回五个不同汉字。异常前景或没有达到阈值的候选时拒识。报告的 `score_kind=cosine_similarity` 表示候选中的 `confidence` 是相似度，**不是正确概率**。版本摘要绑定参考清单、标签和阈值。串行耗时不含参考库加载。离线运行不改变服务配置。几何夹具只验证算法流程，不作为真实书法识别成绩。
