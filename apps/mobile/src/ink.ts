@@ -28,6 +28,8 @@ export function inkRatio(
   )
     return null;
   function bounds(limit: number) {
+    const columns = new Uint32Array(size);
+    const rows = new Uint32Array(size);
     let l = size,
       t = size,
       r = -1,
@@ -47,6 +49,8 @@ export function inkRatio(
       r = Math.max(r, x);
       t = Math.min(t, y);
       b = Math.max(b, y);
+      columns[x]!++;
+      rows[y]!++;
       count++;
     }
     const w = r - l + 1,
@@ -55,6 +59,31 @@ export function inkRatio(
       Math.min(w, h) < size * 0.26 ||
       count < size * size * 0.025 ||
       count > w * h * 0.6
+    )
+      return null;
+    // Check sensitivity to a few isolated ink flecks. Do not silently
+    // remove them: a real detached dot could also be part of the glyph.
+    function unstable(projection: Uint32Array, first: number, last: number) {
+      const tail = count * 0.008;
+      let left = first,
+        right = last;
+      let a = 0,
+        z = 0;
+      while (left < last && a + projection[left]! <= tail)
+        a += projection[left++]!;
+      while (right > first && z + projection[right]! <= tail)
+        z += projection[right--]!;
+      return left - first + last - right > (last - first + 1) * 0.12;
+    }
+    if (paper && (unstable(columns, l, r) || unstable(rows, t, b))) return null;
+    // An inset practice grid can survive the outer-edge check. Two near-full
+    // rows and columns at opposite extrema indicate a rectangular frame.
+    if (
+      paper &&
+      rows[t]! >= w * 0.85 &&
+      rows[b]! >= w * 0.85 &&
+      columns[l]! >= h * 0.85 &&
+      columns[r]! >= h * 0.85
     )
       return null;
     return { ratio: w / h, count };

@@ -41,6 +41,13 @@ it("measures a compressed cross and rejects blank, colored, framed or clipped ph
   assert.match(compareInk(0.8, 1), /较窄/);
   assert.match(compareInk(1, 0.8), /较宽/);
   assert.match(compareInk(null, 0.8), /暂不比较/);
+  const original = Buffer.from(rgb);
+  fill(7, 7, 114, 2);
+  fill(7, 119, 114, 2);
+  fill(7, 7, 2, 114);
+  fill(119, 7, 2, 114);
+  assert.equal(inkRatio(rgb, 128), null);
+  original.copy(rgb);
   assert.equal(
     inkRatio(
       rgb.map((v, i) => (i % 3 ? 0 : v)),
@@ -52,4 +59,23 @@ it("measures a compressed cross and rejects blank, colored, framed or clipped ph
   assert.equal(inkRatio(rgb, 128), null);
   fill(0, 0, 128, 6);
   assert.equal(inkRatio(rgb, 128), null);
+});
+it("abstains if a tiny isolated mark changes the observed width or height", () => {
+  for (const transpose of [false, true]) {
+    const rgb = Buffer.alloc(128 * 128 * 3, 235);
+    function fill(x: number, y: number, w: number, h: number) {
+      for (let i = x; i < x + w; i++)
+        for (let j = y; j < y + h; j++) {
+          const start = (transpose ? 128 * i + j : 128 * j + i) * 3;
+          rgb.fill(22, start, start + 3);
+        }
+    }
+    fill(30, 58, 68, 12);
+    fill(58, 14, 12, 100);
+    assert.equal(inkRatio(rgb, 128), transpose ? 1.47 : 0.68);
+    fill(3, 71, 3, 3);
+    assert.equal(inkRatio(rgb, 128), null);
+    fill(122, 71, 3, 3);
+    assert.equal(inkRatio(rgb, 128), null);
+  }
 });
