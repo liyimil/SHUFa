@@ -499,7 +499,8 @@ async function exerciseDraft() {
   capture("measurement-rejected");
   restart();
   await openCapture();
-  tap(await control("更换范字", true));
+  tap(await control("本机识字或更换范字", true));
+  await control("待核对的草稿");
   tap(await control("本机识字 · 仅供参考"));
   await control("没有可用的单字候选，请手动输入，或重新裁切。");
   capture("ocr-abstained");
@@ -528,7 +529,7 @@ async function exerciseDraft() {
   tap(await findThumbnail());
   tap(await control("确认裁切", true));
   await control("保存「永」到我的作品", true);
-  tap(await control("更换范字", true));
+  tap(await control("本机识字或更换范字", true));
   tap(await control("本机识字 · 仅供参考"));
   const candidate = await control("可能是「水」。点此查字，或在下方手动改字。");
   capture("ocr-water");

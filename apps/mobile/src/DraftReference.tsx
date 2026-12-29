@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { requireOptionalNativeModule } from "expo";
 import {
+  Image,
   Modal,
   Pressable,
   ScrollView,
@@ -15,6 +16,11 @@ import { LiangImage } from "./LiangImage";
 const reader = requireOptionalNativeModule<{
   read: (uri: string) => Promise<string | null>;
 }>("InkReader");
+
+export function referenceAction(selected: boolean) {
+  if (reader) return selected ? "本机识字或更换范字" : "本机识字或手动查字";
+  return selected ? "更换范字" : "手动查字 · 选范字对照";
+}
 
 export function DraftReference({
   uri,
@@ -91,7 +97,30 @@ export function DraftReference({
                 <Text>取消</Text>
               </Pressable>
             </View>
-            <Text>点选即用于这张草稿。照片、已保存作品和今日练习不变。</Text>
+            <View
+              style={{ flexDirection: "row", alignItems: "center", gap: 14 }}
+            >
+              <Image
+                accessible
+                accessibilityLabel="待核对的草稿"
+                source={{ uri }}
+                resizeMode="contain"
+                style={{ width: 84, height: 84, borderRadius: 6 }}
+              />
+              <View style={{ flex: 1, gap: 6 }}>
+                <Text style={{ fontSize: 16, color: "#252f2a" }}>
+                  {current
+                    ? "当前对照「" +
+                      current.char +
+                      "」 · " +
+                      fonts[current.face]
+                    : "这张草稿还没有范字"}
+                </Text>
+                <Text style={{ color: "#625949" }}>
+                  核对照片后点选下方范字。只更改草稿，不影响已保存的作品。
+                </Text>
+              </View>
+            </View>
             {reader && (
               <Pressable
                 accessibilityRole="button"

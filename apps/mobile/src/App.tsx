@@ -119,7 +119,7 @@ import { issueTargets } from "./issue-targets";
 import { families, fonts, same, type Sample } from "./study";
 import { LiangImage } from "./LiangImage";
 import { InkGuide } from "./InkGuide";
-import { DraftReference } from "./DraftReference";
+import { DraftReference, referenceAction } from "./DraftReference";
 import { baselines } from "./ink";
 
 const accessTokenKey = "calligraphy-access-token";
@@ -3043,7 +3043,7 @@ export default function App({
                   onPress={() => setChoosingReference(true)}
                 >
                   <Text style={styles.secondaryButtonText}>
-                    {studyReference ? "更换范字" : "手动查字 · 选范字对照"}
+                    {referenceAction(!!studyReference)}
                   </Text>
                 </Pressable>
               )}
