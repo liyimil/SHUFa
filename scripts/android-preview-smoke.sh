@@ -33,6 +33,17 @@ device shell wm dismiss-keyguard
 # Give both actions room even with large default fonts.
 device shell wm density 360
 device install calligraphy-preview.apk
+device shell cmd connectivity airplane-mode enable
+device shell svc wifi disable
+check_offline() {
+  [[ "$(device shell settings get global airplane_mode_on | tr -d '\r')" == 1 ]] &&
+    device shell cmd wifi status | grep -Ei 'wi-?fi is disabled'
+}
+for _ in {1..15}; do
+  if check_offline; then break; fi
+  sleep 1
+done
+check_offline
 package=com.calligraphy.learning
 device shell am start -W -S -n "$package/.MainActivity"
 for _ in {1..12}; do
@@ -49,6 +60,7 @@ for _ in {1..12}; do
     device exec-out screencap -p > emulator-home.png
     test -s emulator-home.png
     node scripts/android-draft-smoke.mjs
+    check_offline
     exit 0
   fi
   sleep 1

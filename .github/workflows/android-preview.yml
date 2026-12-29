@@ -26,6 +26,7 @@ jobs:
     timeout-minutes: 35
     env:
       EXPO_NO_DOTENV: "1"
+      ANDROID_OFFLINE_PREVIEW: "1"
       EXPO_NO_TELEMETRY: "1"
     steps:
       - uses: actions/checkout@v4
@@ -57,14 +58,20 @@ jobs:
           apk=apps/mobile/android/app/build/outputs/apk/release/app-release.apk
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/apksigner" verify --verbose "$apk"
+          "$tools/aapt" dump permissions "$apk" > preview-permissions.txt
+          grep -F 'android.permission.CAMERA' preview-permissions.txt
+          if grep -E 'android\.permission\.(INTERNET|RECORD_AUDIO|SYSTEM_ALERT_WINDOW)' preview-permissions.txt; then
+            echo "Unexpected network, microphone or overlay permission in offline APK" >&2
+            exit 1
+          fi
           "$tools/aapt" dump badging "$apk" | grep "^package: name='com.calligraphy.learning'"
           unzip -Z1 "$apk" | grep -Fx assets/index.android.bundle
           unzip -Z1 "$apk" | grep -Fx lib/arm64-v8a/libreactnative.so
           unzip -Z1 "$apk" | grep -Fx lib/x86_64/libreactnative.so
           cp "$apk" calligraphy-preview.apk
           sha256sum calligraphy-preview.apk | tee SHA256SUMS
-      - name: Cold start, crop, restore and discard a draft on Android 35
-        timeout-minutes: 10
+      - name: Offline cold start, study and photo review on Android 35
+        timeout-minutes: 15
         env:
           PREVIEW_RUNNER: ${{ runner.environment }}
         run: bash scripts/android-preview-smoke.sh
@@ -87,5 +94,6 @@ jobs:
           path: |
             calligraphy-preview.apk
             SHA256SUMS
+            preview-permissions.txt
           retention-days: 3
           if-no-files-found: error
