@@ -72,6 +72,41 @@ function selectedInput(uploadRequestId = "mobile-request-1") {
 }
 
 describe("mobile artwork draft", () => {
+  it("preserves the original museum glyph on restart and replacement", async () => {
+    const store = new MemoryDraftStore();
+    const reference = { char: "水", face: 4 } as const;
+    const draft = await saveArtworkDraft(store, {
+      ...selectedInput(),
+      reference,
+    });
+    await updateArtworkDraft(store, draft);
+    assert.deepEqual((await restoreArtworkDraft(store))?.reference, reference);
+    await assert.rejects(
+      saveArtworkDraft(store, {
+        ...selectedInput("invalid"),
+        reference: { char: "山", face: 4 },
+      }),
+    );
+    assert.deepEqual((await restoreArtworkDraft(store))?.reference, reference);
+    await saveArtworkDraft(store, {
+      ...selectedInput("new"),
+      reference: { char: "水", face: 3 },
+    });
+    assert.deepEqual((await restoreArtworkDraft(store))?.reference, {
+      char: "水",
+      face: 3,
+    });
+  });
+  it("keeps an unassigned photo recoverable without trusting invalid reference data", async () => {
+    const store = new MemoryDraftStore();
+    const draft = await saveArtworkDraft(store, selectedInput());
+    assert.deepEqual(await restoreArtworkDraft(store), draft);
+    store.metadata = JSON.stringify({
+      ...JSON.parse(store.metadata!),
+      reference: { char: "山", face: 4 },
+    });
+    assert.deepEqual(await restoreArtworkDraft(store), draft);
+  });
   const owner = "anonymous-1";
   const baseUrl = "https://api.example.test/v1";
   it("rejects a same-size change during copy, upload, renewal and restart", async () => {

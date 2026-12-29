@@ -288,7 +288,7 @@ export default function Studio() {
     }
   }
   function archive(draft: ArtworkDraft) {
-    if (!current || !initial) return;
+    if (!draft.reference || !initial) return;
     const id =
       draft.uploadRequestId +
       (draft.mimeType === "image/png"
@@ -322,7 +322,10 @@ export default function Studio() {
         throw new Error();
       committed = save({
         ...book,
-        history: [{ ...current, at: Date.now(), photo: id }, ...book.history],
+        history: [
+          { ...draft.reference, at: Date.now(), photo: id },
+          ...book.history,
+        ],
       });
       if (committed)
         Alert.alert(
@@ -615,7 +618,7 @@ export default function Studio() {
               >
                 <Image
                   source={images[axis]}
-                  style={StyleSheet.absoluteFill}
+                  style={{ width: "100%", height: "100%" }}
                   resizeMode="stretch"
                   accessibilityLabel={scroll.side}
                 />
@@ -751,13 +754,15 @@ export default function Studio() {
             </View>
           );
         })}
-        <Button
-          soft
-          label="释文许可 · CC BY 4.0"
-          press={() =>
-            openSource("https://creativecommons.org/licenses/by/4.0/")
-          }
-        />
+        {!!visibleOnline.length && (
+          <Button
+            soft
+            label="释文许可 · CC BY 4.0"
+            press={() =>
+              openSource("https://creativecommons.org/licenses/by/4.0/")
+            }
+          />
+        )}
       </>
     ) : page === "习字" ? (
       <>

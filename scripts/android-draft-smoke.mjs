@@ -116,11 +116,33 @@ async function openCapture() {
   tap(await control("拍字对比", true));
 }
 
+// Exclude the red selection outline. A tappable box alone doesn't mean
+// the underlying scan is scaled correctly: it may show only blank paper.
+async function checkInk(name, row) {
+  const [x, y, right, bottom] = row.bounds.match(/\d+/g).map(Number);
+  const inset = Math.ceil((right - x) * 0.1);
+  await delay(900);
+  const pixels = await sharp(capture(name))
+    .extract({
+      left: x + inset,
+      top: y + inset,
+      width: right - x - 2 * inset,
+      height: bottom - y - 2 * inset,
+    })
+    .removeAlpha()
+    .greyscale()
+    .raw()
+    .toBuffer();
+  const ink = pixels.filter((value) => value < 105).length / pixels.length;
+  assert.ok(
+    ink > 0.025 && ink < 0.8,
+    name + " missing visible strokes: " + ink,
+  );
+}
+
 async function exerciseDraft() {
   tap(await control("看梁启超对联书法", true));
-  await control("原帖选字永");
-  await delay(650);
-  capture("liang");
+  await checkInk("liang", await control("原帖选字永"));
   tap(await control("原帖选字永"));
   await control("临写原帖");
   capture("liang-yong");
@@ -140,8 +162,7 @@ async function exerciseDraft() {
   await control("打开宋理宗《王維詩》", true);
   capture("offline-author");
   tap(await control("打开宋理宗《王維詩》"));
-  await control("原帖选字水", true);
-  capture("song");
+  await checkInk("song", await control("原帖选字水", true));
   restart();
   tap(await control("字库"));
   tap(await control("查山"));

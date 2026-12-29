@@ -1,6 +1,8 @@
 import type { UploadCheckpoint } from "./upload-resume";
+import { validSample, type Sample } from "./study";
 
 interface DraftInput {
+  reference?: Sample;
   fileSize: number;
   height: number;
   mimeType: string | null;
@@ -125,6 +127,7 @@ function extensionFor(input: DraftInput): string {
 
 function validateInput(input: DraftInput): void {
   if (
+    (input.reference !== undefined && !validSample(input.reference)) ||
     !input.uri ||
     !isFinitePositiveInteger(input.height) ||
     !isFinitePositiveInteger(input.width) ||
@@ -168,6 +171,9 @@ export async function saveArtworkDraft(
     throw new Error("本地图片草稿不完整或存储位置无效，请重新选择。");
   }
   const draft: ArtworkDraft = {
+    ...(input.reference && {
+      reference: { char: input.reference.char, face: input.reference.face },
+    }),
     localChecksum,
     fileSize: copied.size,
     height: input.height,
@@ -276,6 +282,12 @@ export async function restoreArtworkDraft(
     );
   }
   return {
+    ...(validSample(metadata.reference) && {
+      reference: {
+        char: metadata.reference.char,
+        face: metadata.reference.face,
+      },
+    }),
     localChecksum,
     fileSize: actualSize,
     height: metadata.height,

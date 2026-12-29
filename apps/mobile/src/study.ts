@@ -53,20 +53,24 @@ export function lookup(input: string) {
   const value = input.trim().normalize("NFC");
   return value.length === 1 && coverage.includes(value) ? value : null;
 }
-export function restore(raw: string): Notebook {
-  const book = JSON.parse(raw) as Notebook;
-  const valid = (s: Sample) =>
-    s &&
+export function validSample(value: unknown): value is Sample {
+  const s = value as Sample;
+  return (
+    !!s &&
     typeof s.char === "string" &&
     lookup(s.char) === s.char &&
-    (s.face === 0 || s.face === 1 || !!museumBox(s.char, s.face));
+    (s.face === 0 || s.face === 1 || !!museumBox(s.char, s.face))
+  );
+}
+export function restore(raw: string): Notebook {
+  const book = JSON.parse(raw) as Notebook;
   if (
     !book ||
     !Array.isArray(book.saved) ||
     !Array.isArray(book.history) ||
-    !book.saved.every(valid) ||
-    (book.current !== undefined && !valid(book.current)) ||
-    !book.history.every((s) => valid(s) && Number.isSafeInteger(s.at))
+    !book.saved.every(validSample) ||
+    (book.current !== undefined && !validSample(book.current)) ||
+    !book.history.every((s) => validSample(s) && Number.isSafeInteger(s.at))
   )
     throw new Error("Invalid notebook");
   const photos = new Set<string>();

@@ -115,7 +115,7 @@ import {
   usableAdvice,
 } from "./practice-review";
 import { issueTargets } from "./issue-targets";
-import { families, fonts, type Sample } from "./study";
+import { families, fonts, same, type Sample } from "./study";
 import { LiangImage } from "./LiangImage";
 
 const accessTokenKey = "calligraphy-access-token";
@@ -1087,6 +1087,7 @@ export default function App({
         return;
       }
       const savedArtwork = await saveArtworkDraft(artworkDraftStore, {
+        ...(sample && { reference: sample }),
         fileSize: cropped.fileSize,
         height: cropped.height,
         mimeType: cropped.mimeType,
@@ -2216,8 +2217,9 @@ export default function App({
   const referenceUri = localPreview
     ? (localComparisonUri ?? undefined)
     : selectedGlyph?.image?.url;
+  const draftReference = artwork?.reference ?? sample;
   const studyReference =
-    !referenceUri && !practice && !selectedGlyph ? sample : undefined;
+    !referenceUri && !practice && !selectedGlyph ? draftReference : undefined;
   const referenceLabel = studyReference
     ? "示范字"
     : localPreview
@@ -2344,6 +2346,13 @@ export default function App({
           </Text>
         </View>
 
+        {artwork?.reference && sample && !same(artwork.reference, sample) && (
+          <Text style={styles.helperText}>
+            草稿保留了原范字「{artwork.reference.char}」 ·{" "}
+            {fonts[artwork.reference.face]}。要练当前的「{sample.char}」 ·{" "}
+            {fonts[sample.face]}，请先保存旧作，再拍摄或选图。
+          </Text>
+        )}
         <View style={[styles.historySection, localPreview && styles.hidden]}>
           <Pressable
             accessibilityRole="button"
@@ -2968,7 +2977,26 @@ export default function App({
               accessibilityRole="button"
               disabled={selectionLocked}
               style={styles.secondaryButton}
-              onPress={() => archive(artwork)}
+              onPress={() =>
+                artwork.reference
+                  ? archive(artwork)
+                  : Alert.alert(
+                      "确认草稿归属",
+                      "这张草稿没有记录范字。保存为「" +
+                        studyReference.char +
+                        "」 · " +
+                        fonts[studyReference.face] +
+                        " 的练习吗？",
+                      [
+                        { text: "取消", style: "cancel" },
+                        {
+                          text: "确认保存",
+                          onPress: () =>
+                            archive({ ...artwork, reference: studyReference }),
+                        },
+                      ],
+                    )
+              }
             >
               <Text style={styles.secondaryButtonText}>
                 保存「{studyReference.char}」到我的作品
@@ -3031,7 +3059,7 @@ export default function App({
                   style={styles.cancelUploadButton}
                 >
                   <Text style={styles.cancelUploadText}>
-                    {sample ? "移除对照图，恢复示范字" : "移除对照图"}
+                    {draftReference ? "移除对照图，恢复示范字" : "移除对照图"}
                   </Text>
                 </Pressable>
               ) : null}
