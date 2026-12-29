@@ -79,6 +79,7 @@ import {
 import { resumeSubmission, type UploadCheckpoint } from "./upload-resume";
 import {
   type ArtworkDraft,
+  changeDraftReference,
   clearArtworkDraft,
   markArtworkDraftSubmitted,
   restoreArtworkDraft,
@@ -118,6 +119,7 @@ import { issueTargets } from "./issue-targets";
 import { families, fonts, same, type Sample } from "./study";
 import { LiangImage } from "./LiangImage";
 import { InkGuide } from "./InkGuide";
+import { DraftReference } from "./DraftReference";
 import { baselines } from "./ink";
 
 const accessTokenKey = "calligraphy-access-token";
@@ -473,6 +475,7 @@ export default function App({
   const captureScroll = useRef<ScrollView>(null);
   const comparisonTop = useRef(0);
   const [artwork, setArtwork] = useState<ArtworkDraft | null>(null);
+  const [choosingReference, setChoosingReference] = useState(false);
   const [pendingArtworkCrop, setPendingArtworkCrop] =
     useState<PendingArtworkCrop | null>(null);
   const [cropProcessing, setCropProcessing] = useState(false);
@@ -2329,6 +2332,28 @@ export default function App({
           ) : null}
         </SafeAreaView>
       </Modal>
+      {localPreview && artwork && choosingReference && (
+        <DraftReference
+          current={draftReference}
+          close={() => setChoosingReference(false)}
+          save={async (reference) => {
+            const updated = await changeDraftReference(
+              artworkDraftStore,
+              artwork,
+              reference,
+            );
+            setArtwork(updated);
+            resetComparison();
+            setComparisonMode("side");
+            setStatusMessage(
+              "已为草稿选用「" +
+                reference.char +
+                "」 · " +
+                fonts[reference.face],
+            );
+          }}
+        />
+      )}
       <ScrollView ref={captureScroll} contentContainerStyle={styles.container}>
         <View>
           <Text style={styles.eyebrow}>
@@ -2352,9 +2377,9 @@ export default function App({
 
         {artwork?.reference && sample && !same(artwork.reference, sample) && (
           <Text style={styles.helperText}>
-            草稿保留了原范字「{artwork.reference.char}」 ·{" "}
-            {fonts[artwork.reference.face]}。要练当前的「{sample.char}」 ·{" "}
-            {fonts[sample.face]}，请先保存旧作，再拍摄或选图。
+            草稿对照「{artwork.reference.char}」 ·{" "}
+            {fonts[artwork.reference.face]}。今日练习仍是「{sample.char}」 ·{" "}
+            {fonts[sample.face]}。重新拍摄或选图会使用今日练习的范字。
           </Text>
         )}
         <View style={[styles.historySection, localPreview && styles.hidden]}>
@@ -3009,6 +3034,18 @@ export default function App({
           )}
           {artwork && localPreview ? (
             <>
+              {!localComparisonUri && (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={selectionLocked}
+                  style={styles.secondaryButton}
+                  onPress={() => setChoosingReference(true)}
+                >
+                  <Text style={styles.secondaryButtonText}>
+                    {studyReference ? "更换范字" : "手动查字 · 选范字对照"}
+                  </Text>
+                </Pressable>
+              )}
               {studyReference && (
                 <Pressable
                   accessibilityRole="button"

@@ -451,6 +451,25 @@ async function exerciseDraft() {
     true,
   );
   capture("measurement-rejected");
+  restart();
+  await openCapture();
+  tap(await control("更换范字", true));
+  tap(await control("草稿查水"));
+  await control("草稿选用文徵明《赐锦诗》水");
+  await control("草稿选用宋理宗《王維詩》水");
+  capture("reference-picker");
+  tap(await control("草稿选用宋理宗《王維詩》水"));
+  await control("对照「水」", true);
+  restart();
+  await openCapture();
+  await control("对照临写「水」");
+  await control("保存「水」到我的作品", true);
+  tap(await control("对照「水」", true));
+  await control(
+    "「水」 · 宋理宗《王維詩》 · 馆藏局部，叠加时可调节原帖透明度。",
+    true,
+  );
+  capture("reference-restored");
   assert.ok(readOriginal().equals(original));
   console.log(
     "PASS: rotated crop, grid, comparison, reset, cancelled and confirmed replacement, cold restart, discard and original preservation",

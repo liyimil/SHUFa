@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import {
   clearArtworkDraft,
+  changeDraftReference,
   type ArtworkDraftStore,
   markArtworkDraftSubmitted,
   restoreArtworkDraft,
@@ -72,6 +73,21 @@ function selectedInput(uploadRequestId = "mobile-request-1") {
 }
 
 describe("mobile artwork draft", () => {
+  it("changes only the draft reference and rejects superseded or submitted images", async () => {
+    const store = new MemoryDraftStore();
+    const original = await saveArtworkDraft(store, selectedInput());
+    const reference = { char: "水", face: 4 } as const;
+    await changeDraftReference(store, original, reference);
+    assert.deepEqual(await restoreArtworkDraft(store), {
+      ...original,
+      reference,
+    });
+    const other = await saveArtworkDraft(store, selectedInput("other"));
+    await assert.rejects(changeDraftReference(store, original, reference));
+    assert.deepEqual(await restoreArtworkDraft(store), other);
+    await markArtworkDraftSubmitted(store, other);
+    await assert.rejects(changeDraftReference(store, other, reference));
+  });
   it("preserves the original museum glyph on restart and replacement", async () => {
     const store = new MemoryDraftStore();
     const reference = { char: "水", face: 4 } as const;

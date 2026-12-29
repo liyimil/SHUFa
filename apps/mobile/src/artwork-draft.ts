@@ -316,6 +316,31 @@ export async function updateArtworkDraft(
   );
 }
 
+// A manual change is local only. Never turn a pending or submitted upload
+// back into an editable draft, or overwrite a newer crop.
+export async function changeDraftReference(
+  store: ArtworkDraftStore,
+  draft: ArtworkDraft,
+  reference: Sample,
+): Promise<ArtworkDraft> {
+  const raw = await store.readMetadata();
+  const saved = raw ? parseMetadata(raw) : null;
+  if (
+    !saved ||
+    saved.status !== "DRAFT" ||
+    saved.uri !== draft.uri ||
+    saved.uploadRequestId !== draft.uploadRequestId ||
+    saved.localChecksum !== draft.localChecksum
+  )
+    throw new Error("草稿已变化，请重新打开。");
+  const next = {
+    ...draft,
+    reference: { char: reference.char, face: reference.face },
+  };
+  await updateArtworkDraft(store, next);
+  return next;
+}
+
 export async function markArtworkDraftSubmitted(
   store: ArtworkDraftStore,
   draft: ArtworkDraft,

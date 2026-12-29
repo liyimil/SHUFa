@@ -1,0 +1,166 @@
+import { useState } from "react";
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { fonts, families, lookup, type Sample } from "./study";
+import { mastersFor } from "./liang";
+import { LiangImage } from "./LiangImage";
+
+export function DraftReference({
+  current,
+  save,
+  close,
+}: {
+  current?: Sample;
+  save: (sample: Sample) => Promise<void>;
+  close: () => void;
+}) {
+  const [value, setValue] = useState(current?.char ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const char = lookup(value);
+  async function choose(sample: Sample) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await save(sample);
+      close();
+    } catch {
+      setError(true);
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal
+      visible
+      onRequestClose={() => {
+        if (!busy) close();
+      }}
+    >
+      <SafeAreaProvider>
+        <SafeAreaView style={{ flex: 1, backgroundColor: "#f8f5ee" }}>
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ padding: 20, gap: 14 }}
+          >
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <Text style={{ fontSize: 23, color: "#252f2a" }}>
+                为草稿选范字
+              </Text>
+              <Pressable
+                disabled={busy}
+                accessibilityRole="button"
+                onPress={close}
+                style={{ padding: 14 }}
+              >
+                <Text>取消</Text>
+              </Pressable>
+            </View>
+            <Text>点选即用于这张草稿。照片、已保存作品和今日练习不变。</Text>
+            <TextInput
+              editable={!busy}
+              accessibilityLabel="手动输入草稿汉字"
+              placeholder="输入照片中的一个汉字"
+              placeholderTextColor="#625949"
+              selectTextOnFocus
+              value={value}
+              onChangeText={setValue}
+              style={{
+                fontSize: 22,
+                padding: 12,
+                color: "#252f2a",
+                backgroundColor: "white",
+                borderRadius: 10,
+              }}
+            />
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              {["永", "水", "山", "天"].map((c) => (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={"草稿查" + c}
+                  disabled={busy}
+                  key={c}
+                  onPress={() => setValue(c)}
+                  style={{
+                    padding: 14,
+                    backgroundColor: "#eee7da",
+                    borderRadius: 8,
+                  }}
+                >
+                  <Text style={{ fontSize: 20 }}>{c}</Text>
+                </Pressable>
+              ))}
+            </View>
+            {error && (
+              <Text accessibilityRole="alert">
+                未能更换，原草稿不变。请重新打开拍字对比。
+              </Text>
+            )}
+            {!char && !!value.trim() && (
+              <Text>请输入一个已收录的汉字，或点选上方示例。</Text>
+            )}
+            {char && !mastersFor(char).length && (
+              <Text>暂无该字的离线原帖，可用下方字体对照。</Text>
+            )}
+            {char &&
+              [...mastersFor(char), 0, 1].map((n) => {
+                const face = n as Sample["face"];
+                return (
+                  <Pressable
+                    key={face}
+                    accessibilityRole="button"
+                    accessibilityLabel={"草稿选用" + fonts[face] + char}
+                    disabled={busy}
+                    onPress={() => choose({ char, face })}
+                    style={{
+                      backgroundColor: "white",
+                      padding: 14,
+                      borderRadius: 10,
+                      flexDirection: "row",
+                      gap: 12,
+                      alignItems: "center",
+                    }}
+                  >
+                    {face >= 2 ? (
+                      <LiangImage face={face} char={char} size={78} />
+                    ) : (
+                      <Text
+                        style={{
+                          width: 78,
+                          fontFamily: families[face],
+                          fontSize: 66,
+                          color: "#252f2a",
+                        }}
+                      >
+                        {char}
+                      </Text>
+                    )}
+                    <View style={{ flex: 1, gap: 6 }}>
+                      <Text style={{ fontSize: 17, color: "#252f2a" }}>
+                        {fonts[face]}
+                      </Text>
+                      <Text style={{ color: "#a23624" }}>
+                        {face >= 2 ? "选用馆藏局部" : "选用字体示范"} ›
+                      </Text>
+                    </View>
+                  </Pressable>
+                );
+              })}
+          </ScrollView>
+        </SafeAreaView>
+      </SafeAreaProvider>
+    </Modal>
+  );
+}
