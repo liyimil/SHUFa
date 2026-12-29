@@ -2334,6 +2334,7 @@ export default function App({
       </Modal>
       {localPreview && artwork && choosingReference && (
         <DraftReference
+          uri={artwork.uri}
           current={draftReference}
           close={() => setChoosingReference(false)}
           save={async (reference) => {

@@ -454,6 +454,9 @@ async function exerciseDraft() {
   restart();
   await openCapture();
   tap(await control("更换范字", true));
+  tap(await control("本机识字 · 仅供参考"));
+  await control("没有可用的单字候选，请手动输入，或重新裁切。");
+  capture("ocr-abstained");
   tap(await control("草稿查水"));
   await control("草稿选用文徵明《赐锦诗》水");
   await control("草稿选用宋理宗《王維詩》水");

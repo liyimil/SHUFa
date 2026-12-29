@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { requireOptionalNativeModule } from "expo";
 import {
   Modal,
   Pressable,
@@ -11,12 +12,17 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { fonts, families, lookup, type Sample } from "./study";
 import { mastersFor } from "./liang";
 import { LiangImage } from "./LiangImage";
+const reader = requireOptionalNativeModule<{
+  read: (uri: string) => Promise<string | null>;
+}>("InkReader");
 
 export function DraftReference({
+  uri,
   current,
   save,
   close,
 }: {
+  uri: string;
   current?: Sample;
   save: (sample: Sample) => Promise<void>;
   close: () => void;
@@ -24,6 +30,23 @@ export function DraftReference({
   const [value, setValue] = useState(current?.char ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
+  const [candidate, setCandidate] = useState<string | null>();
+  async function recognize() {
+    if (!reader || reading) return;
+    setReading(true);
+    setUnavailable(false);
+    setCandidate(undefined);
+    try {
+      const result = await reader.read(uri);
+      setCandidate(result ? lookup(result) : null);
+    } catch {
+      setUnavailable(true);
+    } finally {
+      setReading(false);
+    }
+  }
   const char = lookup(value);
   async function choose(sample: Sample) {
     if (busy) return;
@@ -69,6 +92,41 @@ export function DraftReference({
               </Pressable>
             </View>
             <Text>点选即用于这张草稿。照片、已保存作品和今日练习不变。</Text>
+            {reader && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy || reading}
+                onPress={recognize}
+                style={{
+                  padding: 14,
+                  backgroundColor: "#203e36",
+                  borderRadius: 10,
+                }}
+              >
+                <Text style={{ color: "white", textAlign: "center" }}>
+                  {reading ? "正在读图…" : "本机识字 · 仅供参考"}
+                </Text>
+              </Pressable>
+            )}
+            {unavailable && <Text>本机识字暂不可用，请手动输入。</Text>}
+            {candidate ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={() => setValue(candidate)}
+                style={{
+                  padding: 14,
+                  backgroundColor: "#eee7da",
+                  borderRadius: 8,
+                }}
+              >
+                <Text>可能是「{candidate}」。点此查字，或在下方手动改字。</Text>
+              </Pressable>
+            ) : (
+              candidate === null && (
+                <Text>没有可用的单字候选，请手动输入，或重新裁切。</Text>
+              )
+            )}
             <TextInput
               editable={!busy}
               accessibilityLabel="手动输入草稿汉字"
