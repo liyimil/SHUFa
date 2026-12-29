@@ -122,6 +122,13 @@ async function exerciseDraft() {
   adb("shell", "input", "keyevent", "BACK");
   await control("选作范字");
   capture("library");
+  tap(await control("放大查看马善政体山"));
+  tap(await control("放大示范字"));
+  await control("150% · 复位");
+  capture("inspect");
+  tap(await control("150% · 复位"));
+  await control("100% · 复位");
+  adb("shell", "input", "keyevent", "BACK");
   tap(await control("收藏"));
   tap(await control("选作范字"));
   tap(await control("田字格"));
@@ -142,6 +149,19 @@ async function exerciseDraft() {
   await control("收藏 · 1");
   capture("profile");
   await openCapture();
+  tap(await control("拍摄单字"));
+  tap(
+    await find(
+      "Android camera permission denial",
+      (row) =>
+        row.package.endsWith(".permissioncontroller") &&
+        row["resource-id"]?.endsWith(":id/permission_deny_button"),
+    ),
+  );
+  await control("需要相机权限");
+  capture("camera-denied");
+  tap(await control("取消"));
+  await control("从相册选择");
   const fixture = process.env.RUNNER_TEMP + "/crop-probe.png";
   await sharp({
     create: { width: 1000, height: 800, channels: 3, background: "#ff0000" },

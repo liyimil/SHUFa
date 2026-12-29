@@ -37,6 +37,7 @@ import {
 } from "./study";
 import { fontLicense } from "./study-fonts";
 import { matchingWorks } from "./collection";
+import { GlyphInspector } from "./GlyphInspector";
 
 const tabs = ["首页", "字库", "习字", "我的"] as const;
 type Page = (typeof tabs)[number] | "拍字对比" | "字体许可" | "碑帖导览";
@@ -108,39 +109,62 @@ function Button({
 }
 
 function Sheet({ sample, grid }: { sample: Sample; grid: string }) {
+  const [open, setOpen] = useState(false);
   const size = Math.min(310, useWindowDimensions().width - 72);
   return (
-    <View testID="study-sheet" style={[s.sheet, { width: size, height: size }]}>
-      {grid !== "无格" &&
-        [
-          "0deg",
-          "90deg",
-          ...(grid === "米字格" ? ["45deg", "-45deg"] : []),
-        ].map((angle) => (
-          <View
-            key={angle}
+    <>
+      <Pressable
+        testID="study-sheet"
+        style={{ alignSelf: "center", width: size, height: size }}
+        accessibilityRole="button"
+        accessibilityLabel={"放大查看" + fonts[sample.face] + sample.char}
+        onPress={() => setOpen(true)}
+      >
+        <View style={[s.sheet, { width: size, height: size }]}>
+          {grid !== "无格" &&
+            [
+              "0deg",
+              "90deg",
+              ...(grid === "米字格" ? ["45deg", "-45deg"] : []),
+            ].map((angle) => (
+              <View
+                key={angle}
+                style={{
+                  position: "absolute",
+                  width: angle.includes("45") ? "141%" : "100%",
+                  height: 1,
+                  backgroundColor: "#cf988368",
+                  transform: [{ rotate: angle }],
+                }}
+              />
+            ))}
+          <Text
+            allowFontScaling={false}
+            style={{
+              color: ink,
+              fontFamily: families[sample.face],
+              fontSize: size * 0.74,
+              lineHeight: size * 0.95,
+              includeFontPadding: false,
+            }}
+          >
+            {sample.char}
+          </Text>
+          <Text
             style={{
               position: "absolute",
-              width: angle.includes("45") ? "141%" : "100%",
-              height: 1,
-              backgroundColor: "#cf988368",
-              transform: [{ rotate: angle }],
+              right: 8,
+              bottom: 6,
+              fontSize: 12,
+              color: "#805141",
             }}
-          />
-        ))}
-      <Text
-        allowFontScaling={false}
-        style={{
-          color: ink,
-          fontFamily: families[sample.face],
-          fontSize: size * 0.74,
-          lineHeight: size * 0.95,
-          includeFontPadding: false,
-        }}
-      >
-        {sample.char}
-      </Text>
-    </View>
+          >
+            放大 ↗
+          </Text>
+        </View>
+      </Pressable>
+      {open && <GlyphInspector sample={sample} close={() => setOpen(false)} />}
+    </>
   );
 }
 
