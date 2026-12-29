@@ -125,6 +125,14 @@ async function exerciseDraft() {
   tap(await control("收藏"));
   tap(await control("选作范字"));
   tap(await control("田字格"));
+  const sheet = await find("square practice sheet", (node) =>
+    node["resource-id"]?.endsWith("study-sheet"),
+  );
+  const [left, top, right, bottom] = sheet.bounds.match(/\d+/g).map(Number);
+  assert.ok(
+    Math.abs(right - left - (bottom - top)) <= 2,
+    "Practice sheet is distorted",
+  );
   capture("practice");
   tap(await control("记一次练习", true));
   await control("已记下第 1 次临写，可在「我的」复习。", true);

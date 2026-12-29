@@ -10,6 +10,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
@@ -107,8 +108,9 @@ function Button({
 }
 
 function Sheet({ sample, grid }: { sample: Sample; grid: string }) {
+  const size = Math.min(310, useWindowDimensions().width - 72);
   return (
-    <View style={s.sheet}>
+    <View testID="study-sheet" style={[s.sheet, { width: size, height: size }]}>
       {grid !== "无格" &&
         [
           "0deg",
@@ -131,8 +133,8 @@ function Sheet({ sample, grid }: { sample: Sample; grid: string }) {
         style={{
           color: ink,
           fontFamily: families[sample.face],
-          fontSize: 174,
-          lineHeight: 224,
+          fontSize: size * 0.74,
+          lineHeight: size * 0.95,
           includeFontPadding: false,
         }}
       >
@@ -837,9 +839,6 @@ const s = StyleSheet.create({
   body: { fontSize: 15, lineHeight: 23, color: "#625949" },
   sheet: {
     alignSelf: "center",
-    width: "100%",
-    maxWidth: 270,
-    aspectRatio: 1,
     borderWidth: 1,
     borderColor: "#cc9984",
     alignItems: "center",
