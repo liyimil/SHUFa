@@ -1,4 +1,5 @@
 import { authenticityLabels } from "@calligraphy/api-contract";
+import { CatalogRequest } from "./catalog-request";
 import * as ImagePicker from "expo-image-picker";
 import * as SecureStore from "expo-secure-store";
 import { StatusBar } from "expo-status-bar";
@@ -463,7 +464,18 @@ export default function App() {
   const [selectedGlyph, setSelectedGlyph] = useState<CatalogGlyph | null>(null);
   const [glyphDetail, setGlyphDetail] = useState<GlyphDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [isSearching, setIsSearching] = useState(false);
+  const [detailRequest] = useState(() => new CatalogRequest());
+  const [filterRequest] = useState(() => new CatalogRequest());
+  useEffect(
+    () => () => {
+      detailRequest.cancel();
+      filterRequest.cancel();
+    },
+    [detailRequest, filterRequest],
+  );
+  const [searching, setIsSearching] = useState(false);
+  const [filtering, setFiltering] = useState(false);
+  const isSearching = searching || filtering;
   const [comparisonMode, setComparisonMode] = useState<"side" | "overlay">(
     "side",
   );
@@ -804,13 +816,25 @@ export default function App() {
     ]);
   }
 
+  function selectGlyph(next: CatalogGlyph | null): void {
+    if (next) {
+      filterRequest.cancel();
+      setFiltering(false);
+    }
+    detailRequest.cancel();
+    setDetailLoading(false);
+    setSelectedGlyph(next);
+    setGlyphDetail(null);
+  }
+
   function clearCatalog(): void {
+    filterRequest.cancel();
+    setFiltering(false);
     setCatalogCharacter(null);
     setGlyphs([]);
     setCatalogFacets({ calligraphers: [], scriptStyles: [], works: [] });
     setCatalogFilters({});
-    setSelectedGlyph(null);
-    setGlyphDetail(null);
+    selectGlyph(null);
   }
 
   function chooseFavorite(item: FavoriteGlyphItem): void {
@@ -831,8 +855,7 @@ export default function App() {
       clearCatalog();
       setCatalogCharacter(item.character);
       setGlyphs([item.glyph]);
-      setSelectedGlyph(item.glyph);
-      setGlyphDetail(null);
+      selectGlyph(item.glyph);
       setFavoritesVisible(false);
       setStatusMessage(`已选用“${item.character}”范字，请拍摄后开始临写。`);
     };
@@ -1372,7 +1395,7 @@ export default function App() {
         return;
       }
       clearCatalog();
-      if (updated.master.imageUrl) setSelectedGlyph(target);
+      if (updated.master.imageUrl) selectGlyph(target);
       resetComparison();
       setPendingFavorite(null);
       setAlternatives(null);
@@ -1805,8 +1828,7 @@ export default function App() {
       setGlyphs(catalog.glyphs);
       setCatalogFacets(catalog.facets);
       setCatalogFilters(catalog.filters);
-      setSelectedGlyph(null);
-      setGlyphDetail(null);
+      selectGlyph(null);
       setStatusMessage(
         catalog.glyphs.length > 0
           ? `找到 ${catalog.glyphs.length} 个来源可靠的范字。`
@@ -1830,54 +1852,63 @@ export default function App() {
 
   async function applyCatalogFilters(next: CatalogFilters): Promise<void> {
     if (isSearching || !characterInput) return;
-    setIsSearching(true);
-    try {
-      const catalog = await fetchCatalog(apiBaseUrl, characterInput, next);
-      if (catalog.canonicalCharacter !== catalogCharacter) {
-        clearCatalog();
-        setStatusMessage("范字目录已更新，请重新确认所写汉字。");
-        return;
-      }
-      setGlyphs(catalog.glyphs);
-      setCatalogFacets(catalog.facets);
-      setCatalogFilters(catalog.filters);
-      setSelectedGlyph(null);
-      setGlyphDetail(null);
-      setStatusMessage(
-        catalog.glyphs.length > 0
-          ? `筛选后有 ${catalog.glyphs.length} 个可靠范字。`
-          : "当前筛选下没有经过审核的同字范字。",
-      );
-    } catch (error: unknown) {
-      setStatusMessage(
-        error instanceof Error ? error.message : "筛选失败，请稍后重试。",
-      );
-    } finally {
-      setIsSearching(false);
-    }
+    setFiltering(true);
+    await filterRequest.run(
+      (signal) =>
+        fetchCatalog(apiBaseUrl, characterInput, next, (url, init) =>
+          fetch(url, { ...init, signal }),
+        ),
+      (catalog) => {
+        if (catalog.canonicalCharacter !== catalogCharacter) {
+          clearCatalog();
+          setStatusMessage("范字目录已更新，请重新确认所写汉字。");
+          return;
+        }
+        setGlyphs(catalog.glyphs);
+        setCatalogFacets(catalog.facets);
+        setCatalogFilters(catalog.filters);
+        selectGlyph(null);
+        setStatusMessage(
+          catalog.glyphs.length > 0
+            ? `筛选后有 ${catalog.glyphs.length} 个可靠范字。`
+            : "当前筛选下没有经过审核的同字范字。",
+        );
+      },
+      (error) => {
+        setStatusMessage(
+          error instanceof Error ? error.message : "筛选失败，请稍后重试。",
+        );
+      },
+      () => setFiltering(false),
+    );
   }
 
   async function showGlyphDetail(): Promise<void> {
     if (!selectedGlyph || detailLoading) return;
     setGlyphDetail(null);
     setDetailLoading(true);
-    try {
-      const detail = await fetchGlyphDetail(apiBaseUrl, selectedGlyph.id);
-      if (
-        detail.id !== selectedGlyph.id ||
-        detail.edition.id !== selectedGlyph.edition.id ||
-        detail.work.id !== selectedGlyph.work.id ||
-        detail.authenticityGrade !== selectedGlyph.authenticityGrade
-      )
-        throw new Error("范字版本已变化，请重新查字。");
-      setGlyphDetail(detail);
-    } catch (error: unknown) {
-      setStatusMessage(
-        error instanceof Error ? error.message : "范字详情加载失败。",
-      );
-    } finally {
-      setDetailLoading(false);
-    }
+    await detailRequest.run(
+      (signal) =>
+        fetchGlyphDetail(apiBaseUrl, selectedGlyph.id, (url, init) =>
+          fetch(url, { ...init, signal }),
+        ),
+      (detail) => {
+        if (
+          detail.id !== selectedGlyph.id ||
+          detail.edition.id !== selectedGlyph.edition.id ||
+          detail.work.id !== selectedGlyph.work.id ||
+          detail.authenticityGrade !== selectedGlyph.authenticityGrade
+        )
+          throw new Error("范字版本已变化，请重新查字。");
+        setGlyphDetail(detail);
+      },
+      (error) => {
+        setStatusMessage(
+          error instanceof Error ? error.message : "范字详情加载失败。",
+        );
+      },
+      () => setDetailLoading(false),
+    );
   }
 
   async function savePractice(): Promise<void> {
@@ -3204,8 +3235,7 @@ export default function App() {
                 accessibilityRole="button"
                 key={glyph.id}
                 onPress={() => {
-                  setSelectedGlyph(glyph);
-                  setGlyphDetail(null);
+                  selectGlyph(glyph);
                   resetComparison();
                   trackEvent("GLYPH_SELECTED");
                 }}
