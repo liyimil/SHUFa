@@ -140,6 +140,28 @@ async function checkInk(name, row) {
   );
 }
 
+async function checkReview(name, rotated) {
+  const row = await control("作品放大画布");
+  const [x, y, right, bottom] = row.bounds.match(/\d+/g).map(Number);
+  await delay(650);
+  const png = capture(name);
+  // Top-right is red in the rotated photo, blue in the unrotated one.
+  const { channels } = await sharp(png)
+    .extract({
+      left: Math.round(x + (right - x) * 0.75),
+      top: Math.round(y + (bottom - y) * 0.25),
+      width: 12,
+      height: 12,
+    })
+    .png()
+    .toBuffer()
+    .then((buffer) => sharp(buffer).stats());
+  assert.ok(
+    channels[rotated ? 0 : 2].mean > 200 && channels[rotated ? 2 : 0].mean < 55,
+    "Wrong archived photo: " + name,
+  );
+}
+
 async function exerciseDraft() {
   tap(await control("看梁启超对联书法", true));
   await checkInk("liang", await control("原帖选字永"));
@@ -375,10 +397,33 @@ async function exerciseDraft() {
   tap(await control("放弃草稿"));
   await control("拍摄单字");
   restart();
+  await openCapture();
+  tap(await control("从相册选择"));
+  tap(await findThumbnail());
+  tap(await control("确认裁切", true));
+  tap(await control("保存「山」到我的作品", true));
+  await control("已保存到「我的」");
+  tap(await control("知道了"));
+  tap(await control("放弃本地草稿", true));
+  tap(await control("放弃草稿"));
+  await control("拍摄单字");
+  restart();
   tap(await control("我的"));
   tap(await control("我的作品"));
   await control("本次作品：山", true);
+  await control("上一次：山");
   capture("album");
+  tap(await control("放大对比", true));
+  tap(await control("放大作品"));
+  await control("150% · 复位");
+  await checkReview("review-current", false);
+  tap(await control("上一次"));
+  await control("150% · 复位");
+  await checkReview("review-zoom", true);
+  tap(await control("关闭大图"));
+  tap(await control("删除记录", true));
+  tap(await control("删除"));
+  await control("放大作品", true);
   tap(await control("删除记录", true));
   tap(await control("删除"));
   await control(

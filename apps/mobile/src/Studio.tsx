@@ -59,6 +59,33 @@ const album = new Directory(Paths.document, "study-photos-v1");
 function photoFile(id: string) {
   return new File(album, photoName(id));
 }
+function Review({ item, previous }: { item: Entry; previous?: Entry }) {
+  const [open, setOpen] = useState(false);
+  if (!item.photo) return null;
+  const photos = [{ item, uri: photoFile(item.photo).uri, label: "本次作品" }];
+  if (previous?.photo)
+    photos.push({
+      item: previous,
+      uri: photoFile(previous.photo).uri,
+      label: "上一次",
+    });
+  return (
+    <>
+      <Button
+        label={previous ? "放大对比" : "放大作品"}
+        soft
+        press={() => setOpen(true)}
+      />
+      {open && (
+        <GlyphInspector
+          sample={item}
+          photos={photos}
+          close={() => setOpen(false)}
+        />
+      )}
+    </>
+  );
+}
 function Photo({ item, label }: { item: Entry; label: string }) {
   const [failed, setFailed] = useState(false);
   if (!item.photo) return null;
@@ -897,6 +924,7 @@ export default function Studio() {
                 </View>
               )}
               <View style={s.row}>
+                {item.photo && <Review item={item} previous={previous} />}
                 <Button label="再练" press={() => start(item)} />
                 <Button
                   soft

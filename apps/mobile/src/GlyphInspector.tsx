@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import {
+  Image,
   Modal,
   Pressable,
   Text,
@@ -14,18 +15,24 @@ import {
   type GestureSnapshot,
 } from "./comparison-transform";
 import { inspectTransform } from "./inspect-transform";
-import { families, fonts, type Sample } from "./study";
+import { families, fonts, type Sample, type Entry } from "./study";
 import { LiangImage } from "./LiangImage";
 
 export function GlyphInspector({
   sample,
   close,
+  photos,
 }: {
   sample: Sample;
   close: () => void;
+  photos?: { item: Entry; uri: string; label: string }[];
 }) {
+  const [index, setIndex] = useState(0);
+  const [failed, setFailed] = useState<string[]>([]);
+  const photo = photos?.[index];
+  const target = photo ? "作品" : "示范字";
   const { width, height } = useWindowDimensions();
-  const size = Math.max(80, Math.min(width - 32, height - 280));
+  const size = Math.max(80, Math.min(width - 32, height - (photo ? 356 : 280)));
   const [pose, setPose] = useState(defaultComparisonTransform);
   const live = useRef(pose);
   const start = useRef<GestureSnapshot | null>(null);
@@ -75,8 +82,29 @@ export function GlyphInspector({
           }}
         >
           <Text style={{ fontSize: 19, color: "#252f2a" }}>
-            {fonts[sample.face]} · {sample.char}
+            {fonts[photo?.item.face ?? sample.face]} · {sample.char}
           </Text>
+          {photo && (
+            <View style={{ flexDirection: "row", gap: 12 }}>
+              {photos?.map((p, i) => (
+                <Pressable
+                  key={p.uri}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: index === i }}
+                  onPress={() => setIndex(i)}
+                  style={{
+                    backgroundColor: index === i ? "#a23624" : "#eee7da",
+                    borderRadius: 10,
+                    padding: 14,
+                  }}
+                >
+                  <Text style={{ color: index === i ? "white" : "#252f2a" }}>
+                    {p.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
           <View
             style={{
               width: size,
@@ -86,7 +114,7 @@ export function GlyphInspector({
               alignItems: "center",
               justifyContent: "center",
             }}
-            accessibilityLabel="示范字放大画布"
+            accessibilityLabel={target + "放大画布"}
             onStartShouldSetResponder={() => true}
             onResponderGrant={(event) => gesture(event, true)}
             onResponderMove={(event) => gesture(event)}
@@ -97,7 +125,29 @@ export function GlyphInspector({
               start.current = null;
             }}
           >
-            {sample.face >= 2 ? (
+            {photo ? (
+              failed.includes(photo.uri) ? (
+                <Text>本机图片已丢失或损坏</Text>
+              ) : (
+                <View pointerEvents="none">
+                  <Image
+                    key={photo.uri}
+                    resizeMode="contain"
+                    source={{ uri: photo.uri }}
+                    onError={() => setFailed((prev) => [...prev, photo.uri])}
+                    style={{
+                      width: size,
+                      height: size,
+                      transform: [
+                        { translateX: pose.translateX },
+                        { translateY: pose.translateY },
+                        { scale: pose.scale },
+                      ],
+                    }}
+                  />
+                </View>
+              )
+            ) : sample.face >= 2 ? (
               <View
                 pointerEvents="none"
                 style={{
@@ -135,7 +185,7 @@ export function GlyphInspector({
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="缩小示范字"
+              accessibilityLabel={"缩小" + target}
               onPress={() => zoom(1 / 1.5)}
               style={{ padding: 14 }}
             >
@@ -152,7 +202,7 @@ export function GlyphInspector({
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="放大示范字"
+              accessibilityLabel={"放大" + target}
               onPress={() => zoom(1.5)}
               style={{ padding: 14 }}
             >

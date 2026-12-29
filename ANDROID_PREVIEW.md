@@ -2,13 +2,15 @@
 
 ## 安装
 
-目前可核验的四页预览包来自 [Android preview 52464415358](https://github.com/liyimil/SHUFa/actions/runs/52464415358)，对应提交 a8e1de2。构建产物仅短期保留。本机副本位于 build/android-preview/52464415358/calligraphy-preview.apk。
+本机 [离线同字对照 APK](build/android-preview/52468887744/calligraphy-preview.apk) 来自 [Android preview 52468887744](https://github.com/liyimil/SHUFa/actions/runs/52468887744)，对应提交 b6307bd。远端构建产物仅短期保留。
+
+建议先试「首页 → 同字对照 → 宋理宗 · 临写 → 记一次练习 → 我的」。这版整幅原帖显示错位，请从查字或书家列表选单字。切换范字前请保存作品并放弃旧草稿，避免把旧图记到新字名下。两处修正见 4bb1f0b，不包含在此包。
 
 1. 将 APK 通过 USB 文件传输复制到手机的 Download 文件夹。无需安装 Expo Go，也无需开启 USB 调试。
 2. 在文件管理器中打开 APK，核对来源后按系统提示安装。若系统提示签名冲突，先停下，不要卸载已有版本，卸载会丢失本地记录。预览包不保证跨版本原地升级。
 3. 打开「书法学习」，首页标题是「墨习」。若只看到拍照工具，请先确认是否打开了旧版。
 
-上述 APK 的 SHA-256 为 792ee123c9291048f3c6f5dadc1f329fd0b10e18576c391f879421c2239ca513，仅适用于该次构建。
+上述 APK 的 SHA-256 已与构建清单核对：75ebbf1bc70f7f4835a77d5b1f1b286aaefad632b5c66acb01dd66c1538523df。
 
 ## 先试一次不拍照的练习
 
@@ -16,6 +18,6 @@
 
 ## 验证记录
 
-- a8e1de2 在 Android 35 模拟器通过启动、选字、收藏、临写记录、重启恢复和双图裁切对比测试。截图在同一构建目录的 emulator-home.png、draft-library.png、draft-practice.png、draft-profile.png。此版已知问题：部分屏幕的格子不是正方形。
-- 后续代码增加了范字对比、本机作品集、碑帖释文导览、正方格修正和放大查看。未包含在上面的 APK，需分别核验新构建。导览链接需要联网，释文位置不是原图坐标。
+- b6307bd 在 Android 35 模拟器通过启动、书家筛选、同字对照、选字、放大、收藏、方格宽高、临写记录、重启恢复、拒绝相机权限、相册裁切、双图对比、作品保存和删除测试。图片为红蓝合成测试图，不能证明真实书写识别质量。此包仅本地对比，不提供在线 AI。
+- 截图在同一构建目录的 emulator-home.png、draft-water.png、draft-offline-author.png、draft-library.png、draft-practice.png、draft-profile.png。人工检查 draft-liang.png 和 draft-song.png 发现选字框内只显示纸边，故整图验收未通过。
 - 安卓真机尚未验收。请记录机型、安卓版本和安装包编号，分别测试首次启动、飞行模式下查字和重启、拒绝相机权限后相册选图、保存两幅同字作品、对照复习、删除其中一幅并确认相册原图仍在。使用自有练习图片即可，不需要提交照片。
