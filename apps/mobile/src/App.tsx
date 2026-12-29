@@ -455,7 +455,13 @@ function StudyReference({
   );
 }
 
-export default function App({ sample }: { sample?: Sample }) {
+export default function App({
+  sample,
+  archive,
+}: {
+  sample?: Sample;
+  archive?: (draft: ArtworkDraft) => void;
+}) {
   const captureScroll = useRef<ScrollView>(null);
   const comparisonTop = useRef(0);
   const [artwork, setArtwork] = useState<ArtworkDraft | null>(null);
@@ -2943,6 +2949,18 @@ export default function App({ sample }: { sample?: Sample }) {
               <Text style={styles.cancelUploadText}>放弃本地草稿</Text>
             </Pressable>
           ) : null}
+          {artwork && studyReference && archive && (
+            <Pressable
+              accessibilityRole="button"
+              disabled={selectionLocked}
+              style={styles.secondaryButton}
+              onPress={() => archive(artwork)}
+            >
+              <Text style={styles.secondaryButtonText}>
+                保存「{studyReference.char}」到我的作品
+              </Text>
+            </Pressable>
+          )}
           {artwork && localPreview ? (
             <>
               {studyReference && (

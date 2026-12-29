@@ -3,7 +3,23 @@ import { coverage } from "./study-fonts";
 export const fonts = ["马善政体", "龙藏体"] as const;
 export const families = ["Ma", "Long"] as const;
 export type Sample = { char: string; face: 0 | 1 };
-export type Entry = Sample & { at: number };
+export type Entry = Sample & { at: number; photo?: string };
+export function photoName(id: string) {
+  if (
+    typeof id !== "string" ||
+    !/^[a-zA-Z0-9_-]{1,200}\.(jpg|png|webp)$/.test(id)
+  )
+    throw new Error("Invalid photo id");
+  return "study-" + id;
+}
+
+export function previousPhoto(history: Entry[], index: number) {
+  const target = history[index];
+  if (!target?.photo) return;
+  return history
+    .slice(index + 1)
+    .find((row) => row.photo && row.char === target.char);
+}
 export type Notebook = { current?: Sample; saved: Sample[]; history: Entry[] };
 export const lessons = [
   { name: "山水之间", text: "山水云月风松", tip: "观察横竖的长短与字内留白。" },
@@ -40,5 +56,12 @@ export function restore(raw: string): Notebook {
     !book.history.every((s) => valid(s) && Number.isSafeInteger(s.at))
   )
     throw new Error("Invalid notebook");
+  const photos = new Set<string>();
+  for (const row of book.history) {
+    if (row.photo === undefined) continue;
+    const name = photoName(row.photo);
+    if (photos.has(name)) throw new Error("Duplicate photo");
+    photos.add(name);
+  }
   return book;
 }

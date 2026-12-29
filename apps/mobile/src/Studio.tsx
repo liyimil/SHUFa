@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   Alert,
   BackHandler,
+  Image,
   Keyboard,
   Pressable,
   ScrollView,
@@ -12,13 +13,18 @@ import {
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { File, Paths } from "expo-file-system";
+import { Directory, File, Paths } from "expo-file-system";
+import type { ArtworkDraft } from "./artwork-draft";
+import { createExpoArtworkDraftStore } from "./artwork-draft-storage";
 import { useFonts } from "expo-font";
 import { MaShanZheng_400Regular } from "@expo-google-fonts/ma-shan-zheng";
 import { LongCang_400Regular } from "@expo-google-fonts/long-cang";
 import Capture from "./App";
 import {
   families,
+  photoName,
+  previousPhoto,
+  type Entry,
   fonts,
   lessons,
   lookup,
@@ -35,6 +41,33 @@ const ink = "#252f2a",
   red = "#a23624",
   paper = "#f8f5ee";
 const file = new File(Paths.document, "study-v1.json");
+const album = new Directory(Paths.document, "study-photos-v1");
+function photoFile(id: string) {
+  return new File(album, photoName(id));
+}
+function Photo({ item, label }: { item: Entry; label: string }) {
+  const [failed, setFailed] = useState(false);
+  if (!item.photo) return null;
+  const image = photoFile(item.photo);
+  return (
+    <View style={{ flex: 1, gap: 6 }}>
+      <Text style={s.title}>{label}</Text>
+      {failed || !image.exists ? (
+        <Text style={s.body}>本机图片已丢失或损坏</Text>
+      ) : (
+        <Image
+          accessibilityLabel={label + "：" + item.char}
+          source={{ uri: image.uri }}
+          onError={() => setFailed(true)}
+          style={{ width: "100%", aspectRatio: 1, borderRadius: 8 }}
+        />
+      )}
+      <Text style={s.body}>
+        {fonts[item.face]} · {new Date(item.at).toLocaleDateString()}
+      </Text>
+    </View>
+  );
+}
 function load() {
   try {
     return file.exists ? restore(file.textSync()) : { saved: [], history: [] };
@@ -123,6 +156,7 @@ export default function Studio() {
   const [hint, setHint] = useState("");
   const [grid, setGrid] = useState("米字格");
   const [notice, setNotice] = useState("");
+  const [photosOnly, setPhotosOnly] = useState(false);
   const [today] = useState(
     () => lessons[new Date().getDate() % lessons.length]!,
   );
@@ -130,7 +164,10 @@ export default function Studio() {
   function save(next: Notebook) {
     try {
       if (!initial) throw new Error();
-      file.write(JSON.stringify(next));
+      const pending = new File(Paths.document, "study-v1-pending.json");
+      pending.write(JSON.stringify(next));
+      restore(pending.textSync());
+      pending.moveSync(file, { overwrite: true });
       setBook(next);
       return true;
     } catch {
@@ -140,6 +177,73 @@ export default function Studio() {
       );
       return false;
     }
+  }
+  function archive(draft: ArtworkDraft) {
+    if (!current || !initial) return;
+    const id =
+      draft.uploadRequestId +
+      (draft.mimeType === "image/png"
+        ? ".png"
+        : draft.mimeType === "image/webp"
+          ? ".webp"
+          : ".jpg");
+    if (book.history.some((item) => item.photo === id)) {
+      Alert.alert(
+        "这张草稿已保存",
+        "可在「我的」查看，重新拍摄后可记录下一次。",
+      );
+      return;
+    }
+    const destination = photoFile(id);
+    if (
+      destination.exists ||
+      !createExpoArtworkDraftStore().isOwnedImage(draft.uri)
+    ) {
+      Alert.alert("无法保存图片", "请重新裁切后再试。");
+      return;
+    }
+    let committed = false;
+    try {
+      album.create({ idempotent: true, intermediates: true });
+      new File(draft.uri).copySync(destination, { overwrite: false });
+      if (
+        destination.size !== draft.fileSize ||
+        destination.md5?.toLowerCase() !== draft.localChecksum
+      )
+        throw new Error();
+      committed = save({
+        ...book,
+        history: [{ ...current, at: Date.now(), photo: id }, ...book.history],
+      });
+      if (committed)
+        Alert.alert(
+          "已保存到「我的」",
+          "仅保留本机裁切图，不会上传。放弃草稿不会删除这份作品。",
+          [{ text: "知道了" }],
+        );
+    } catch {
+      Alert.alert("图片保存失败", "请检查草稿与本机存储空间。");
+    } finally {
+      if (!committed && destination.exists) {
+        try {
+          destination.delete();
+        } catch {
+          Alert.alert("未能清除不完整的本机副本");
+        }
+      }
+    }
+  }
+  function removeEntry(item: Entry) {
+    if (item.photo) {
+      try {
+        const image = photoFile(item.photo);
+        if (image.exists) image.delete();
+      } catch {
+        Alert.alert("删除失败", "本机作品未能删除，请稍后重试。");
+        return;
+      }
+    }
+    save({ ...book, history: book.history.filter((row) => row !== item) });
   }
   function go(next: Page) {
     Keyboard.dismiss();
@@ -375,55 +479,94 @@ export default function Studio() {
     ) : page === "我的" ? (
       <>
         <Text style={s.body}>收藏和临写记录只保存在本机。</Text>
-        {heading("收藏 · " + book.saved.length)}
-        {!book.saved.length && (
-          <Button soft label="去字库收藏" press={() => go("字库")} />
+        <View style={s.row}>
+          <Button
+            label="全部记录"
+            soft={photosOnly}
+            press={() => setPhotosOnly(false)}
+          />
+          <Button
+            label="我的作品"
+            soft={!photosOnly}
+            press={() => setPhotosOnly(true)}
+          />
+        </View>
+        {!photosOnly && (
+          <>
+            {heading("收藏 · " + book.saved.length)}
+            {!book.saved.length && (
+              <Button soft label="去字库收藏" press={() => go("字库")} />
+            )}
+            {book.saved.map((item) => (
+              <View style={s.card} key={item.char + item.face}>
+                <Text style={s.title}>
+                  {item.char} · {fonts[item.face]}
+                </Text>
+                <View style={s.row}>
+                  <Button label="临写" press={() => start(item)} />
+                  {favorite(item)}
+                </View>
+              </View>
+            ))}
+            {heading("练习记录 · " + book.history.length)}
+            {!book.history.length && (
+              <Text style={s.body}>
+                在「习字」完成一次临写后，记录会出现在这里。
+              </Text>
+            )}
+          </>
         )}
-        {book.saved.map((item) => (
-          <View style={s.card} key={item.char + item.face}>
-            <Text style={s.title}>
-              {item.char} · {fonts[item.face]}
-            </Text>
-            <View style={s.row}>
-              <Button label="临写" press={() => start(item)} />
-              {favorite(item)}
-            </View>
-          </View>
-        ))}
-        {heading("练习记录 · " + book.history.length)}
-        {!book.history.length && (
+        {photosOnly && !book.history.some((row) => row.photo) && (
           <Text style={s.body}>
-            在「习字」完成一次临写后，记录会出现在这里。
+            选好范字，在「习字 → 拍字对比」裁切后，点保存即可在这里复盘。
           </Text>
         )}
-        {book.history.map((item, i) => (
-          <View key={item.at + ":" + i} style={s.card}>
-            <Text style={s.title}>
-              {item.char} · {fonts[item.face]}
-            </Text>
-            <Text style={s.body}>{new Date(item.at).toLocaleString()}</Text>
-            <View style={s.row}>
-              <Button label="再练" press={() => start(item)} />
-              <Button
-                soft
-                label="删除记录"
-                press={() =>
-                  Alert.alert("删除这次练习？", "不会删除收藏。", [
-                    { text: "取消" },
-                    {
-                      text: "删除",
-                      onPress: () =>
-                        save({
-                          ...book,
-                          history: book.history.filter((row) => row !== item),
-                        }),
-                    },
-                  ])
-                }
-              />
+        {book.history.map((item, i) => {
+          if (photosOnly && !item.photo) return null;
+          const previous = previousPhoto(book.history, i);
+          return (
+            <View key={item.photo ?? item.at + ":" + i} style={s.card}>
+              <Text style={s.title}>
+                {item.char} · {fonts[item.face]}
+              </Text>
+              <Text style={s.body}>{new Date(item.at).toLocaleString()}</Text>
+              {item.photo && (
+                <View style={s.row}>
+                  {previous && (
+                    <Photo
+                      key={previous.photo}
+                      item={previous}
+                      label="上一次"
+                    />
+                  )}
+                  <Photo item={item} label="本次作品" />
+                </View>
+              )}
+              <View style={s.row}>
+                <Button label="再练" press={() => start(item)} />
+                <Button
+                  soft
+                  label="删除记录"
+                  press={() =>
+                    Alert.alert(
+                      "删除这次练习？",
+                      item.photo
+                        ? "同时删除这份本机作品，保留独立草稿和相册原图。"
+                        : "不会删除收藏。",
+                      [
+                        { text: "取消" },
+                        {
+                          text: "删除",
+                          onPress: () => removeEntry(item),
+                        },
+                      ],
+                    )
+                  }
+                />
+              </View>
             </View>
-          </View>
-        ))}
+          );
+        })}
         <Button soft label="字体来源与许可" press={() => go("字体许可")} />
       </>
     ) : (
@@ -445,7 +588,7 @@ export default function Studio() {
             >
               <Text style={s.title}>‹ 返回习字</Text>
             </Pressable>
-            <Capture sample={current} />
+            <Capture sample={current} archive={archive} />
           </>
         ) : (
           <>

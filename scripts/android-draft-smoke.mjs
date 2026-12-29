@@ -237,6 +237,9 @@ async function exerciseDraft() {
       row["content-desc"] === "显示米字格辅助线" && row.checked === "true",
   );
   capture("grid");
+  tap(await control("保存「山」到我的作品", true));
+  await control("已保存到「我的」");
+  tap(await control("知道了"));
   tap(await control("对照「山」", true));
   await control("与示范字对比", true);
   await control("马善政体示范：山", true);
@@ -288,6 +291,18 @@ async function exerciseDraft() {
   tap(await control("放弃草稿"));
   await control("拍摄单字");
   restart();
+  tap(await control("我的"));
+  tap(await control("我的作品"));
+  await control("本次作品：山", true);
+  capture("album");
+  tap(await control("删除记录", true));
+  tap(await control("删除"));
+  await control(
+    "选好范字，在「习字 → 拍字对比」裁切后，点保存即可在这里复盘。",
+  );
+  restart();
+  tap(await control("我的"));
+  await control("练习记录 · 1");
   await openCapture();
   await control("拍摄单字");
   await delay(1500);

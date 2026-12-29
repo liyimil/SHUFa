@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { lookup, restore, same, lessons } from "../src/study";
+import {
+  lookup,
+  restore,
+  same,
+  lessons,
+  previousPhoto,
+  photoName,
+} from "../src/study";
 import { coverage } from "../src/study-fonts";
 
 it("offers only single characters covered by both offline fonts", () => {
@@ -9,6 +16,48 @@ it("offers only single characters covered by both offline fonts", () => {
     for (const c of lesson.text) assert.equal(lookup(" " + c), c);
   for (const input of ["", "永远", "A", "𠮷"])
     assert.equal(lookup(input), null);
+});
+it("pairs photos across styles only for the same character, skipping paper-only entries", () => {
+  const book = restore(
+    JSON.stringify({
+      saved: [],
+      history: [
+        { char: "山", face: 0, at: 4, photo: "latest.png" },
+        { char: "水", face: 0, at: 3, photo: "water.jpg" },
+        { char: "山", face: 0, at: 2 },
+        { char: "山", face: 1, at: 1, photo: "old.webp" },
+      ],
+    }),
+  );
+  assert.equal(previousPhoto(book.history, 0)?.photo, "old.webp");
+  assert.equal(previousPhoto(book.history, 1), undefined);
+  assert.equal(previousPhoto(book.history, 2), undefined);
+  book.history.pop();
+  assert.equal(previousPhoto(book.history, 0), undefined);
+});
+it("rejects shared image ownership and untrusted file locations", () => {
+  assert.equal(photoName("abc_123-x.jpg"), "study-abc_123-x.jpg");
+  for (const photo of [
+    "../draft",
+    "",
+    null,
+    "file:///secret",
+    "../x.jpg",
+    123,
+  ]) {
+    assert.throws(() =>
+      restore(
+        JSON.stringify({
+          saved: [],
+          history: [{ char: "山", face: 0, at: 1, photo }],
+        }),
+      ),
+    );
+  }
+  const item = { char: "山", face: 0, at: 1, photo: "shared.png" };
+  assert.throws(() =>
+    restore(JSON.stringify({ saved: [], history: [item, item] })),
+  );
 });
 it("restores independent styles, history and current selection", () => {
   const sample = { char: "永", face: 0 } as const;
