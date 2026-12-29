@@ -110,6 +110,10 @@ export class UploadService {
       });
     }
     if (upload.status === "DELETED") {
+      // A PUT started before cancellation can still finish after the first cleanup.
+      if (upload.cancelledBeforeCompletion) {
+        await this.objectStorage.deletePrivateObject(upload.objectKey);
+      }
       return { artworkId: upload.artworkId, status: "DELETED", uploadId };
     }
     if (!["PENDING_UPLOAD", "DELETION_PENDING"].includes(upload.status)) {

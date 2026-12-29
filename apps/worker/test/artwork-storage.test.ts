@@ -6,7 +6,10 @@ import {
   ListObjectVersionsCommand,
   type S3Client,
 } from "@aws-sdk/client-s3";
-import { deleteArtworkOriginal } from "@calligraphy/artwork-storage";
+import {
+  deleteArtworkOriginal,
+  inspectDeletedOriginal,
+} from "@calligraphy/artwork-storage";
 
 const id = "a5a04cf0-1234-4321-abcd-123456789abc";
 const Key = "users/" + id + "/artworks/" + id + "/original.jpg";
@@ -52,6 +55,19 @@ function fixture(Status: string | undefined) {
   } as unknown as S3Client;
   return { client, writes, data };
 }
+
+it("audits exact deleted keys without reading bytes or mutating storage", async () => {
+  const { client, writes } = fixture("Enabled");
+  await assert.rejects(
+    inspectDeletedOriginal(client, "private", Key, "other"),
+    /owner/,
+  );
+  assert.deepEqual(await inspectDeletedOriginal(client, "private", Key, id), {
+    dataVersions: 2,
+    live: true,
+  });
+  assert.deepEqual(writes, []);
+});
 
 it("requires approval and restricts version purge to the exact user original", async () => {
   const { client, writes } = fixture("Enabled");

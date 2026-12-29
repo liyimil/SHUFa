@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { inspectDeletedOriginal } from "@calligraphy/artwork-storage";
 import { execFileSync } from "node:child_process";
 import dotenv from "dotenv";
 import path from "node:path";
@@ -7,6 +8,7 @@ const __dirname = import.meta.dirname;
 dotenv.config({ path: path.resolve(__dirname, "../../../.env") });
 
 import {
+  DeleteObjectCommand,
   HeadObjectCommand,
   S3Client,
   PutObjectCommand,
@@ -225,6 +227,39 @@ async function testArtworkAnalysis(
 
     if (cancelBeforeCompletion) {
       for (let attempt = 0; attempt < 2; attempt++) {
+        if (attempt === 1) {
+          assert.equal(
+            (
+              await inspectDeletedOriginal(
+                S3,
+                PRIVATE_BUCKET,
+                objectKey,
+                userId,
+              )
+            ).dataVersions,
+            0,
+          );
+          // Simulate a delayed write to this generated fixture only.
+          await S3.send(
+            new PutObjectCommand({
+              Bucket: PRIVATE_BUCKET,
+              Key: objectKey,
+              Body: imageBytes,
+              ContentType: "image/jpeg",
+            }),
+          );
+          assert.equal(
+            (
+              await inspectDeletedOriginal(
+                S3,
+                PRIVATE_BUCKET,
+                objectKey,
+                userId,
+              )
+            ).live,
+            true,
+          );
+        }
         const response = await fetch(`${API_BASE}/uploads/${uploadId}/cancel`, {
           method: "POST",
           headers: { Authorization: `Bearer ${accessToken}` },
@@ -590,7 +625,11 @@ async function testGlyphCrop() {
       data: { validUntil: new Date(Date.now() - 60000) },
     });
     assert.equal((await fetch(imageUrl)).status, 404);
-    await new S3ObjectStorage().deletePrivateObject(outputKey);
+    // This generated crop is not a user upload. Keep the user deletion guard intact.
+    assert.equal(outputKey, `content/glyphs/${glyph.id}/glyph.webp`);
+    await S3.send(
+      new DeleteObjectCommand({ Bucket: PRIVATE_BUCKET, Key: outputKey }),
+    );
     log(
       "Private crop gated by publication, checksum and current rights",
       "PASS",

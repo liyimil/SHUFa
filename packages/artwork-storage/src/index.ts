@@ -53,6 +53,19 @@ async function versions(client: S3Client, Bucket: string, Key: string) {
   }
 }
 
+/** Read-only inspection, including versions hidden behind a deletion marker. */
+export async function inspectDeletedOriginal(
+  client: S3Client,
+  Bucket: string,
+  Key: string,
+  userId: string,
+) {
+  if (!original.test(Key) || Key.split("/")[1] !== userId)
+    throw new Error("Unexpected artwork owner or key");
+  const { ids, live } = await versions(client, Bucket, Key);
+  return { dataVersions: ids.size, live };
+}
+
 /** For claimed upload cancellations and scheduled deletions. Keep tombstones. */
 export async function deleteArtworkOriginal(
   client: S3Client,

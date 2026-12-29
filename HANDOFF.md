@@ -1,5 +1,7 @@
 # AI 辅助书法学习产品：完整 AI 交接文档
 
+> 安卓离线包 build/android-preview/52323169824/calligraphy-preview.apk（f0ee997；SHA-256 D765DFCBE65A210B59E6F4BE9C43A153D753EE63548A25294EE0AC21072601DB）含拍摄对照图入口，模拟器已通过相册换图取消、替换和重启检查，未验收真机相机。取消上传重试可再次清理迟到对象；未重试的历史记录可用 scripts/audit-deleted-artworks.mjs 只读复查，详见运维手册。
+
 > API 取消上传、拒收图片与 Worker 现共用 packages/artwork-storage。两服务都需要 GetBucketVersioning 和 ListBucketVersions；API 的 UPLOAD_VERSION_PURGE 与 Worker 的 ARTWORK_VERSION_PURGE 分开审批，均默认关闭。单独启动前先执行 `pnpm --filter @calligraphy/artwork-storage --filter @calligraphy/observability build`。仍需核查签名有效期内迟到写入。
 
 > 用户作品删除 Worker 新增桶版本状态查询和版本列举要求。版本桶永久删除开关 ARTWORK_VERSION_PURGE 默认 disabled，未获批准不得开启；残留版本不能回调完成。见 infrastructure/OPERATIONS.md「用户作品延迟物理删除」。未运行生产删除或迁移。

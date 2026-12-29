@@ -155,8 +155,10 @@ export class PrismaUploadRepository implements UploadRepository {
     const session = await this.prisma.uploadSession.findFirst({
       where: { id: uploadId, artwork: { userId } },
       select: {
+        completedAt: true,
         artwork: {
           select: {
+            deletionTask: { select: { id: true } },
             height: true,
             id: true,
             mimeType: true,
@@ -176,6 +178,10 @@ export class PrismaUploadRepository implements UploadRepository {
     }
 
     return {
+      cancelledBeforeCompletion:
+        session.completedAt === null &&
+        session.artwork.deletionTask === null &&
+        session.artwork.status === "DELETED",
       artworkId: session.artwork.id,
       expiresAt: session.expiresAt,
       height: session.artwork.height,

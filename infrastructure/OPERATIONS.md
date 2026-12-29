@@ -94,7 +94,9 @@ Worker 处理已排期的用户删除任务时，需要私有桶 GetBucketVersio
 
 取消上传和拒收无效图片时，API 也要查询版本状态、列举版本并复查清理结果。API 的 UPLOAD_VERSION_PURGE 默认 disabled，独立于 Worker；版本桶需单独审批并授权后才可设为 approved。清理失败时保持 DELETION_PENDING，修复权限后可重试取消，不能通过上传取消流程接管已完成上传或已有正式删除任务的作品。
 
-上述流程不覆盖已完成的历史任务、备份和跨区副本；需另核查过期签名上传、并发迟到写入和生命周期规则。勿在清理中切换桶版本策略。隔离演练 `pnpm recovery:local` 只在临时桶使用合成对象，重复清理后检查同前缀文件未被误删。
+取消不会使已签发的 PUT 地址立即失效。仅针对未完成且没有正式删除任务的已取消上传，重复取消会再次清理精确键，处理迟到写入。没有重试时不能假定对象已消失。勿在清理中切换桶版本策略。隔离演练 `pnpm recovery:local` 只在临时桶使用合成对象，重复清理后检查同前缀文件未被误删。
+
+只读核查：构建 artwork-storage 包并生成 Prisma 客户端后，在受控环境执行 `pnpm --filter @calligraphy/api exec tsx scripts/audit-deleted-artworks.mjs`。配置只读 DATABASE_URL、S3_ENDPOINT、两个桶名和私有桶 ListBucketVersions 权限。逐条核对 DELETED 记录的用户与原图键，报告当前可见对象数 live、仅有历史版本的对象数 hiddenOnly、残留版本数 dataVersions 和签名期限尚未过去的记录数 unexpired。仅异常对象输出 artworkId 和版本统计，限制报告访问。退出码 1 表示有残留、上传期限未过或清单为空；2 表示检查不完整。应在签名及在途上传结束后定期重新检查，按受控流程复核异常；0 仅代表此次非空检查未发现问题，不覆盖后续写入、备份或跨区副本。工具不下载或删除图片。
 
 ## 日志与告警
 

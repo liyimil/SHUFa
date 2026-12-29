@@ -3,6 +3,7 @@ import type { ArtworkMimeType } from "./upload.types.js";
 export const UPLOAD_REPOSITORY = Symbol("UPLOAD_REPOSITORY");
 
 export interface PendingUploadRecord {
+  cancelledBeforeCompletion?: boolean;
   artworkId: string;
   expiresAt: Date;
   height: number;
