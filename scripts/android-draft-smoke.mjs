@@ -162,6 +162,98 @@ async function checkReview(name, rotated) {
   );
 }
 
+async function registerFixture(name, original) {
+  // Register the synthetic image through MediaStore. A successful adb push
+  // and scan broadcast alone do not imply that the picker can query it.
+
+  const insert = adb(
+    "shell",
+    "content",
+    "insert",
+    "--uri",
+    images,
+    "--bind",
+    "_display_name:s:" + name,
+    "--bind",
+    "mime_type:s:image/png",
+    "--bind",
+    "relative_path:s:Pictures/",
+    "--bind",
+    "is_pending:i:1",
+  ).toString();
+  assert.doesNotMatch(insert, /Error|Exception/);
+  const pending = adb(
+    "shell",
+    "content",
+    "query",
+    "--uri",
+    images + "?includePending=1",
+    "--projection",
+    "_id:_display_name",
+  ).toString();
+  const id = pending
+    .split("\n")
+    .find((line) => line.includes("_display_name=" + name))
+    ?.match(/_id=(\d+)/)?.[1];
+  assert.ok(id, "MediaStore did not register the pending fixture: " + pending);
+  const uri = images + "/" + id;
+
+  execFileSync(
+    "adb",
+    ["-s", "emulator-5554", "shell", "-T", "content", "write", "--uri", uri],
+    { input: original, timeout: 20000 },
+  );
+  adb("shell", "content", "update", "--uri", uri, "--bind", "is_pending:i:0");
+  const readOriginal = () => adb("exec-out", "content", "read", "--uri", uri);
+  assert.ok(
+    readOriginal().equals(original),
+    "MediaStore fixture bytes changed",
+  );
+  let details;
+  for (let i = 0; i < 20; i++) {
+    details = adb(
+      "shell",
+      "content",
+      "query",
+      "--uri",
+      uri,
+      "--projection",
+      "is_pending:width:height",
+    ).toString();
+    if (
+      details.includes("is_pending=0") &&
+      details.includes("width=1000") &&
+      details.includes("height=800")
+    )
+      break;
+    await delay(500);
+  }
+  assert.match(details, /is_pending=0.*width=1000.*height=800/);
+
+  return readOriginal;
+}
+
+async function printedWater() {
+  const glyph = await sharp({
+    text: {
+      text: "水",
+      font: "Ma Shan Zheng 320",
+      fontfile:
+        "apps/mobile/node_modules/@expo-google-fonts/ma-shan-zheng/400Regular/MaShanZheng_400Regular.ttf",
+      rgba: true,
+    },
+  })
+    .resize(460, 460, { fit: "contain", background: "#ffffff" })
+    .png()
+    .toBuffer();
+  return sharp({
+    create: { width: 1000, height: 800, channels: 3, background: "#ffffff" },
+  })
+    .composite([{ input: glyph }])
+    .png()
+    .toBuffer();
+}
+
 async function exerciseDraft() {
   tap(await control("看梁启超对联书法", true));
   await checkInk("liang", await control("原帖选字永"));
@@ -266,72 +358,8 @@ async function exerciseDraft() {
     ])
     .png()
     .toFile(fixture);
-  // Register the synthetic image through MediaStore. A successful adb push
-  // and scan broadcast alone do not imply that the picker can query it.
-  const name = "crop-probe.png";
-  const insert = adb(
-    "shell",
-    "content",
-    "insert",
-    "--uri",
-    images,
-    "--bind",
-    "_display_name:s:" + name,
-    "--bind",
-    "mime_type:s:image/png",
-    "--bind",
-    "relative_path:s:Pictures/",
-    "--bind",
-    "is_pending:i:1",
-  ).toString();
-  assert.doesNotMatch(insert, /Error|Exception/);
-  const pending = adb(
-    "shell",
-    "content",
-    "query",
-    "--uri",
-    images + "?includePending=1",
-    "--projection",
-    "_id:_display_name",
-  ).toString();
-  const id = pending
-    .split("\n")
-    .find((line) => line.includes("_display_name=" + name))
-    ?.match(/_id=(\d+)/)?.[1];
-  assert.ok(id, "MediaStore did not register the pending fixture: " + pending);
-  const uri = images + "/" + id;
   const original = readFileSync(fixture);
-  execFileSync(
-    "adb",
-    ["-s", "emulator-5554", "shell", "-T", "content", "write", "--uri", uri],
-    { input: original, timeout: 20000 },
-  );
-  adb("shell", "content", "update", "--uri", uri, "--bind", "is_pending:i:0");
-  const readOriginal = () => adb("exec-out", "content", "read", "--uri", uri);
-  assert.ok(
-    readOriginal().equals(original),
-    "MediaStore fixture bytes changed",
-  );
-  let details;
-  for (let i = 0; i < 20; i++) {
-    details = adb(
-      "shell",
-      "content",
-      "query",
-      "--uri",
-      uri,
-      "--projection",
-      "is_pending:width:height",
-    ).toString();
-    if (
-      details.includes("is_pending=0") &&
-      details.includes("width=1000") &&
-      details.includes("height=800")
-    )
-      break;
-    await delay(500);
-  }
-  assert.match(details, /is_pending=0.*width=1000.*height=800/);
+  const readOriginal = await registerFixture("crop-probe.png", original);
   tap(await control("从相册选择"));
   const findThumbnail = () =>
     find(
@@ -484,6 +512,35 @@ async function exerciseDraft() {
     true,
   );
   capture("reference-restored");
+  // Font-rendered input verifies the native integration, not handwriting accuracy.
+  const water = await printedWater();
+  const readWater = await registerFixture("printed-water.png", water);
+  restart();
+  await openCapture();
+  tap(await control("从相册选择", true));
+  tap(await findThumbnail());
+  tap(await control("确认裁切", true));
+  await control("保存「永」到我的作品", true);
+  tap(await control("更换范字", true));
+  tap(await control("本机识字 · 仅供参考"));
+  const candidate = await control("可能是「水」。点此查字，或在下方手动改字。");
+  capture("ocr-water");
+  tap(candidate);
+  await control("草稿选用宋理宗《王維詩》水");
+  tap(await control("草稿选用文徵明《赐锦诗》水"));
+  tap(await control("对照「水」", true));
+  tap(await control("本机测量 · 对照原帖宽高", true));
+  await find(
+    "measured printed water against Wen",
+    (row) =>
+      row.package === app &&
+      [row.text, row["content-desc"]].some(
+        (v) => v?.includes("墨迹宽 ÷ 高：本次") && v.includes("原帖 0.98"),
+      ),
+    true,
+  );
+  capture("measured-water");
+  assert.ok(readWater().equals(water));
   assert.ok(readOriginal().equals(original));
   console.log(
     "PASS: rotated crop, grid, comparison, reset, cancelled and confirmed replacement, cold restart, discard and original preservation",
