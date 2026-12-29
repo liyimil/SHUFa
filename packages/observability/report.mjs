@@ -32,6 +32,7 @@ const jobs = Object.fromEntries(
 );
 const recognition = { available: 0, degraded: 0, failed: 0 };
 const uploads = { completedRequests: 0, failed: 0 };
+const cancellationSweep = { checked: 0, removed: 0, failed: 0 };
 let ignored = 0,
   invalid = 0,
   events = 0,
@@ -82,6 +83,19 @@ function record(row) {
       else if (row.recognitionStatus === "DEGRADED") recognition.degraded++;
       else invalid++;
     }
+  } else if (event === "cancelled_upload_sweep") {
+    if (
+      ![row.checked, row.removed, row.failed].every(
+        (value) => validMs(value) && value <= 100,
+      ) ||
+      row.removed > row.checked
+    ) {
+      invalid++;
+      return;
+    }
+    cancellationSweep.checked += row.checked;
+    cancellationSweep.removed += row.removed;
+    cancellationSweep.failed += row.failed;
   } else if (event === "queue_producer_error") queueErrors++;
   else if (event === "practice_analysis_enqueue_failed") enqueueFailures++;
   else {
@@ -144,6 +158,7 @@ for (const [name, queue] of Object.entries(jobs)) {
 if (queueErrors) alerts.push("queue_producer_error");
 if (enqueueFailures) alerts.push("practice_analysis_enqueue_failed");
 if (uploads.failed) alerts.push("upload_completion_failed");
+if (cancellationSweep.failed) alerts.push("cancelled_upload_sweep_failed");
 if (recognition.failed) alerts.push("recognition_failed");
 const trials = recognition.available + recognition.degraded;
 if (trials >= 10 && recognition.degraded / trials >= 0.5)
@@ -155,6 +170,7 @@ console.log(
     invalid,
     services,
     uploads,
+    cancellationSweep,
     recognition,
     queueErrors,
     enqueueFailures,

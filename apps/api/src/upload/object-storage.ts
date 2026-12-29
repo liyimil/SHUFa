@@ -1,4 +1,7 @@
-import { deleteArtworkOriginal } from "@calligraphy/artwork-storage";
+import {
+  deleteArtworkOriginal,
+  inspectDeletedOriginal,
+} from "@calligraphy/artwork-storage";
 import {
   DeleteObjectCommand,
   GetObjectCommand,
@@ -63,6 +66,20 @@ export class S3ObjectStorage implements ObjectStorage {
   private readonly publicBucket =
     process.env.S3_BUCKET_PUBLIC ?? "calligraphy-public";
   private readonly client = createS3Client();
+
+  async reconcileCancelledOriginal(objectKey: string, userId: string) {
+    if (this.bucket === this.publicBucket)
+      throw new Error("Private bucket required");
+    const result = await inspectDeletedOriginal(
+      this.client,
+      this.bucket,
+      objectKey,
+      userId,
+    );
+    if (!result.dataVersions) return false;
+    await this.deletePrivateObject(objectKey);
+    return true;
+  }
 
   createUploadUrl(input: {
     expiresInSeconds: number;

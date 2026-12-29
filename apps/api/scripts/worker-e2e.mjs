@@ -17,6 +17,7 @@ import { PrismaClient } from "../src/generated/prisma/client.js";
 import { resolvePublishedCharacter } from "../src/catalog/prisma-catalog.repository.js";
 import { PrismaPracticeRepository } from "../src/practice/prisma-practice.repository.js";
 import { S3ObjectStorage } from "../src/upload/object-storage.js";
+import { CancelledUploadSweep } from "../src/upload/cancelled-upload-sweep.js";
 import { PrismaPrivacyRepository } from "../src/privacy/prisma-privacy.repository.js";
 import { PrismaInsightsRepository } from "../src/insights/prisma-insights.repository.js";
 import { PrismaFeedbackRepository } from "../src/feedback/prisma-feedback.repository.js";
@@ -288,6 +289,52 @@ async function testArtworkAnalysis(
       });
       log(
         "Cancelled upload retry removed private original without creating a scheduled deletion",
+        "PASS",
+      );
+      // Scope the sweep to this generated fixture even when run against a shared dev database.
+      const sweep = new CancelledUploadSweep(
+        {
+          uploadSession: {
+            findMany: ({ where, ...options }) =>
+              prisma.uploadSession.findMany({
+                ...options,
+                where: { AND: [where, { id: uploadId, artworkId, objectKey }] },
+              }),
+          },
+        },
+        new S3ObjectStorage(),
+      );
+      await S3.send(
+        new PutObjectCommand({
+          Bucket: PRIVATE_BUCKET,
+          Key: objectKey,
+          Body: imageBytes,
+          ContentType: "image/jpeg",
+        }),
+      );
+      const expiry = Date.parse(upload.expiresAt);
+      assert.deepEqual(await sweep.runBatch(new Date(expiry)), {
+        checked: 0,
+        removed: 0,
+        failed: 0,
+      });
+      assert.deepEqual(await sweep.runBatch(new Date(expiry + 301000)), {
+        checked: 1,
+        removed: 1,
+        failed: 0,
+      });
+      assert.deepEqual(await sweep.runBatch(new Date(expiry + 302000)), {
+        checked: 1,
+        removed: 0,
+        failed: 0,
+      });
+      assert.equal(
+        (await inspectDeletedOriginal(S3, PRIVATE_BUCKET, objectKey, userId))
+          .dataVersions,
+        0,
+      );
+      log(
+        "Cancelled upload sweep removed late fixture after grace period",
         "PASS",
       );
       return;

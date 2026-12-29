@@ -19,6 +19,26 @@ function report(rows, exit) {
   assert.doesNotMatch(run.stdout + run.stderr, /private-secret/);
   return JSON.parse(run.stdout);
 }
+test("counts late upload cleanup and alerts on failures without logging identifiers", () => {
+  const event = "cancelled_upload_sweep";
+  const data = report(
+    [
+      { event, checked: 2, removed: 1, failed: 0 },
+      { event, checked: 1, removed: 0, failed: 1, error: "private-secret" },
+    ],
+    1,
+  );
+  assert.deepEqual(data.cancellationSweep, {
+    checked: 3,
+    removed: 1,
+    failed: 1,
+  });
+  assert.deepEqual(data.alerts, ["cancelled_upload_sweep_failed"]);
+  assert.equal(
+    report([{ event, checked: 0, removed: 1, failed: 0 }], 2).invalid,
+    1,
+  );
+});
 const request = {
   event: "http_request_completed",
   method: "POST",

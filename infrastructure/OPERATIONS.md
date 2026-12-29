@@ -98,6 +98,12 @@ Worker 处理已排期的用户删除任务时，需要私有桶 GetBucketVersio
 
 只读核查：构建 artwork-storage 包并生成 Prisma 客户端后，在受控环境执行 `pnpm --filter @calligraphy/api exec tsx scripts/audit-deleted-artworks.mjs`。配置只读 DATABASE_URL、S3_ENDPOINT、两个桶名和私有桶 ListBucketVersions 权限。逐条核对 DELETED 记录的用户与原图键，报告当前可见对象数 live、仅有历史版本的对象数 hiddenOnly、残留版本数 dataVersions 和签名期限尚未过去的记录数 unexpired。仅异常对象输出 artworkId 和版本统计，限制报告访问。退出码 1 表示有残留、上传期限未过或清单为空；2 表示检查不完整。应在签名及在途上传结束后定期重新检查，按受控流程复核异常；0 仅代表此次非空检查未发现问题，不覆盖后续写入、备份或跨区副本。工具不下载或删除图片。
 
+### 取消后的迟到图片复查
+
+默认不开启自动清理。先运行上面的只读核查，确认环境、数据库、私有桶和清理授权一一对应，再在单个常驻 API 实例设 CANCELLED_UPLOAD_SWEEP=enabled 并重启。不要在多个实例同时启用。它只处理已标记 DELETED、上传未完成、没有正式删除任务且签名过期至少五分钟的记录。上传键须与原图键、用户 ID 一致。每五分钟按会话 ID 检查最多 100 条，上一批未结束时跳过本轮，扫完后循环，重启时从头扫描。检查只列举版本，不下载图片；有残留时才按原取消授权清理。版本桶仍须独立审批 UPLOAD_VERSION_PURGE。禁用后重启停止后续扫描，不能撤回已完成的删除。
+
+查看 cancelled_upload_sweep 的 checked / removed / failed 汇总，failed 非零会触发 ops:report 的 cancelled_upload_sweep_failed。先排查桶权限、对象锁、数据库连接及对象归属，再用只读核查定位记录。失败条目下一轮全量扫描重试。按历史记录总量预估完整轮询周期及列举费用，频繁重启可能造成尾部记录等待；本机制不保证固定删除时限，也不处理未完成首次清理的 DELETION_PENDING 或遗弃的 PENDING_UPLOAD。
+
 ## 日志与告警
 
 在仓库根目录运行 `Get-Content -Encoding utf8 window.ndjson | node packages/observability/report.mjs`（Linux：`node packages/observability/report.mjs < window.ndjson`）。只把受控时间窗口内的 API、Worker、AI 应用 JSON 日志逐行传入，排除容器前缀、Uvicorn 访问日志和启动文本。每次最多十万条，建议由采集器按五分钟切窗，先校验日志来源、大小及服务心跳。输出一行聚合 JSON，不回显原文、ID、异常或路径。退出 0 表示已识别数据未触发规则，1 表示告警，2 表示无可用记录、数据损坏或窗口过大。未知事件计入 ignored；单服务缺失不会自动判为断流，不能以空指标证明健康。

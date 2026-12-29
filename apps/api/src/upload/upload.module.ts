@@ -9,12 +9,14 @@ import { PrismaUploadRepository } from "./prisma-upload.repository.js";
 import { UploadController } from "./upload.controller.js";
 import { UPLOAD_REPOSITORY } from "./upload.repository.js";
 import { UploadService } from "./upload.service.js";
+import { CancelledUploadSweep } from "./cancelled-upload-sweep.js";
 
 @Module({
   controllers: [UploadController],
   exports: [OBJECT_STORAGE, UPLOAD_REPOSITORY, UploadService],
   imports: [AnalysisModule, DatabaseModule, IdentityModule, PrivacyModule],
   providers: [
+    CancelledUploadSweep,
     UploadService,
     { provide: UPLOAD_REPOSITORY, useClass: PrismaUploadRepository },
     { provide: OBJECT_STORAGE, useClass: S3ObjectStorage },
