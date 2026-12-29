@@ -29,7 +29,7 @@ overrides:
   '@hono/node-server@1.19.11': 2.1.6
   '@xmldom/xmldom@0.8': 0.8.15
   '@xmldom/xmldom@0.9': 0.9.12
-  node-forge@1: 1.4.4
+  node-forge@1: 1.5.0
   multer@2: 2.5.0
   fast-uri@3: 3.1.9
   brace-expansion: 5.0.12
@@ -3947,8 +3947,8 @@ packages:
     resolution: {integrity: sha512-AGK2yQKIjRuqnc6VkX2Xj5d+QW8xZ87pa1UK6yA6ouUyuxfHuMP6umE5QK7UmTeOAymo+Zx1Fxiuw9rVx8taHQ==}
     deprecated: This package is no longer needed on supported Node.js versions. Node.js 16+ includes AbortController and AbortSignal as built-in globals. All Node.js versions requiring this polyfill are end-of-life. Use the built-in globals instead.
 
-  node-forge@1.4.4:
-    resolution: {integrity: sha512-T6VRRpF3+czIGcXW/LOeoD7Ej28d8CF1UMEAbJyJRUtYMvyXAgxUPW2kbUibumvV9LiUQAznJOFyeYclzSJMMg==}
+  node-forge@1.5.0:
+    resolution: {integrity: sha512-tgu4P1sZf7VLoFb6MYApMTG1R2wEItBN7GFtY180fgwO7ePGH7yIzRK97YsRiRJJZZTwEFOHnz+naCvz8DJgMQ==}
     engines: {node: '>= 6.13.0'}
 
   node-gyp-build-optional-packages@5.2.2:
@@ -5757,7 +5757,7 @@ snapshots:
       glob: 14.0.6
       lan-network: 0.2.1
       multitars: 1.0.0
-      node-forge: 1.4.4
+      node-forge: 1.5.0
       npm-package-arg: 11.0.3
       ora: 3.4.0
       picomatch: 4.0.5
@@ -5792,7 +5792,7 @@ snapshots:
 
   '@expo/code-signing-certificates@0.0.6':
     dependencies:
-      node-forge: 1.4.4
+      node-forge: 1.5.0
 
   '@expo/config-plugins@57.0.5(supports-color@10.2.2)(typescript@5.9.3)':
     dependencies:
@@ -9092,7 +9092,7 @@ snapshots:
 
   node-abort-controller@3.1.1: {}
 
-  node-forge@1.4.4: {}
+  node-forge@1.5.0: {}
 
   node-gyp-build-optional-packages@5.2.2:
     dependencies:
