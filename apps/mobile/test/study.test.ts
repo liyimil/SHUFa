@@ -9,6 +9,20 @@ import {
   photoName,
 } from "../src/study";
 import { coverage } from "../src/study-fonts";
+import { boxes, scrolls } from "../src/liang";
+it("keeps every museum viewport inside its source and restores the correct reference", () => {
+  for (const [char, box] of Object.entries(boxes)) {
+    assert.equal(lookup(char), char);
+    assert.ok(box.x >= 0 && box.y >= 0 && box.size > 0);
+    assert.ok(box.x + box.size <= scrolls[box.axis].width);
+    assert.ok(box.y + box.size <= scrolls[box.axis].height);
+    const current = { char, face: 2 };
+    assert.deepEqual(
+      restore(JSON.stringify({ saved: [], history: [], current })).current,
+      current,
+    );
+  }
+});
 
 it("offers only single characters covered by both offline fonts", () => {
   assert.equal(new Set(coverage).size, 6763);
@@ -69,7 +83,12 @@ it("restores independent styles, history and current selection", () => {
   const restored = restore(JSON.stringify(book));
   assert.deepEqual(restored, book);
   assert.ok(!same(restored.current!, sample));
-  for (const current of [null, { char: "", face: 0 }, { ...sample, face: 2 }]) {
+  for (const current of [
+    null,
+    { char: "", face: 0 },
+    { char: "山", face: 2 },
+    { ...sample, face: 3 },
+  ]) {
     assert.throws(() => restore(JSON.stringify({ ...book, current })));
   }
 });

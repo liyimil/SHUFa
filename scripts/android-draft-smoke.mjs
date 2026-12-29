@@ -35,7 +35,11 @@ async function find(label, match, scroll = false) {
   let rows;
   for (let i = 0; i < 8; i++) {
     rows = screen();
-    const found = rows.find(match);
+    const found = rows.find((row) => {
+      if (!match(row)) return false;
+      const [left, top, right, bottom] = row.bounds.match(/-?\d+/g).map(Number);
+      return right > left && bottom > top;
+    });
     if (found) return found;
     if (scroll && i >= 1)
       adb("shell", "input", "swipe", "48", "1900", "48", "900", "400");
@@ -57,7 +61,7 @@ const control = (label, scroll = false) =>
   );
 
 function tap(row) {
-  const [left, top, right, bottom] = row.bounds.match(/\d+/g).map(Number);
+  const [left, top, right, bottom] = row.bounds.match(/-?\d+/g).map(Number);
   assert.ok(right > left && bottom > top);
   adb(
     "shell",
@@ -113,6 +117,16 @@ async function openCapture() {
 }
 
 async function exerciseDraft() {
+  tap(await control("看梁启超对联书法", true));
+  await control("原帖选字永");
+  await delay(650);
+  capture("liang");
+  tap(await control("原帖选字永"));
+  await control("临写原帖");
+  capture("liang-yong");
+  tap(await control("临写原帖"));
+  await control("梁启超《对联书法》 · 馆藏局部");
+  restart();
   tap(await control("字库"));
   tap(await control("查山"));
   tap(await control("查「山」的碑帖出处"));

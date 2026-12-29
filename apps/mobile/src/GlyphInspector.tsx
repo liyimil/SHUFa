@@ -15,6 +15,7 @@ import {
 } from "./comparison-transform";
 import { inspectTransform } from "./inspect-transform";
 import { families, fonts, type Sample } from "./study";
+import { LiangImage } from "./LiangImage";
 
 export function GlyphInspector({
   sample,
@@ -96,24 +97,39 @@ export function GlyphInspector({
               start.current = null;
             }}
           >
-            <Text
-              pointerEvents="none"
-              allowFontScaling={false}
-              style={{
-                color: "#252f2a",
-                fontFamily: families[sample.face],
-                fontSize: size * 0.83,
-                lineHeight: size,
-                includeFontPadding: false,
-                transform: [
-                  { translateX: pose.translateX },
-                  { translateY: pose.translateY },
-                  { scale: pose.scale },
-                ],
-              }}
-            >
-              {sample.char}
-            </Text>
+            {sample.face === 2 ? (
+              <View
+                pointerEvents="none"
+                style={{
+                  transform: [
+                    { translateX: pose.translateX },
+                    { translateY: pose.translateY },
+                    { scale: pose.scale },
+                  ],
+                }}
+              >
+                <LiangImage char={sample.char} size={size} />
+              </View>
+            ) : (
+              <Text
+                pointerEvents="none"
+                allowFontScaling={false}
+                style={{
+                  color: "#252f2a",
+                  fontFamily: families[sample.face],
+                  fontSize: size * 0.83,
+                  lineHeight: size,
+                  includeFontPadding: false,
+                  transform: [
+                    { translateX: pose.translateX },
+                    { translateY: pose.translateY },
+                    { scale: pose.scale },
+                  ],
+                }}
+              >
+                {sample.char}
+              </Text>
+            )}
           </View>
           <Text style={{ color: "#625949" }}>双指缩放，放大后拖动查看细节</Text>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>

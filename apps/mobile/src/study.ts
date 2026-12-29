@@ -1,8 +1,9 @@
 import { coverage } from "./study-fonts";
+import { liangBox } from "./liang";
 
-export const fonts = ["马善政体", "龙藏体"] as const;
-export const families = ["Ma", "Long"] as const;
-export type Sample = { char: string; face: 0 | 1 };
+export const fonts = ["马善政体", "龙藏体", "梁启超《对联书法》"] as const;
+export const families = ["Ma", "Long", undefined] as const;
+export type Sample = { char: string; face: 0 | 1 | 2 };
 export type Entry = Sample & { at: number; photo?: string };
 export function photoName(id: string) {
   if (
@@ -46,7 +47,7 @@ export function restore(raw: string): Notebook {
     s &&
     typeof s.char === "string" &&
     lookup(s.char) === s.char &&
-    (s.face === 0 || s.face === 1);
+    (s.face === 0 || s.face === 1 || (s.face === 2 && !!liangBox(s.char)));
   if (
     !book ||
     !Array.isArray(book.saved) ||

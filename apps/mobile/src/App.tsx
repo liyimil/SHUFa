@@ -116,6 +116,7 @@ import {
 } from "./practice-review";
 import { issueTargets } from "./issue-targets";
 import { families, fonts, type Sample } from "./study";
+import { LiangImage } from "./LiangImage";
 
 const accessTokenKey = "calligraphy-access-token";
 const identitySessionKey = "calligraphy-identity-session-v1";
@@ -435,7 +436,12 @@ function StudyReference({
         setSize(Math.min(layout.width, layout.height))
       }
     >
-      {size > 0 && (
+      {size > 0 && sample.face === 2 && (
+        <View style={{ transform: [{ scale }] }}>
+          <LiangImage char={sample.char} size={size} />
+        </View>
+      )}
+      {size > 0 && sample.face !== 2 && (
         <Text
           allowFontScaling={false}
           accessibilityLabel={fonts[sample.face] + "示范：" + sample.char}
@@ -2894,17 +2900,21 @@ export default function App({
           </View>
         ) : (
           <View style={styles.guideCard}>
-            <Text
-              style={[
-                styles.guideCharacter,
-                studyReference && {
-                  fontFamily: families[studyReference.face],
-                  fontWeight: "normal",
-                },
-              ]}
-            >
-              {studyReference?.char ?? "永"}
-            </Text>
+            {studyReference?.face === 2 ? (
+              <LiangImage char={studyReference.char} size={150} />
+            ) : (
+              <Text
+                style={[
+                  styles.guideCharacter,
+                  studyReference && {
+                    fontFamily: families[studyReference.face],
+                    fontWeight: "normal",
+                  },
+                ]}
+              >
+                {studyReference?.char ?? "永"}
+              </Text>
+            )}
             <Text style={styles.caption}>
               让字迹完整出现在方框内，四周保留少量纸面。
             </Text>
@@ -3401,7 +3411,9 @@ export default function App({
             {studyReference && (
               <Text style={styles.helperText}>
                 「{studyReference.char}」 · {fonts[studyReference.face]}
-                字体示范，非碑帖原迹。叠加时红色为示范字。
+                {studyReference.face === 2
+                  ? " · 馆藏局部，叠加时可调节原帖透明度。"
+                  : "字体示范，非碑帖原迹。叠加时红色为示范字。"}
               </Text>
             )}
             <View style={styles.modeRow}>
