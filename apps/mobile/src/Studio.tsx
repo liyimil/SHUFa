@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Alert,
   BackHandler,
@@ -42,6 +42,7 @@ import { images, LiangImage } from "./LiangImage";
 import {
   works,
   mastersFor,
+  museumFaces,
   scrolls,
   type MuseumFace,
   type Axis,
@@ -201,6 +202,7 @@ export default function Studio() {
   const [author, setAuthor] = useState("");
   const [needle, setNeedle] = useState("");
   const [focus, setFocus] = useState("");
+  const content = useRef<ScrollView>(null);
   const [sourceFace, setSourceFace] = useState<MuseumFace>(2);
   function viewScroll(c = "", face: Sample["face"] = 2) {
     setSourceFace(face === 3 || face === 4 ? face : 2);
@@ -208,6 +210,14 @@ export default function Studio() {
     go("原帖欣赏");
   }
   const masters = mastersFor(char);
+  const offline = needle ? mastersFor(needle) : museumFaces;
+  const online = matchingWorks(needle, "");
+  const visibleOffline = offline.filter(
+    (face) => !author || fonts[face].startsWith(author + "《"),
+  );
+  const visibleOnline = author
+    ? online.filter((work) => work.author === author)
+    : online;
   const axes: Axis[] = sourceFace === 2 ? [1, 2] : [sourceFace];
   const featured = (
     <>
@@ -366,6 +376,7 @@ export default function Studio() {
     return () => listener.remove();
   }, [stack.length]);
   function search(value: string) {
+    if (page === "字库") content.current?.scrollTo({ y: 0, animated: false });
     const result = lookup(value);
     if (!result && matchingWorks(value.trim(), "").length && value.trim()) {
       browse(value.trim());
@@ -654,18 +665,17 @@ export default function Studio() {
       </>
     ) : page === "碑帖导览" ? (
       <>
-        {heading(needle ? "释文中有「" + needle + "」的作品" : "按书家看帖")}
-        <Text style={s.body}>
-          國立故宮博物院，台北 ·
-          依馆方释文整理。段号按句号分段，字序不含括注，不是图像坐标。原图请联网查看馆方页面。
-        </Text>
+        {heading(needle ? "收录「" + needle + "」的作品" : "按书家看帖")}
         {!!needle && (
           <Button label="查看全部碑帖" soft press={() => browse()} />
         )}
         <View style={s.row}>
           {[
             "",
-            ...new Set(matchingWorks(needle, "").map((work) => work.author)),
+            ...new Set([
+              ...offline.map((face) => fonts[face].split("《")[0]!),
+              ...online.map((work) => work.author),
+            ]),
           ].map((name) => (
             <Button
               key={name}
@@ -675,7 +685,45 @@ export default function Studio() {
             />
           ))}
         </View>
-        {matchingWorks(needle, author).map((work) => {
+        {!!visibleOffline.length && (
+          <>
+            {heading("离线原帖")}
+            <Text style={s.body}>点字查看写法，或打开全帖看原字位置。</Text>
+            {visibleOffline.map((face) => {
+              const chars = Object.keys(works[face]);
+              const example = needle || chars[0]!;
+              return (
+                <View key={face} style={s.card}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={"打开" + fonts[face]}
+                    style={s.row}
+                    onPress={() => viewScroll(needle, face)}
+                  >
+                    <LiangImage char={example} face={face} size={76} />
+                    <View style={{ flex: 1, gap: 6 }}>
+                      <Text style={s.title}>{fonts[face]}</Text>
+                      <Text style={s.body}>
+                        {chars.length} 个范字 · 看全帖 ›
+                      </Text>
+                    </View>
+                  </Pressable>
+                  {strip(chars.join(""))}
+                </View>
+              );
+            })}
+          </>
+        )}
+        {!!visibleOnline.length && (
+          <>
+            {heading("释文索引 · 原图需联网")}
+            <Text style={s.body}>
+              國立故宮博物院，台北 ·
+              依馆方释文整理。段号按句号分段，字序不含括注，不是图像坐标。
+            </Text>
+          </>
+        )}
+        {visibleOnline.map((work) => {
           const position = work.positions[needle]?.split(":");
           const examples = Object.keys(work.positions)
             .filter((c) => lookup(c))
@@ -934,7 +982,8 @@ export default function Studio() {
               </Text>
             </View>
             <ScrollView
-              key={page}
+              ref={content}
+              key={page === "碑帖导览" ? page + needle : page}
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={{
                 paddingHorizontal: 18,

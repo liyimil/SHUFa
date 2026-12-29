@@ -135,6 +135,15 @@ async function exerciseDraft() {
   await control("宋理宗《王維詩》 · 馆藏局部");
   restart();
   tap(await control("字库"));
+  tap(await control("浏览碑帖与书家"));
+  tap(await control("宋理宗"));
+  await control("打开宋理宗《王維詩》", true);
+  capture("offline-author");
+  tap(await control("打开宋理宗《王維詩》"));
+  await control("原帖选字水", true);
+  capture("song");
+  restart();
+  tap(await control("字库"));
   tap(await control("查山"));
   tap(await control("查「山」的碑帖出处"));
   tap(await control("黄庭坚"));
