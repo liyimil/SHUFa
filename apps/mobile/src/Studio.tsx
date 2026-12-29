@@ -39,11 +39,17 @@ import { fontLicense } from "./study-fonts";
 import { matchingWorks } from "./collection";
 import { GlyphInspector } from "./GlyphInspector";
 import { images, LiangImage } from "./LiangImage";
-import { boxes, liangBox, scrolls } from "./liang";
+import {
+  works,
+  mastersFor,
+  scrolls,
+  type MuseumFace,
+  type Axis,
+} from "./liang";
 
 const tabs = ["首页", "字库", "习字", "我的"] as const;
 type Page =
-  (typeof tabs)[number] | "拍字对比" | "字体许可" | "碑帖导览" | "对联书法";
+  (typeof tabs)[number] | "拍字对比" | "字体许可" | "碑帖导览" | "原帖欣赏";
 const ink = "#252f2a",
   red = "#a23624",
   paper = "#f8f5ee";
@@ -124,9 +130,9 @@ function Sheet({ sample, grid }: { sample: Sample; grid: string }) {
         onPress={() => setOpen(true)}
       >
         <View style={[s.sheet, { width: size, height: size }]}>
-          {sample.face === 2 && (
+          {sample.face >= 2 && (
             <View style={StyleSheet.absoluteFill}>
-              <LiangImage char={sample.char} size={size} />
+              <LiangImage face={sample.face} char={sample.char} size={size} />
             </View>
           )}
           {grid !== "无格" &&
@@ -146,7 +152,7 @@ function Sheet({ sample, grid }: { sample: Sample; grid: string }) {
                 }}
               />
             ))}
-          {sample.face !== 2 && (
+          {sample.face < 2 && (
             <Text
               allowFontScaling={false}
               style={{
@@ -195,24 +201,44 @@ export default function Studio() {
   const [author, setAuthor] = useState("");
   const [needle, setNeedle] = useState("");
   const [focus, setFocus] = useState("");
-  function viewScroll(c = "") {
+  const [sourceFace, setSourceFace] = useState<MuseumFace>(2);
+  function viewScroll(c = "", face: Sample["face"] = 2) {
+    setSourceFace(face === 3 || face === 4 ? face : 2);
     setFocus(c);
-    go("对联书法");
+    go("原帖欣赏");
   }
-  const master = liangBox(char);
+  const masters = mastersFor(char);
+  const axes: Axis[] = sourceFace === 2 ? [1, 2] : [sourceFace];
   const featured = (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="看梁启超对联书法"
-      onPress={() => viewScroll()}
-      style={[s.card, s.row]}
-    >
-      <LiangImage char="永" size={86} />
-      <View style={{ flex: 1, gap: 6 }}>
-        <Text style={s.title}>梁启超 · 对联书法</Text>
-        <Text style={s.body}>看全联，选字临写 ›</Text>
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="看梁启超对联书法"
+        onPress={() => viewScroll()}
+        style={[s.card, s.row]}
+      >
+        <LiangImage char="永" size={86} />
+        <View style={{ flex: 1, gap: 6 }}>
+          <Text style={s.title}>梁启超 · 对联书法</Text>
+          <Text style={s.body}>看全联，选字临写 ›</Text>
+        </View>
+      </Pressable>
+      <Button
+        soft
+        label="同字对照 · 文徵明与宋理宗的「水」"
+        press={() => search("水")}
+      />
+      <View style={s.row}>
+        {([3, 4] as const).map((face) => (
+          <Button
+            key={face}
+            soft
+            label={fonts[face]}
+            press={() => viewScroll("", face)}
+          />
+        ))}
       </View>
-    </Pressable>
+    </>
   );
   function browse(value = "") {
     setNeedle(value);
@@ -471,28 +497,52 @@ export default function Studio() {
         {!!hint && <Text style={{ color: red }}>{hint}</Text>}
         {char ? (
           <>
-            {master && (
-              <View style={s.card}>
-                <Text style={s.title}>梁启超《对联书法》</Text>
-                <Text style={s.body}>
-                  克利夫兰艺术博物馆 · {scrolls[master.axis].side}第{" "}
-                  {master.order} 字 · CC0
-                </Text>
-                <Sheet sample={{ char, face: 2 }} grid="无格" />
+            {masters.length > 1 && (
+              <>
+                {heading("「" + char + "」同字对照")}
                 <View style={s.row}>
-                  {favorite({ char, face: 2 })}
+                  {masters.map((face) => (
+                    <Pressable
+                      key={face}
+                      accessibilityRole="button"
+                      accessibilityLabel={"临写" + fonts[face] + char}
+                      style={{ flex: 1, alignItems: "center", gap: 6 }}
+                      onPress={() => start({ char, face })}
+                    >
+                      <LiangImage char={char} face={face} size={112} />
+                      <Text style={s.body}>
+                        {fonts[face].split("《")[0]} · 临写 ›
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </>
+            )}
+            {masters.map((face) => {
+              const master = works[face][char]!;
+              return (
+                <View key={face} style={s.card}>
+                  <Text style={s.title}>{fonts[face]}</Text>
+                  <Text style={s.body}>
+                    克利夫兰艺术博物馆 · {scrolls[master.axis].side}第{" "}
+                    {master.order} 字 · CC0
+                  </Text>
+                  <Sheet sample={{ char, face }} grid="无格" />
+                  <View style={s.row}>
+                    {favorite({ char, face })}
+                    <Button
+                      label="临写原帖"
+                      press={() => start({ char, face })}
+                    />
+                  </View>
                   <Button
-                    label="临写原帖"
-                    press={() => start({ char, face: 2 })}
+                    soft
+                    label="查看原帖位置"
+                    press={() => viewScroll(char, face)}
                   />
                 </View>
-                <Button
-                  soft
-                  label="查看原帖位置"
-                  press={() => viewScroll(char)}
-                />
-              </View>
-            )}
+              );
+            })}
             {heading("「" + char + "」的两种字体")}
             <Text style={s.body}>开源字体示范 · 非碑帖原迹</Text>
             {!!matchingWorks(char, "").length && (
@@ -531,14 +581,21 @@ export default function Studio() {
         )}
         <Button soft label="字体来源与许可" press={() => go("字体许可")} />
       </>
-    ) : page === "对联书法" ? (
+    ) : page === "原帖欣赏" ? (
       <>
-        {heading("梁启超 · 对联书法")}
+        {heading(sourceFace === 2 ? "梁启超 · 对联书法" : fonts[sourceFace])}
         <Text style={s.body}>
-          纸本墨书，1911 年后。由右向左看，点选框中的字即可临写。
+          {sourceFace === 2
+            ? "纸本墨书，1911 年后。"
+            : sourceFace === 3
+              ? "约 1525 年，作品名为简称。"
+              : "1256 年。行到水窮處，坐看雲起時。"}
+          点选框中的字，查看写法。
         </Text>
+        {sourceFace !== 2 && strip(Object.keys(works[sourceFace]).join(""))}
+        <Text style={s.body}>从右向左，自上而下读帖。</Text>
         <View style={{ flexDirection: "row", gap: 6 }}>
-          {([1, 2] as const).map((axis) => {
+          {axes.map((axis) => {
             const scroll = scrolls[axis];
             return (
               <View
@@ -551,7 +608,7 @@ export default function Studio() {
                   resizeMode="stretch"
                   accessibilityLabel={scroll.side}
                 />
-                {Object.entries(boxes)
+                {Object.entries(works[sourceFace])
                   .filter(([, b]) => b.axis === axis)
                   .map(([c, b]) => (
                     <Pressable
@@ -578,10 +635,13 @@ export default function Studio() {
           })}
         </View>
         <Text style={s.body}>
-          克利夫兰艺术博物馆 · Severance and Greta Millikin Purchase Fund ·
+          克利夫兰艺术博物馆 ·{" "}
+          {sourceFace === 2
+            ? "Severance and Greta Millikin Purchase Fund · "
+            : ""}
           CC0。单字为馆藏图局部，未重绘。
         </Text>
-        {([1, 2] as const).map((axis) => (
+        {axes.map((axis) => (
           <Button
             soft
             key={axis}
@@ -658,13 +718,13 @@ export default function Studio() {
             {heading("临写「" + current.char + "」")}
             <Text style={s.body}>
               {fonts[current.face]} ·{" "}
-              {current.face === 2 ? "馆藏局部" : "字体示范"}
+              {current.face >= 2 ? "馆藏局部" : "字体示范"}
             </Text>
-            {current.face === 2 && (
+            {current.face >= 2 && (
               <Button
                 soft
                 label="查看原帖位置"
-                press={() => viewScroll(current.char)}
+                press={() => viewScroll(current.char, current.face)}
               />
             )}
             <Sheet sample={current} grid={grid} />

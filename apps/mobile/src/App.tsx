@@ -436,12 +436,12 @@ function StudyReference({
         setSize(Math.min(layout.width, layout.height))
       }
     >
-      {size > 0 && sample.face === 2 && (
+      {size > 0 && sample.face >= 2 && (
         <View style={{ transform: [{ scale }] }}>
-          <LiangImage char={sample.char} size={size} />
+          <LiangImage face={sample.face} char={sample.char} size={size} />
         </View>
       )}
-      {size > 0 && sample.face !== 2 && (
+      {size > 0 && sample.face < 2 && (
         <Text
           allowFontScaling={false}
           accessibilityLabel={fonts[sample.face] + "示范：" + sample.char}
@@ -2900,8 +2900,12 @@ export default function App({
           </View>
         ) : (
           <View style={styles.guideCard}>
-            {studyReference?.face === 2 ? (
-              <LiangImage char={studyReference.char} size={150} />
+            {studyReference && studyReference.face >= 2 ? (
+              <LiangImage
+                face={studyReference.face}
+                char={studyReference.char}
+                size={150}
+              />
             ) : (
               <Text
                 style={[
@@ -3411,7 +3415,7 @@ export default function App({
             {studyReference && (
               <Text style={styles.helperText}>
                 「{studyReference.char}」 · {fonts[studyReference.face]}
-                {studyReference.face === 2
+                {studyReference.face >= 2
                   ? " · 馆藏局部，叠加时可调节原帖透明度。"
                   : "字体示范，非碑帖原迹。叠加时红色为示范字。"}
               </Text>

@@ -9,19 +9,21 @@ import {
   photoName,
 } from "../src/study";
 import { coverage } from "../src/study-fonts";
-import { boxes, scrolls } from "../src/liang";
+import { works, museumFaces, mastersFor, scrolls } from "../src/liang";
 it("keeps every museum viewport inside its source and restores the correct reference", () => {
-  for (const [char, box] of Object.entries(boxes)) {
-    assert.equal(lookup(char), char);
-    assert.ok(box.x >= 0 && box.y >= 0 && box.size > 0);
-    assert.ok(box.x + box.size <= scrolls[box.axis].width);
-    assert.ok(box.y + box.size <= scrolls[box.axis].height);
-    const current = { char, face: 2 };
-    assert.deepEqual(
-      restore(JSON.stringify({ saved: [], history: [], current })).current,
-      current,
-    );
-  }
+  assert.deepEqual(mastersFor("水"), [3, 4]);
+  for (const face of museumFaces)
+    for (const [char, box] of Object.entries(works[face])) {
+      assert.equal(lookup(char), char);
+      assert.ok(box.x >= 0 && box.y >= 0 && box.size > 0);
+      assert.ok(box.x + box.size <= scrolls[box.axis].width);
+      assert.ok(box.y + box.size <= scrolls[box.axis].height);
+      const current = { char, face };
+      assert.deepEqual(
+        restore(JSON.stringify({ saved: [], history: [], current })).current,
+        current,
+      );
+    }
 });
 
 it("offers only single characters covered by both offline fonts", () => {

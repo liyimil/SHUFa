@@ -97,7 +97,7 @@ export function GlyphInspector({
               start.current = null;
             }}
           >
-            {sample.face === 2 ? (
+            {sample.face >= 2 ? (
               <View
                 pointerEvents="none"
                 style={{
@@ -108,7 +108,7 @@ export function GlyphInspector({
                   ],
                 }}
               >
-                <LiangImage char={sample.char} size={size} />
+                <LiangImage face={sample.face} char={sample.char} size={size} />
               </View>
             ) : (
               <Text

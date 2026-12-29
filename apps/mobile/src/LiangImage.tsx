@@ -1,10 +1,20 @@
 import { Image, View } from "react-native";
-import { liangBox, scrolls } from "./liang";
+import { museumBox, scrolls } from "./liang";
 import left from "../assets/liang1.jpg";
 import right from "../assets/liang2.jpg";
-export const images = { 1: left, 2: right };
-export function LiangImage({ char, size }: { char: string; size: number }) {
-  const box = liangBox(char);
+import wen from "../assets/wen.jpg";
+import song from "../assets/song.jpg";
+export const images = { 1: left, 2: right, 3: wen, 4: song };
+export function LiangImage({
+  char,
+  size,
+  face = 2,
+}: {
+  face?: number;
+  char: string;
+  size: number;
+}) {
+  const box = museumBox(char, face);
   if (!box) return null;
   const source = scrolls[box.axis];
   const k = size / box.size;

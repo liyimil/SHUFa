@@ -6,3 +6,10 @@ The Cleveland Museum of Art，Severance and Greta Millikin Purchase Fund。纸�
 - 右轴：[2023.162.2](https://www.clevelandart.org/art/2023.162.2) · [API 668916](https://openaccess-api.clevelandart.org/api/artworks/668916) · [图档](https://openaccess-cdn.clevelandart.org/2023.162.2/2023.162.2_print.jpg) → liang2.jpg，859 × 3400，388575 字节，SHA-256 7b0fe7c3e4d9c7593874ee8c9004a449b4205af4a5794cfe7abfc874d3eefbb6。
 
 单字为运行时视窗，见 [liang.ts](../src/liang.ts)。原点在左上，位置和边长按原图像素，字序只计正文，自上而下。已对照图像和释文选取八字，不将落款、印章或存疑字纳入。预览不等于人工双审，不进入已审核的服务端目录，不作为 AI 训练数据。若更换图片，需重新核对授权、字序与坐标。
+
+## 同字对照 · 水
+
+同馆 2026-12-29 核对，两条 API 记录均为 CC0，下载 images.print.url。沿用上述视窗和审核规则。文徵明只计最右一列正文，宋理宗先右后左连续计十字。
+
+- 文徵明《赐锦诗》（应用内简称，约 1525 年）[1998.169](https://www.clevelandart.org/art/1998.169) · [API 160290](https://openaccess-api.clevelandart.org/api/artworks/160290) · [图档](https://openaccess-cdn.clevelandart.org/1998.169/1998.169_print.jpg) → wen.jpg，1009 × 3400，528416 字节，SHA-256 C82CCB5615BEE4B6CBD59186CA60E789B455F0CF94F3449192411E6A4FBF3D5F。
+- 宋理宗《王維詩》（1256 年）[1961.421.2](https://www.clevelandart.org/art/1961.421.2) · [API 136951](https://openaccess-api.clevelandart.org/api/artworks/136951) · [图档](https://openaccess-cdn.clevelandart.org/1961.421.2/1961.421.2_print.jpg) → song.jpg，3400 × 2807，3896242 字节，SHA-256 BE6E1D2BB831584A7A9B107A5BD2BC23B747CFACAC946F76DFD89F00D288233D。

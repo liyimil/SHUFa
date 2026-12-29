@@ -127,6 +127,13 @@ async function exerciseDraft() {
   tap(await control("临写原帖"));
   await control("梁启超《对联书法》 · 馆藏局部");
   restart();
+  tap(await control("同字对照 · 文徵明与宋理宗的「水」", true));
+  await control("临写文徵明《赐锦诗》水");
+  await delay(900);
+  capture("water");
+  tap(await control("临写宋理宗《王維詩》水"));
+  await control("宋理宗《王維詩》 · 馆藏局部");
+  restart();
   tap(await control("字库"));
   tap(await control("查山"));
   tap(await control("查「山」的碑帖出处"));
