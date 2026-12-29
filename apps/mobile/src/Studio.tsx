@@ -43,6 +43,7 @@ import {
   works,
   mastersFor,
   focusOffset,
+  practicePrompt,
   museumFaces,
   scrolls,
   type MuseumFace,
@@ -844,7 +845,8 @@ export default function Studio() {
               ))}
             </View>
             <Text style={s.body}>
-              看清主笔的位置，在纸上写一遍，再对照留白和重心。
+              {practicePrompt(current.char, current.face) ??
+                "看清主笔的位置，在纸上写一遍，再对照留白和重心。"}
             </Text>
             <Button
               label="记一次练习"

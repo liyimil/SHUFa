@@ -15,6 +15,7 @@ import {
   mastersFor,
   scrolls,
   focusOffset,
+  practicePrompt,
 } from "../src/liang";
 it("centers a selected glyph in a single scroll or either couplet column", () => {
   assert.equal(focusOffset(3, "天", 135, 1009, 600), 135 + 3120 + 96 - 300);
@@ -34,6 +35,7 @@ it("keeps every museum viewport inside its source and restores the correct refer
   for (const face of museumFaces)
     for (const [char, box] of Object.entries(works[face])) {
       assert.equal(lookup(char), char);
+      assert.ok(practicePrompt(char, face));
       assert.ok(box.x >= 0 && box.y >= 0 && box.size > 0);
       assert.ok(box.x + box.size <= scrolls[box.axis].width);
       assert.ok(box.y + box.size <= scrolls[box.axis].height);
@@ -45,6 +47,11 @@ it("keeps every museum viewport inside its source and restores the correct refer
     }
 });
 
+it("keeps observation prompts specific to the chosen work", () => {
+  assert.notEqual(practicePrompt("水", 3), practicePrompt("水", 4));
+  assert.equal(practicePrompt("水", 0), undefined);
+  assert.equal(practicePrompt("永", 4), undefined);
+});
 it("offers only single characters covered by both offline fonts", () => {
   assert.equal(new Set(coverage).size, 6763);
   for (const lesson of lessons)
