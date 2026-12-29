@@ -115,6 +115,11 @@ async function openCapture() {
 async function exerciseDraft() {
   tap(await control("字库"));
   tap(await control("查山"));
+  tap(await control("查「山」的碑帖出处"));
+  tap(await control("黄庭坚"));
+  await control("「山」 · 释文第 2 段，第 2 字", true);
+  capture("collection");
+  adb("shell", "input", "keyevent", "BACK");
   await control("选作范字");
   capture("library");
   tap(await control("收藏"));

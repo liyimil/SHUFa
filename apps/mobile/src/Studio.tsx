@@ -4,6 +4,7 @@ import {
   BackHandler,
   Image,
   Keyboard,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -34,9 +35,10 @@ import {
   type Sample,
 } from "./study";
 import { fontLicense } from "./study-fonts";
+import { matchingWorks } from "./collection";
 
 const tabs = ["首页", "字库", "习字", "我的"] as const;
-type Page = (typeof tabs)[number] | "拍字对比" | "字体许可";
+type Page = (typeof tabs)[number] | "拍字对比" | "字体许可" | "碑帖导览";
 const ink = "#252f2a",
   red = "#a23624",
   paper = "#f8f5ee";
@@ -154,6 +156,21 @@ export default function Studio() {
   const [input, setInput] = useState("");
   const [char, setChar] = useState("");
   const [hint, setHint] = useState("");
+  const [author, setAuthor] = useState("");
+  const [needle, setNeedle] = useState("");
+  function browse(value = "") {
+    setNeedle(value);
+    setAuthor("");
+    go("碑帖导览");
+  }
+  function openSource(url: string) {
+    void Linking.openURL(url).catch(() =>
+      Alert.alert(
+        "暂时无法打开馆藏页面",
+        "请检查网络或浏览器，仍可离线查看释文索引。",
+      ),
+    );
+  }
   const [grid, setGrid] = useState("米字格");
   const [notice, setNotice] = useState("");
   const [photosOnly, setPhotosOnly] = useState(false);
@@ -268,6 +285,10 @@ export default function Studio() {
   }, [stack.length]);
   function search(value: string) {
     const result = lookup(value);
+    if (!result && matchingWorks(value.trim(), "").length && value.trim()) {
+      browse(value.trim());
+      return;
+    }
     setInput(value.trim());
     setChar(result ?? "");
     setHint(
@@ -375,6 +396,7 @@ export default function Studio() {
         {heading("选字入帖")}
         {strip(today.text)}
         <Text style={s.body}>点一个字，看看两种写法。</Text>
+        <Button soft label="精选碑帖 · 按书家看帖" press={() => browse()} />
         {heading("临写小集")}
         {lessons
           .filter((item) => item !== today)
@@ -393,6 +415,13 @@ export default function Studio() {
           <>
             {heading("「" + char + "」的两种写法")}
             <Text style={s.body}>开源字体示范 · 非碑帖原迹</Text>
+            {!!matchingWorks(char, "").length && (
+              <Button
+                soft
+                label={"查「" + char + "」的碑帖出处"}
+                press={() => browse(char)}
+              />
+            )}
             {([0, 1] as const).map((face) => (
               <View key={face} style={s.card}>
                 <Text style={s.title}>{fonts[face]}</Text>
@@ -409,6 +438,7 @@ export default function Studio() {
           </>
         ) : (
           <>
+            <Button soft label="浏览碑帖与书家" press={() => browse()} />
             {heading("按主题选字")}
             {lessons.map((item) => (
               <View style={s.card} key={item.name}>
@@ -419,6 +449,65 @@ export default function Studio() {
           </>
         )}
         <Button soft label="字体来源与许可" press={() => go("字体许可")} />
+      </>
+    ) : page === "碑帖导览" ? (
+      <>
+        {heading(needle ? "释文中有「" + needle + "」的作品" : "按书家看帖")}
+        <Text style={s.body}>
+          國立故宮博物院，台北 ·
+          依馆方释文整理。段号按句号分段，字序不含括注，不是图像坐标。原图请联网查看馆方页面。
+        </Text>
+        {!!needle && (
+          <Button label="查看全部碑帖" soft press={() => browse()} />
+        )}
+        <View style={s.row}>
+          {[
+            "",
+            ...new Set(matchingWorks(needle, "").map((work) => work.author)),
+          ].map((name) => (
+            <Button
+              key={name}
+              label={name || "全部"}
+              soft={author !== name}
+              press={() => setAuthor(name)}
+            />
+          ))}
+        </View>
+        {matchingWorks(needle, author).map((work) => {
+          const position = work.positions[needle]?.split(":");
+          const examples = Object.keys(work.positions)
+            .filter((c) => lookup(c))
+            .slice(0, 6);
+          return (
+            <View key={work.accession} style={s.card}>
+              <Text style={s.body}>
+                {work.author} · {work.accession}
+              </Text>
+              <Text style={s.title}>{work.title}</Text>
+              {position ? (
+                <Text style={s.body}>
+                  「{needle}」 · 释文第 {position[0]} 段，第 {position[1]} 字
+                </Text>
+              ) : (
+                <>
+                  <Text style={s.body}>释文选字 · 点选查看字体示范</Text>
+                  {strip(examples.join(""))}
+                </>
+              )}
+              <Button
+                label="在浏览器查看馆藏"
+                press={() => openSource(work.url)}
+              />
+            </View>
+          );
+        })}
+        <Button
+          soft
+          label="释文许可 · CC BY 4.0"
+          press={() =>
+            openSource("https://creativecommons.org/licenses/by/4.0/")
+          }
+        />
       </>
     ) : page === "习字" ? (
       <>
