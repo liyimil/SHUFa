@@ -42,6 +42,7 @@ import { images, LiangImage } from "./LiangImage";
 import {
   works,
   mastersFor,
+  focusOffset,
   museumFaces,
   scrolls,
   type MuseumFace,
@@ -231,7 +232,26 @@ export default function Studio() {
   const [focus, setFocus] = useState("");
   const content = useRef<ScrollView>(null);
   const [sourceFace, setSourceFace] = useState<MuseumFace>(2);
+  const [viewport, setViewport] = useState(0);
+  const [panel, setPanel] = useState<{ top: number; width: number } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (page !== "原帖欣赏" || !focus || !panel || !viewport) return;
+    const target = focusOffset(
+      sourceFace,
+      focus,
+      panel.top,
+      panel.width,
+      viewport,
+    );
+    const frame = requestAnimationFrame(() =>
+      content.current?.scrollTo({ y: target, animated: false }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [page, focus, panel, viewport, sourceFace]);
   function viewScroll(c = "", face: Sample["face"] = 2) {
+    setPanel(null);
     setSourceFace(face === 3 || face === 4 ? face : 2);
     setFocus(c);
     go("原帖欣赏");
@@ -635,7 +655,12 @@ export default function Studio() {
         </Text>
         {sourceFace !== 2 && strip(Object.keys(works[sourceFace]).join(""))}
         <Text style={s.body}>从右向左，自上而下读帖。</Text>
-        <View style={{ flexDirection: "row", gap: 6 }}>
+        <View
+          style={{ flexDirection: "row", gap: 6 }}
+          onLayout={({ nativeEvent: { layout } }) =>
+            setPanel({ top: layout.y, width: layout.width })
+          }
+        >
           {axes.map((axis) => {
             const scroll = scrolls[axis];
             return (
@@ -1016,6 +1041,9 @@ export default function Studio() {
             </View>
             <ScrollView
               ref={content}
+              onLayout={({ nativeEvent: { layout } }) =>
+                setViewport(layout.height)
+              }
               key={page === "碑帖导览" ? page + needle : page}
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={{

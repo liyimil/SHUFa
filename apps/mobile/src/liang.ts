@@ -50,3 +50,19 @@ export function museumBox(char: string, face: number) {
 export function mastersFor(char: string) {
   return museumFaces.filter((face) => museumBox(char, face));
 }
+
+// The two couplet panels have equal displayed widths but different source sizes.
+export function focusOffset(
+  face: MuseumFace,
+  char: string,
+  top: number,
+  rowWidth: number,
+  viewport: number,
+) {
+  const box = museumBox(char, face);
+  if (!box || viewport <= 0 || rowWidth <= 6) return 0;
+  const panelWidth = face === 2 ? (rowWidth - 6) / 2 : rowWidth;
+  const center =
+    top + ((box.y + box.size / 2) * panelWidth) / scrolls[box.axis].width;
+  return Math.max(0, center - viewport / 2);
+}

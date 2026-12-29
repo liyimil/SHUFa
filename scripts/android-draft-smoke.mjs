@@ -186,6 +186,17 @@ async function exerciseDraft() {
   tap(await control("打开宋理宗《王維詩》"));
   await checkInk("song", await control("原帖选字水", true));
   restart();
+  tap(await control("文徵明《赐锦诗》", true));
+  tap(await control("查天"));
+  tap(await control("查看原帖位置", true));
+  // No swipe: a jump to the end of the scroll should expose the whole glyph.
+  const endGlyph = await control("原帖选字天");
+  const [leftEdge, topEdge, rightEdge, bottomEdge] = endGlyph.bounds
+    .match(/\d+/g)
+    .map(Number);
+  assert.ok(Math.abs(rightEdge - leftEdge - (bottomEdge - topEdge)) <= 2);
+  await checkInk("wen-tian", endGlyph);
+  restart();
   tap(await control("字库"));
   tap(await control("查山"));
   tap(await control("查「山」的碑帖出处"));

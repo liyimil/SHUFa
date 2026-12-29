@@ -9,7 +9,26 @@ import {
   photoName,
 } from "../src/study";
 import { coverage } from "../src/study-fonts";
-import { works, museumFaces, mastersFor, scrolls } from "../src/liang";
+import {
+  works,
+  museumFaces,
+  mastersFor,
+  scrolls,
+  focusOffset,
+} from "../src/liang";
+it("centers a selected glyph in a single scroll or either couplet column", () => {
+  assert.equal(focusOffset(3, "天", 135, 1009, 600), 135 + 3120 + 96 - 300);
+  assert.equal(
+    focusOffset(2, "影", 80, 859 * 2 + 6, 600),
+    80 + 2891 + 195 - 300,
+  );
+  assert.equal(
+    focusOffset(2, "霜", 80, 878 * 2 + 6, 600),
+    80 + 2876 + 195 - 300,
+  );
+  assert.equal(focusOffset(2, "永", 30, 360, 650), 0);
+  assert.equal(focusOffset(4, "天", 80, 360, 600), 0);
+});
 it("keeps every museum viewport inside its source and restores the correct reference", () => {
   assert.deepEqual(mastersFor("水"), [3, 4]);
   for (const face of museumFaces)
