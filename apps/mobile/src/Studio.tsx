@@ -18,6 +18,7 @@ import { MaShanZheng_400Regular } from "@expo-google-fonts/ma-shan-zheng";
 import { LongCang_400Regular } from "@expo-google-fonts/long-cang";
 import Capture from "./App";
 import {
+  families,
   fonts,
   lessons,
   lookup,
@@ -33,7 +34,6 @@ type Page = (typeof tabs)[number] | "拍字对比" | "字体许可";
 const ink = "#252f2a",
   red = "#a23624",
   paper = "#f8f5ee";
-const families = ["Ma", "Long"];
 const file = new File(Paths.document, "study-v1.json");
 function load() {
   try {
@@ -445,7 +445,7 @@ export default function Studio() {
             >
               <Text style={s.title}>‹ 返回习字</Text>
             </Pressable>
-            <Capture />
+            <Capture sample={current} />
           </>
         ) : (
           <>

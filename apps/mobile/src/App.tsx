@@ -115,6 +115,7 @@ import {
   usableAdvice,
 } from "./practice-review";
 import { issueTargets } from "./issue-targets";
+import { families, fonts, type Sample } from "./study";
 
 const accessTokenKey = "calligraphy-access-token";
 const identitySessionKey = "calligraphy-identity-session-v1";
@@ -414,7 +415,49 @@ function AdviceFeedback({
   );
 }
 
-export default function App() {
+function StudyReference({
+  sample,
+  scale = 1,
+  overlay = false,
+}: {
+  sample: Sample;
+  scale?: number;
+  overlay?: boolean;
+}) {
+  const [size, setSize] = useState(0);
+  return (
+    <View
+      style={[
+        StyleSheet.absoluteFill,
+        { alignItems: "center", justifyContent: "center" },
+      ]}
+      onLayout={({ nativeEvent: { layout } }) =>
+        setSize(Math.min(layout.width, layout.height))
+      }
+    >
+      {size > 0 && (
+        <Text
+          allowFontScaling={false}
+          accessibilityLabel={fonts[sample.face] + "示范：" + sample.char}
+          style={{
+            fontFamily: families[sample.face],
+            fontSize: size * 0.78,
+            lineHeight: size,
+            includeFontPadding: false,
+            color: overlay ? "#b33221" : "#252f2a",
+            transform: [{ scale }],
+          }}
+        >
+          {sample.char}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+export default function App({ sample }: { sample?: Sample }) {
+  const captureScroll = useRef<ScrollView>(null);
+  const comparisonTop = useRef(0);
   const [artwork, setArtwork] = useState<ArtworkDraft | null>(null);
   const [pendingArtworkCrop, setPendingArtworkCrop] =
     useState<PendingArtworkCrop | null>(null);
@@ -1042,6 +1085,8 @@ export default function App() {
 
       setArtwork(savedArtwork);
       setLocalComparisonUri(null);
+      resetComparison();
+      setComparisonMode("side");
       uploadCheckpointRef.current = null;
       uploadOwnerRef.current = null;
       setRetryStage(null);
@@ -2157,9 +2202,15 @@ export default function App() {
   const historyReview = historicalReview(historicalComparison);
   const targets = issueTargets(uploadState, artworkId, selectedGlyph?.id);
   const referenceUri = localPreview
-    ? localComparisonUri
+    ? (localComparisonUri ?? undefined)
     : selectedGlyph?.image?.url;
-  const referenceLabel = localPreview ? "对照图" : "范字";
+  const studyReference =
+    !referenceUri && !practice && !selectedGlyph ? sample : undefined;
+  const referenceLabel = studyReference
+    ? "示范字"
+    : localPreview
+      ? "对照图"
+      : "范字";
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -2260,19 +2311,23 @@ export default function App() {
           ) : null}
         </SafeAreaView>
       </Modal>
-      <ScrollView contentContainerStyle={styles.container}>
+      <ScrollView ref={captureScroll} contentContainerStyle={styles.container}>
         <View>
           <Text style={styles.eyebrow}>
-            {localPreview ? "书法学习 · 本地预览" : "AI 书法学习"}
+            {localPreview ? "拍字对比 · 仅在本机" : "拍字对比"}
           </Text>
           <Text style={styles.title}>
-            {localPreview
-              ? "拍下一个字，看看它的布局"
-              : "写一个字，看看名家怎么写"}
+            {studyReference
+              ? "对照临写「" + studyReference.char + "」"
+              : localPreview
+                ? "拍下一个字，看看它的布局"
+                : "写一个字，看看名家怎么写"}
           </Text>
           <Text style={styles.body}>
             {localPreview
-              ? "拍照或从相册选字，裁切后可用米字格观察笔画和留白。草稿保存在本机，不会上传。名家检索和 AI 建议需连接服务。"
+              ? studyReference
+                ? "拍下自己写的字，裁切后向下查看并排或叠加对比。照片不会上传。"
+                : "拍照或从相册选字，裁切后可用米字格观察笔画和留白。草稿保存在本机，不会上传。"
               : "先拍摄一个完整、清晰的毛笔楷书单字。图片只会在你确认后上传。"}
           </Text>
         </View>
@@ -2833,7 +2888,17 @@ export default function App() {
           </View>
         ) : (
           <View style={styles.guideCard}>
-            <Text style={styles.guideCharacter}>永</Text>
+            <Text
+              style={[
+                styles.guideCharacter,
+                studyReference && {
+                  fontFamily: families[studyReference.face],
+                  fontWeight: "normal",
+                },
+              ]}
+            >
+              {studyReference?.char ?? "永"}
+            </Text>
             <Text style={styles.caption}>
               让字迹完整出现在方框内，四周保留少量纸面。
             </Text>
@@ -2880,8 +2945,26 @@ export default function App() {
           ) : null}
           {artwork && localPreview ? (
             <>
+              {studyReference && (
+                <Pressable
+                  accessibilityRole="button"
+                  style={styles.primaryButton}
+                  onPress={() =>
+                    captureScroll.current?.scrollTo({
+                      y: comparisonTop.current,
+                      animated: true,
+                    })
+                  }
+                >
+                  <Text style={styles.primaryButtonText}>
+                    对照「{studyReference.char}」
+                  </Text>
+                </Pressable>
+              )}
               <Text style={styles.helperText}>
-                再写一次，拍照或从相册添加对照图。对照图仅临时缓存，重启后只保留草稿。
+                {studyReference
+                  ? "下方可直接对照示范字。也可以添加第二张照片，比较两次临写。"
+                  : "对照图仅临时缓存，退出拍字对比后只保留草稿。"}
               </Text>
               <View style={styles.comparisonActions}>
                 <Pressable
@@ -2908,10 +2991,16 @@ export default function App() {
               {localComparisonUri ? (
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => setLocalComparisonUri(null)}
+                  onPress={() => {
+                    setLocalComparisonUri(null);
+                    resetComparison();
+                    setComparisonMode("side");
+                  }}
                   style={styles.cancelUploadButton}
                 >
-                  <Text style={styles.cancelUploadText}>移除对照图</Text>
+                  <Text style={styles.cancelUploadText}>
+                    {sample ? "移除对照图，恢复示范字" : "移除对照图"}
+                  </Text>
                 </Pressable>
               ) : null}
             </>
@@ -3277,11 +3366,26 @@ export default function App() {
           </View>
         ) : null}
 
-        {referenceUri && artwork ? (
-          <View style={styles.compareSection}>
+        {(referenceUri || studyReference) && artwork ? (
+          <View
+            style={styles.compareSection}
+            onLayout={(event) => {
+              comparisonTop.current = event.nativeEvent.layout.y;
+            }}
+          >
             <Text style={styles.sectionTitle}>
-              {localPreview ? "本地作品对比" : "与范字对比"}
+              {studyReference
+                ? "与示范字对比"
+                : localPreview
+                  ? "本地作品对比"
+                  : "与范字对比"}
             </Text>
+            {studyReference && (
+              <Text style={styles.helperText}>
+                「{studyReference.char}」 · {fonts[studyReference.face]}
+                字体示范，非碑帖原迹。叠加时红色为示范字。
+              </Text>
+            )}
             <View style={styles.modeRow}>
               {(["side", "overlay"] as const).map((mode) => (
                 <Pressable
@@ -3344,16 +3448,27 @@ export default function App() {
                 </View>
                 <View style={styles.compareCell}>
                   <View style={styles.compareImageViewport}>
-                    <Image
-                      source={{ uri: referenceUri }}
-                      style={[
-                        styles.compareImage,
-                        { transform: [{ scale: masterSideScale }] },
-                      ]}
-                    />
+                    {studyReference ? (
+                      <StudyReference
+                        sample={studyReference}
+                        scale={masterSideScale}
+                      />
+                    ) : (
+                      <Image
+                        source={{ uri: referenceUri }}
+                        style={[
+                          styles.compareImage,
+                          { transform: [{ scale: masterSideScale }] },
+                        ]}
+                      />
+                    )}
                   </View>
                   <Text style={styles.caption}>
-                    {localPreview ? "对照图" : selectedGlyph?.calligrapher.name}
+                    {studyReference
+                      ? "示范字"
+                      : localPreview
+                        ? "对照图"
+                        : selectedGlyph?.calligrapher.name}
                   </Text>
                   <View style={styles.zoomControls}>
                     <Pressable
@@ -3418,10 +3533,14 @@ export default function App() {
                       },
                     ]}
                   >
-                    <Image
-                      source={{ uri: referenceUri }}
-                      style={styles.overlayImage}
-                    />
+                    {studyReference ? (
+                      <StudyReference sample={studyReference} overlay />
+                    ) : (
+                      <Image
+                        source={{ uri: referenceUri }}
+                        style={styles.overlayImage}
+                      />
+                    )}
                     {guidesVisible && guideAdvice ? (
                       <StructureGuide
                         color="#B54232"

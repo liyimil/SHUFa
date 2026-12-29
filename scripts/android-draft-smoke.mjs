@@ -237,6 +237,15 @@ async function exerciseDraft() {
       row["content-desc"] === "显示米字格辅助线" && row.checked === "true",
   );
   capture("grid");
+  tap(await control("对照「山」", true));
+  await control("与示范字对比", true);
+  await control("马善政体示范：山", true);
+  capture("study-side");
+  tap(await control("叠加"));
+  await control("顺时针旋转示范字", true);
+  capture("study-overlay");
+  tap(await control("并排"));
+  adb("shell", "input", "swipe", "48", "700", "48", "1900", "400");
   await control("拍摄对照图", true);
   tap(await control("从相册添加对照图", true));
   tap(await findThumbnail());
@@ -268,6 +277,8 @@ async function exerciseDraft() {
   tap(await control("确认裁切", true));
   await control("放大对照图", true);
   await checkComparison(capture("replaced"), "replaced");
+  tap(await control("移除对照图，恢复示范字"));
+  await control("马善政体示范：山", true);
   restart();
   await openCapture();
   await checkDraft("restored");

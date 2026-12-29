@@ -1,6 +1,7 @@
 import { coverage } from "./study-fonts";
 
 export const fonts = ["马善政体", "龙藏体"] as const;
+export const families = ["Ma", "Long"] as const;
 export type Sample = { char: string; face: 0 | 1 };
 export type Entry = Sample & { at: number };
 export type Notebook = { current?: Sample; saved: Sample[]; history: Entry[] };
