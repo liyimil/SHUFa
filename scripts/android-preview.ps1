@@ -8,7 +8,7 @@ if (!$Sdk) { $Sdk = Join-Path $env:LOCALAPPDATA 'Android\Sdk' }
 $mobile = Join-Path $PSScriptRoot '..\apps\mobile'
 $adb = Join-Path $Sdk 'platform-tools\adb.exe'
 $missing = @()
-foreach ($part in 'platform-tools\adb.exe', 'platforms\android-36\android.jar', 'build-tools\36.0.0\apksigner.bat', 'ndk\27.1.12297006\source.properties') {
+foreach ($part in 'platform-tools\adb.exe', 'platforms\android-36\android.jar', 'build-tools\36.0.0\apksigner.bat', 'build-tools\36.0.0\aapt.exe', 'ndk\27.1.12297006\source.properties') {
     if (!(Test-Path -LiteralPath (Join-Path $Sdk $part))) { $missing += $part }
 }
 if (Test-Path -LiteralPath $adb) {
@@ -18,15 +18,24 @@ if (Test-Path -LiteralPath $adb) {
 if ($missing.Count) {
     throw "Open Android Studio > SDK Manager. Missing under ${Sdk}: $($missing -join ', ')"
 }
-if (!$env:JAVA_HOME) { $env:JAVA_HOME = "$env:ProgramFiles\Android\Android Studio\jbr" }
-if (!(Test-Path "$env:JAVA_HOME\bin\java.exe")) { throw 'Set JAVA_HOME to a JDK (17 or 21).' }
+$jdk = $env:JAVA_HOME
+if (!$jdk) { $jdk = "$env:ProgramFiles\Android\Android Studio\jbr" }
+if (!(Test-Path "$jdk\bin\java.exe")) { throw 'Set JAVA_HOME to a JDK (17 or 21).' }
 if (!(Test-Path "$mobile\node_modules\expo")) { throw 'Run pnpm install --frozen-lockfile first.' }
 if ($CheckOnly) { return }
 
-$env:ANDROID_HOME = $env:ANDROID_SDK_ROOT = $Sdk
-$env:NODE_ENV = 'production'
+$original = @{}
+foreach ($key in 'ANDROID_HOME','ANDROID_SDK_ROOT','JAVA_HOME','NODE_ENV','EXPO_NO_DOTENV','ANDROID_OFFLINE_PREVIEW','EXPO_PUBLIC_API_BASE_URL') {
+    $original[$key] = [Environment]::GetEnvironmentVariable($key)
+}
 Push-Location $mobile
 try {
+    $env:ANDROID_HOME = $env:ANDROID_SDK_ROOT = $Sdk
+    $env:JAVA_HOME = $jdk
+    $env:NODE_ENV = 'production'
+    $env:EXPO_NO_DOTENV = '1'
+    $env:ANDROID_OFFLINE_PREVIEW = '1'
+    $env:EXPO_PUBLIC_API_BASE_URL = $null
     # Refresh Expo manifest settings even if an older android/ already exists.
     pnpm exec expo prebuild --platform android --no-install
     if ($LASTEXITCODE) { throw 'Expo prebuild failed.' }
@@ -39,8 +48,16 @@ try {
     $apk = Resolve-Path 'android\app\build\outputs\apk\release\app-release.apk'
     & "$Sdk\build-tools\36.0.0\apksigner.bat" verify --verbose $apk.Path
     if ($LASTEXITCODE) { throw 'APK signature verification failed.' }
+    $permissions = & "$Sdk\build-tools\36.0.0\aapt.exe" dump permissions $apk.Path
+    if ($LASTEXITCODE -or !($permissions -match 'android\.permission\.CAMERA') -or
+        ($permissions -match 'android\.permission\.(INTERNET|RECORD_AUDIO|SYSTEM_ALERT_WINDOW)')) {
+        throw 'Offline APK permissions check failed. Do not install.'
+    }
     Write-Output "Internal preview only: $($apk.Path)"
     Get-FileHash $apk.Path -Algorithm SHA256
 } finally {
+    foreach ($key in $original.Keys) {
+        [Environment]::SetEnvironmentVariable($key, $original[$key])
+    }
     Pop-Location
 }
