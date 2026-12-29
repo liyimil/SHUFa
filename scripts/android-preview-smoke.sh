@@ -39,9 +39,9 @@ for _ in {1..12}; do
   if device shell uiautomator dump /sdcard/home.xml >/dev/null &&
      device exec-out cat /sdcard/home.xml > home.xml &&
      grep -Fq "package=\"$package\"" home.xml &&
-     grep -Fq '书法学习 · 本地预览' home.xml &&
-     grep -Fq '拍摄单字' home.xml &&
-     grep -Fq '从相册选择' home.xml; then
+     grep -Fq '输入一个汉字' home.xml &&
+     grep -Fq '开始临摹' home.xml &&
+     grep -Fq '习字' home.xml; then
     if grep -Eq '查看练习记录|我的收藏字帖' home.xml; then
       echo "Unexpected online controls" >&2
       exit 1
@@ -54,5 +54,5 @@ for _ in {1..12}; do
   sleep 1
 done
 device logcat -d -t 120 AndroidRuntime:E ReactNativeJS:E '*:S'
-echo "Offline preview did not display both capture actions" >&2
+echo "Offline home did not display study and lookup actions" >&2
 exit 1

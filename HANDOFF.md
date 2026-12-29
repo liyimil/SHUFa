@@ -1,5 +1,7 @@
 # AI 辅助书法学习产品：完整 AI 交接文档
 
+> 当前以[安卓书法 App 目标](./ANDROID_GOAL.md)为准。下方多端计划与进度仅供历史参考，不作为本版验收依据。
+
 > 在隔离测试环境执行 pnpm e2e:worker:local，查找日志「Synthetic mobile upload through first glyph bytes」。[CI 52426368591](https://github.com/liyimil/SHUFa/actions/runs/52426368591/job/162174780175) 在 2896e28 通过：20 次串行合成横线测试复用手机端 API，从申请上传至下载同字裁图并核对内容，P50/P95 为 1056/1143 ms，超过 5 秒 0 次。分段 P95：上传 104 ms、分析轮询 1011 ms、确认至下载 32 ms。含轮询和自动确认，不含登录、人工停顿、手机渲染或公网，不能据此认定真实首屏达标。
 
 > 结构对比基准 benchmark_structure 复用建议评测清单。Windows AMD64 / Python 3.12.13 合成矩形偏移、近似重合、空白各一组，共 30 轮 90 次，P50 9.40 ms、P95 11.61 ms、约 106 次/秒、进程峰值 64,950,272 字节。仅验证计时，不是真实教师评审或线上数据。

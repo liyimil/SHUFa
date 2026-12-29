@@ -1,0 +1,43 @@
+import { coverage } from "./study-fonts";
+
+export const fonts = ["马善政体", "龙藏体"] as const;
+export type Sample = { char: string; face: 0 | 1 };
+export type Entry = Sample & { at: number };
+export type Notebook = { current?: Sample; saved: Sample[]; history: Entry[] };
+export const lessons = [
+  { name: "山水之间", text: "山水云月风松", tip: "观察横竖的长短与字内留白。" },
+  {
+    name: "笔下四时",
+    text: "春夏秋冬花雪",
+    tip: "观察上、下两部分如何相互承托。",
+  },
+  {
+    name: "静心习字",
+    text: "永正心安宁静",
+    tip: "先找重心，再观察主笔伸展的方向。",
+  },
+];
+export const same = (a: Sample, b: Sample) =>
+  a.char === b.char && a.face === b.face;
+export function lookup(input: string) {
+  const value = input.trim().normalize("NFC");
+  return value.length === 1 && coverage.includes(value) ? value : null;
+}
+export function restore(raw: string): Notebook {
+  const book = JSON.parse(raw) as Notebook;
+  const valid = (s: Sample) =>
+    s &&
+    typeof s.char === "string" &&
+    lookup(s.char) === s.char &&
+    (s.face === 0 || s.face === 1);
+  if (
+    !book ||
+    !Array.isArray(book.saved) ||
+    !Array.isArray(book.history) ||
+    !book.saved.every(valid) ||
+    (book.current !== undefined && !valid(book.current)) ||
+    !book.history.every((s) => valid(s) && Number.isSafeInteger(s.at))
+  )
+    throw new Error("Invalid notebook");
+  return book;
+}

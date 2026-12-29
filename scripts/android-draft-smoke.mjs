@@ -107,7 +107,28 @@ function restart() {
   adb("shell", "am", "start", "-W", "-S", "-n", app + "/.MainActivity");
 }
 
+async function openCapture() {
+  tap(await control("习字"));
+  tap(await control("拍字对比", true));
+}
+
 async function exerciseDraft() {
+  tap(await control("字库"));
+  tap(await control("查山"));
+  await control("选作范字");
+  capture("library");
+  tap(await control("收藏"));
+  tap(await control("选作范字"));
+  tap(await control("田字格"));
+  capture("practice");
+  tap(await control("记一次练习", true));
+  await control("已记下第 1 次临写，可在「我的」复习。", true);
+  restart();
+  tap(await control("我的"));
+  await control("练习记录 · 1");
+  await control("收藏 · 1");
+  capture("profile");
+  await openCapture();
   const fixture = process.env.RUNNER_TEMP + "/crop-probe.png";
   await sharp({
     create: { width: 1000, height: 800, channels: 3, background: "#ff0000" },
@@ -248,6 +269,7 @@ async function exerciseDraft() {
   await control("放大对照图", true);
   await checkComparison(capture("replaced"), "replaced");
   restart();
+  await openCapture();
   await checkDraft("restored");
   await control("从相册添加对照图", true);
   await control("已恢复上次保存在本机的草稿。", true);
@@ -255,6 +277,7 @@ async function exerciseDraft() {
   tap(await control("放弃草稿"));
   await control("拍摄单字");
   restart();
+  await openCapture();
   await control("拍摄单字");
   await delay(1500);
   await control("拍摄单字");
