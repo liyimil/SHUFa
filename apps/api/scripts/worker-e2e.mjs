@@ -25,6 +25,12 @@ import { BullPracticeAnalysisQueue } from "../src/practice/practice-analysis.que
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Queue } from "bullmq";
 import sharp from "sharp";
+import {
+  createAnonymousSession,
+  deleteArtwork,
+  waitForArtworkDeletion,
+} from "../../mobile/src/api.ts";
+import { measureLookup, summarizeLookup } from "./mobile-lookup-probe.mjs";
 
 const API_BASE = "http://localhost:3001/api/v1";
 const S3 = new S3Client({
@@ -130,6 +136,18 @@ async function poll(
 }
 
 // ─── Task 1: artwork-analysis ──────────────────────────────────────────────
+function rankedFixture() {
+  return execFileSync(
+    path.resolve(
+      __dirname,
+      "../../ai-service/.venv",
+      process.platform === "win32" ? "Scripts/python.exe" : "bin/python",
+    ),
+    [path.resolve(__dirname, "../../ai-service/tests/worker_fixture.py")],
+    { windowsHide: true },
+  );
+}
+
 async function testArtworkAnalysis(
   ranked = false,
   cancelBeforeCompletion = false,
@@ -153,17 +171,7 @@ async function testArtworkAnalysis(
     log("Create anonymous session", "PASS", `userId=${userId}`);
 
     // 1b. Use a generated geometric fixture, not unlicensed calligraphy content.
-    const imageBytes = ranked
-      ? execFileSync(
-          path.resolve(
-            __dirname,
-            "../../ai-service/.venv",
-            process.platform === "win32" ? "Scripts/python.exe" : "bin/python",
-          ),
-          [path.resolve(__dirname, "../../ai-service/tests/worker_fixture.py")],
-          { windowsHide: true },
-        )
-      : userArtworkFixture;
+    const imageBytes = ranked ? rankedFixture() : userArtworkFixture;
 
     // 1c. Create upload session
     const uploadRes = await fetch(`${API_BASE}/uploads`, {
@@ -513,6 +521,45 @@ async function testArtworkDeletion(artwork) {
 }
 
 // ─── Task 3: glyph-crop ─────────────────────────────────────────────────────
+async function testMobileLookup(glyphId, checksum) {
+  const bytes = rankedFixture();
+  const { accessToken: token } = await createAnonymousSession(API_BASE);
+  const rows = [];
+  for (let i = 0; i < 20; i++) {
+    let artworkId;
+    try {
+      rows.push(
+        await measureLookup({
+          base: API_BASE,
+          token,
+          bytes,
+          glyphId,
+          checksum,
+          onCreated: (id) => {
+            artworkId = id;
+          },
+        }),
+      );
+    } finally {
+      if (artworkId) {
+        const { deletionId } = await deleteArtwork(API_BASE, token, artworkId);
+        const deleted = await waitForArtworkDeletion(
+          API_BASE,
+          token,
+          deletionId,
+          { intervalMilliseconds: 250 },
+        );
+        assert.equal(deleted.status, "DELETED");
+      }
+    }
+  }
+  log(
+    "Synthetic mobile upload through first glyph bytes",
+    "PASS",
+    JSON.stringify(summarizeLookup(rows)),
+  );
+}
+
 async function testGlyphCrop() {
   console.log(
     "\n[3/5] glyph-crop (admin crop -> AI crop -> private storage -> callback)",
@@ -546,7 +593,19 @@ async function testGlyphCrop() {
 
     // 3b. Upload source image to MinIO private bucket
     const sourceKey = `content/sources/${crypto.randomUUID()}/source.jpg`;
-    const sourceBytes = sourceImageFixture;
+    const ranked = process.argv[2] === "--ranked-fixture";
+    const sourceBytes = ranked
+      ? await sharp(rankedFixture())
+          .extend({
+            top: 50,
+            bottom: 50,
+            left: 50,
+            right: 50,
+            background: "white",
+          })
+          .jpeg()
+          .toBuffer()
+      : sourceImageFixture;
     await S3.send(
       new PutObjectCommand({
         Bucket: PRIVATE_BUCKET,
@@ -566,18 +625,18 @@ async function testGlyphCrop() {
         mimeType: "image/jpeg",
         width: 400,
         height: 400,
-        checksumSha256: randomBytes(32).toString("hex"),
+        checksumSha256: createHash("sha256").update(sourceBytes).digest("hex"),
       },
     });
 
     // 3d. Create character (upsert — may already exist from seed)
     const character = await prisma.character.upsert({
-      where: { value: "永" },
+      where: { value: ranked ? "一" : "永" },
       update: {},
       create: {
-        value: "永",
-        unicodeCodePoint: "U+6C38",
-        radical: "水",
+        value: ranked ? "一" : "永",
+        unicodeCodePoint: ranked ? "U+4E00" : "U+6C38",
+        radical: ranked ? "一" : "水",
         structureType: "独体",
         frequencyRank: 1,
       },
@@ -667,10 +726,23 @@ async function testGlyphCrop() {
         .digest("hex"),
       asset.checksum,
     );
-    await prisma.rightsRecord.update({
-      where: { id: rights.id },
-      data: { validUntil: new Date(Date.now() - 60000) },
-    });
+    try {
+      if (ranked) await testMobileLookup(glyphId, asset.checksum);
+    } catch (error) {
+      const frame = error?.stack?.match(
+        /(?:mobile-lookup-probe|worker-e2e)\.mjs:\d+:\d+/,
+      )?.[0];
+      log(
+        "Synthetic mobile upload through first glyph bytes",
+        "FAIL",
+        frame ?? "lookup failed",
+      );
+    } finally {
+      await prisma.rightsRecord.update({
+        where: { id: rights.id },
+        data: { validUntil: new Date(Date.now() - 60000) },
+      });
+    }
     assert.equal((await fetch(imageUrl)).status, 404);
     // This generated crop is not a user upload. Keep the user deletion guard intact.
     assert.equal(outputKey, `content/glyphs/${glyph.id}/glyph.webp`);
@@ -686,6 +758,9 @@ async function testGlyphCrop() {
     await prisma.glyphAsset.deleteMany({ where: { glyphId: glyph.id } });
     await prisma.glyph.delete({ where: { id: glyph.id } });
     await prisma.sourceAsset.delete({ where: { id: sourceAsset.id } });
+    await S3.send(
+      new DeleteObjectCommand({ Bucket: PRIVATE_BUCKET, Key: sourceKey }),
+    );
     await prisma.rightsRecord.delete({ where: { id: rights.id } });
     await prisma.workEdition.delete({ where: { id: edition.id } });
     await prisma.work.delete({ where: { id: work.id } });
