@@ -500,7 +500,7 @@ export default function Studio() {
   }
   const back = useCallback(() => {
     Keyboard.dismiss();
-    if (stack.at(-2) === "查字结果") setInput(options?.value ?? char);
+    if (stack.at(-2) === "查字结果") setInput(char || options?.value || "");
     else if (page === "查字结果" || page === "字库") {
       setInput("");
       setOptions(undefined);
@@ -516,7 +516,7 @@ export default function Studio() {
     });
     return () => listener.remove();
   }, [stack.length, back]);
-  function search(value: string, from?: MuseumFace) {
+  function search(value: string, from?: MuseumFace, keepChoices = false) {
     setPreferred(from);
     if (page === "原帖欣赏" && from !== undefined) setFocus(value);
     if (page === "查字结果")
@@ -528,7 +528,7 @@ export default function Studio() {
     }
     setInput(result.value);
     setChar(result.kind === "sample" ? result.value : "");
-    setOptions(result.kind === "choose" ? result : undefined);
+    if (!keepChoices) setOptions(result.kind === "choose" ? result : undefined);
     go("查字结果");
   }
   function start(sample: Sample) {
@@ -575,7 +575,7 @@ export default function Studio() {
     <View style={s.row}>
       <TextInput
         accessibilityLabel="输入一个汉字"
-        placeholder="输入一个汉字，如 永"
+        placeholder="输入一个汉字，或粘贴短句"
         placeholderTextColor="#796e62"
         style={s.input}
         value={input}
@@ -583,7 +583,7 @@ export default function Studio() {
           setInput(value);
           setOptions(undefined);
         }}
-        onSubmitEditing={() => search(input)}
+        onSubmitEditing={(event) => search(event.nativeEvent.text)}
         returnKeyType="search"
       />
       <Button label="查字" press={() => search(input)} />
@@ -665,7 +665,9 @@ export default function Studio() {
                   <Button
                     key={letter}
                     label={letter}
-                    press={() => search(letter)}
+                    selected={char === letter}
+                    soft={char !== letter}
+                    press={() => search(letter, undefined, true)}
                   />
                 ))}
               </View>
