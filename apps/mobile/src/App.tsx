@@ -3490,9 +3490,15 @@ export default function App({
                   : "字体示范，非碑帖原迹。叠加时红色为示范字。"}
               </Text>
             )}
-            {inkModel && (
+            {inkModel && studyReference && (
               <InkGuide
-                key={artwork.uri + ":" + inkModel}
+                key={[
+                  artwork.uri,
+                  studyReference.face,
+                  studyReference.char,
+                ].join(":")}
+                character={studyReference.char}
+                source={fonts[studyReference.face]}
                 uri={artwork.uri}
                 model={inkModel}
               />

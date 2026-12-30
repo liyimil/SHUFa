@@ -605,6 +605,11 @@ async function exerciseDraft() {
   tap(await control("确认裁切", true));
   tap(await control("对照「永」", true));
   tap(await control("本机测量 · 对照原帖宽高", true));
+  await control("照片里是「永」吗？");
+  tap(await control("先手动对照"));
+  await control("请先确认是同一个字。只测量墨迹外框，不识字、不上传。", true);
+  tap(await control("本机测量 · 对照原帖宽高", true));
+  tap(await control("是同一个字"));
   await control(
     "墨迹边界不够清晰，暂不比较。请用浅色无格纸，避开阴影，四周留白，或直接并排观察。",
     true,
@@ -651,6 +656,8 @@ async function exerciseDraft() {
   tap(await control("草稿选用文徵明《赐锦诗》水"));
   tap(await control("对照「水」", true));
   tap(await control("本机测量 · 对照原帖宽高", true));
+  await control("照片里是「水」吗？");
+  tap(await control("是同一个字"));
   await find(
     "measured printed water against Wen",
     (row) =>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Alert, Pressable, Text, View } from "react-native";
 import { File } from "expo-file-system";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { decode } from "jpeg-js";
@@ -35,7 +35,17 @@ async function measure(uri: string) {
     context.release();
   }
 }
-export function InkGuide({ uri, model }: { uri: string; model: number }) {
+export function InkGuide({
+  uri,
+  model,
+  character,
+  source,
+}: {
+  uri: string;
+  model: number;
+  character: string;
+  source: string;
+}) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   async function run() {
@@ -54,7 +64,17 @@ export function InkGuide({ uri, model }: { uri: string; model: number }) {
         accessibilityRole="button"
         disabled={busy}
         style={{ backgroundColor: "#eee7da", borderRadius: 10, padding: 14 }}
-        onPress={run}
+        onPress={() => {
+          setMessage("");
+          Alert.alert(
+            `照片里是「${character}」吗？`,
+            `将与${source}的「${character}」比较宽高。请确认照片中只有这一个字，笔画完整、四周留白。`,
+            [
+              { text: "先手动对照", style: "cancel" },
+              { text: "是同一个字", onPress: run },
+            ],
+          );
+        }}
       >
         <Text style={{ color: "#252f2a", textAlign: "center", fontSize: 16 }}>
           {busy ? "正在测量…" : "本机测量 · 对照原帖宽高"}
