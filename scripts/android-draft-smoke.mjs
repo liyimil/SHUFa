@@ -440,6 +440,12 @@ async function exerciseDraft() {
   tap(await control("我的"));
   await control("练习记录 · 1");
   await control("收藏 · 1");
+  await find(
+    "Chinese practice date with local time",
+    (row) =>
+      row.package === app &&
+      /^\d{4}年\d{1,2}月\d{1,2}日 \d{2}:\d{2}$/.test(row.text),
+  );
   capture("profile");
   assert.match(process.env.GITHUB_RUN_NUMBER, /^[1-9]\d*$/);
   await control("离线预览版 · " + process.env.GITHUB_RUN_NUMBER, true);

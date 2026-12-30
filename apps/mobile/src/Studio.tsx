@@ -149,6 +149,44 @@ function Button({
   );
 }
 
+function RecordHeading({ sample, at }: { sample: Sample; at?: number }) {
+  const date = at === undefined ? null : new Date(at);
+  return (
+    <View style={s.row}>
+      <View
+        style={s.recordGlyph}
+        importantForAccessibility="no-hide-descendants"
+      >
+        {sample.face >= 2 ? (
+          <LiangImage char={sample.char} face={sample.face} size={60} />
+        ) : (
+          <Text
+            allowFontScaling={false}
+            style={{
+              color: ink,
+              fontFamily: families[sample.face],
+              fontSize: 44,
+              includeFontPadding: false,
+            }}
+          >
+            {sample.char}
+          </Text>
+        )}
+      </View>
+      <View style={{ flex: 1, gap: 4 }}>
+        <Text style={s.title}>
+          {sample.char} · {fonts[sample.face]}
+        </Text>
+        {date && (
+          <Text style={s.body}>
+            {`${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日 ${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`}
+          </Text>
+        )}
+      </View>
+    </View>
+  );
+}
+
 function Sheet({ sample, grid }: { sample: Sample; grid: string }) {
   const [open, setOpen] = useState(false);
   const size = Math.min(310, useWindowDimensions().width - 72);
@@ -940,9 +978,7 @@ export default function Studio() {
             )}
             {book.saved.map((item) => (
               <View style={s.card} key={item.char + item.face}>
-                <Text style={s.title}>
-                  {item.char} · {fonts[item.face]}
-                </Text>
+                <RecordHeading sample={item} />
                 <View style={s.row}>
                   <Button label="临写" press={() => start(item)} />
                   {favorite(item)}
@@ -967,10 +1003,7 @@ export default function Studio() {
           const previous = previousPhoto(book.history, i);
           return (
             <View key={item.photo ?? item.at + ":" + i} style={s.card}>
-              <Text style={s.title}>
-                {item.char} · {fonts[item.face]}
-              </Text>
-              <Text style={s.body}>{new Date(item.at).toLocaleString()}</Text>
+              <RecordHeading sample={item} at={item.at} />
               {item.photo && (
                 <View style={s.row}>
                   {previous && (
@@ -1148,6 +1181,15 @@ const s = StyleSheet.create({
     backgroundColor: "#fffdf8",
   },
   row: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
+  recordGlyph: {
+    width: 60,
+    height: 60,
+    backgroundColor: "#f4eee3",
+    borderRadius: 6,
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
+  },
   tile: {
     flexGrow: 1,
     minWidth: 38,
