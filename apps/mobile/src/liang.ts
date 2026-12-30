@@ -78,8 +78,12 @@ export function museumBox(char: string, face: number) {
     ? works[face][char]
     : undefined;
 }
-export function mastersFor(char: string) {
-  return museumFaces.filter((face) => museumBox(char, face));
+export function mastersFor(char: string, preferred?: MuseumFace) {
+  const matches = museumFaces.filter((face) => museumBox(char, face));
+  if (preferred !== undefined && matches.includes(preferred)) {
+    return [preferred, ...matches.filter((face) => face !== preferred)];
+  }
+  return matches;
 }
 
 // The two couplet panels have equal displayed widths but different source sizes.

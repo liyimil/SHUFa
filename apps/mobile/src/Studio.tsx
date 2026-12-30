@@ -260,7 +260,8 @@ export default function Studio() {
     setFocus(c);
     go("原帖欣赏");
   }
-  const masters = mastersFor(char);
+  const [preferred, setPreferred] = useState<MuseumFace>();
+  const masters = mastersFor(char, preferred);
   const offline = needle ? mastersFor(needle) : museumFaces;
   const online = matchingWorks(needle, "");
   const visibleOffline = offline.filter(
@@ -440,7 +441,9 @@ export default function Studio() {
     });
     return () => listener.remove();
   }, [stack.length, back]);
-  function search(value: string) {
+  function search(value: string, from?: MuseumFace) {
+    setPreferred(from);
+    if (page === "原帖欣赏" && from !== undefined) setFocus(value);
     if (page === "查字结果")
       content.current?.scrollTo({ y: 0, animated: false });
     const result = lookup(value);
@@ -480,7 +483,7 @@ export default function Studio() {
       />
     );
   }
-  function strip(text: string) {
+  function strip(text: string, from?: MuseumFace) {
     return (
       <View style={s.row}>
         {[...text].map((c) => (
@@ -488,7 +491,7 @@ export default function Studio() {
             key={c}
             accessibilityRole="button"
             accessibilityLabel={"查" + c}
-            onPress={() => search(c)}
+            onPress={() => search(c, from)}
             style={s.tile}
           >
             <Text style={{ fontFamily: "Ma", fontSize: 29, color: ink }}>
@@ -682,7 +685,8 @@ export default function Studio() {
               : "1256 年。行到水窮處，坐看雲起時。"}
           点选框中的字，查看写法。
         </Text>
-        {sourceFace !== 2 && strip(Object.keys(works[sourceFace]).join(""))}
+        {sourceFace !== 2 &&
+          strip(Object.keys(works[sourceFace]).join(""), sourceFace)}
         <Text style={s.body}>从右向左，自上而下读帖。</Text>
         <View
           style={{ flexDirection: "row", gap: 6 }}
@@ -710,7 +714,7 @@ export default function Studio() {
                       key={c}
                       accessibilityRole="button"
                       accessibilityLabel={"原帖选字" + c}
-                      onPress={() => search(c)}
+                      onPress={() => search(c, sourceFace)}
                       style={{
                         position: "absolute",
                         left: ((b.x / scroll.width) * 100 +
@@ -792,7 +796,7 @@ export default function Studio() {
                       </Text>
                     </View>
                   </Pressable>
-                  {strip(chars.join(""))}
+                  {strip(chars.join(""), face)}
                 </View>
               );
             })}

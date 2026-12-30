@@ -32,6 +32,10 @@ it("centers a selected glyph in a single scroll or either couplet column", () =>
 });
 it("keeps every museum viewport inside its source and restores the correct reference", () => {
   assert.deepEqual(mastersFor("水"), [3, 4]);
+  assert.deepEqual(mastersFor("水", 4), [4, 3]);
+  assert.deepEqual(mastersFor("水", 2), [3, 4]);
+  assert.deepEqual(mastersFor("永", 4), [2]);
+  assert.deepEqual(mastersFor("水"), [3, 4]);
   for (const face of museumFaces)
     for (const [char, box] of Object.entries(works[face])) {
       assert.equal(lookup(char), char);

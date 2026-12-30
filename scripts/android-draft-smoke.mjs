@@ -374,6 +374,12 @@ async function exerciseDraft() {
   capture("offline-author");
   tap(await control("打开宋理宗《王維詩》"));
   await checkInk("song", await control("原帖选字水", true));
+  tap(await control("原帖选字水"));
+  await control("放大查看宋理宗《王維詩》水");
+  await control("临写文徵明《赐锦诗》水");
+  capture("song-water-first");
+  adb("shell", "input", "keyevent", "BACK");
+  await checkInk("song-return", await control("原帖选字水"));
   restart();
   tap(await control("文徵明《赐锦诗》", true));
   tap(await control("查天"));
