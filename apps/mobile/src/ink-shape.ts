@@ -107,8 +107,40 @@ function tilt(rgb: Uint8Array, degrees: number) {
   return out;
 }
 
+// Android bilinear downsampling can alias dark threads in a silk scan into
+// isolated edge specks. Retry with a 3x3 box filter only on a rejected image.
+function softenTexture(rgb: Uint8Array) {
+  const out = new Uint8Array(rgb.length);
+  for (let y = 0; y < 128; y++)
+    for (let x = 0; x < 128; x++) {
+      const pixel = 128 * y + x;
+      let r = 0,
+        g = 0,
+        b = 0;
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const j =
+            3 *
+            (128 * Math.max(0, Math.min(127, y + dy)) +
+              Math.max(0, Math.min(127, x + dx)));
+          r += rgb[j]!;
+          g += rgb[j + 1]!;
+          b += rgb[j + 2]!;
+        }
+      out[3 * pixel] = Math.round(r / 9);
+      out[3 * pixel + 1] = Math.round(g / 9);
+      out[3 * pixel + 2] = Math.round(b / 9);
+    }
+  return out;
+}
+
 export function matchMuseum(rgb: Uint8Array) {
-  const query = inkShape(rgb);
+  if (rgb.length !== 128 * 128 * 3) return null;
+  let query = inkShape(rgb);
+  if (!query) {
+    rgb = softenTexture(rgb);
+    query = inkShape(rgb);
+  }
   if (!query) return null;
   const direct = matchUpright(query);
   if (direct) return direct;

@@ -93,6 +93,47 @@ it("recovers mildly tilted, off-center copies without inventing another work", a
   }
 });
 
+it("handles aliased silk texture after Android-style bilinear reduction without accepting a clipped glyph", async () => {
+  const box = works[4]["水"]!;
+  const scan = await sharp("assets/song.jpg")
+    .extract({ left: box.x, top: box.y, width: box.size, height: box.size })
+    .resize(640)
+    .extend({ left: 80, right: 80, top: 80, bottom: 80, extendWith: "copy" })
+    .raw()
+    .toBuffer();
+  for (const offset of [-0.5, 0, 0.5]) {
+    const out = Buffer.alloc(128 * 128 * 3);
+    for (let y = 0; y < 128; y++)
+      for (let x = 0; x < 128; x++) {
+        const u = ((x + 0.5) * 800) / 128 - 0.5 + offset;
+        const v = ((y + 0.5) * 800) / 128 - 0.5 + offset;
+        for (let k = 0; k < 3; k++) {
+          let sum = 0;
+          for (let i = 0; i < 2; i++)
+            for (let j = 0; j < 2; j++) {
+              const at =
+                ((Math.floor(v) + i) * 800 + Math.floor(u) + j) * 3 + k;
+              sum +=
+                scan[at]! *
+                (i ? v % 1 : 1 - (v % 1)) *
+                (j ? u % 1 : 1 - (u % 1));
+            }
+          out[(y * 128 + x) * 3 + k] = Math.round(sum);
+        }
+      }
+    const jpeg = await sharp(out, {
+      raw: { width: 128, height: 128, channels: 3 },
+    })
+      .jpeg({ quality: 94 })
+      .toBuffer();
+    const q = decode(jpeg, { useTArray: true, formatAsRGBA: false }).data;
+    assert.deepEqual(matchMuseum(q), { char: "水", face: 4 });
+    q.copyWithin(0, 40 * 128 * 3);
+    q.fill(128, 88 * 128 * 3);
+    assert.equal(matchMuseum(q), null);
+  }
+});
+
 it("does not force blank paper, a cross, an edge crop or a color block into the catalog", () => {
   const rgb = Buffer.alloc(128 * 128 * 3, 235);
   assert.equal(matchMuseum(rgb), null);
