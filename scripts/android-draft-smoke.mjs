@@ -457,6 +457,18 @@ async function exerciseDraft() {
   assert.match(process.env.GITHUB_RUN_NUMBER, /^[1-9]\d*$/);
   await control("离线预览版 · " + process.env.GITHUB_RUN_NUMBER, true);
   capture("version");
+  tap(await control("再练"));
+  await control("临写「山」");
+  await control("马善政体 · 字体示范");
+  capture("practice-again");
+  tap(await control("我的"));
+  tap(await control("取消收藏"));
+  await control("收藏 · 0");
+  restart();
+  tap(await control("我的"));
+  await control("收藏 · 0");
+  await control("练习记录 · 1");
+  capture("unfavorite-restored");
   await openCapture();
   tap(await control("拍摄单字"));
   tap(

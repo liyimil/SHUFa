@@ -26,6 +26,8 @@ import {
   families,
   grids,
   photoName,
+  stagedPhotoAction,
+  removeStudyPhoto,
   previousPhoto,
   type Entry,
   fonts,
@@ -110,9 +112,27 @@ function Photo({ item, label }: { item: Entry; label: string }) {
     </View>
   );
 }
+function recoverDeletions(history: Entry[]) {
+  if (!album.exists) return;
+  for (const staged of album.list()) {
+    if (!(staged instanceof File)) continue;
+    const action = stagedPhotoAction(staged.name, history);
+    if (!action) continue;
+    if (action.restore)
+      staged.moveSync(photoFile(action.id), { overwrite: false });
+    else staged.delete();
+  }
+}
 function load() {
   try {
-    return file.exists ? restore(file.textSync()) : { saved: [], history: [] };
+    if (!file.exists) return { saved: [], history: [] };
+    const restored = restore(file.textSync());
+    try {
+      recoverDeletions(restored.history);
+    } catch {
+      Alert.alert("作品整理未完成", "请检查存储空间，重启后会重试。");
+    }
+    return restored;
   } catch {
     return null;
   }
@@ -442,16 +462,29 @@ export default function Studio() {
     }
   }
   function removeEntry(item: Entry) {
+    const commit = () =>
+      save({ ...book, history: book.history.filter((row) => row !== item) });
     if (item.photo) {
       try {
         const image = photoFile(item.photo);
-        if (image.exists) image.delete();
+        const staged = new File(album, "deleting-" + photoName(item.photo));
+        if (image.exists) {
+          const original = photoFile(item.photo);
+          removeStudyPhoto(
+            () => image.moveSync(staged, { overwrite: false }),
+            commit,
+            () => staged.moveSync(original, { overwrite: false }),
+            () => staged.delete(),
+          );
+          return;
+        }
+        if (staged.exists) throw new Error();
       } catch {
-        Alert.alert("删除失败", "本机作品未能删除，请稍后重试。");
+        Alert.alert("作品整理未完成", "请检查存储空间，重启后会重试。");
         return;
       }
     }
-    save({ ...book, history: book.history.filter((row) => row !== item) });
+    commit();
   }
   function go(next: Page) {
     Keyboard.dismiss();

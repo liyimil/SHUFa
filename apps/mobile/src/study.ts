@@ -33,6 +33,31 @@ export function previousPhoto(history: Entry[], index: number) {
     .slice(index + 1)
     .find((row) => row.photo && row.char === target.char);
 }
+
+// Only files staged by a confirmed deletion can be recovered or purged.
+export function stagedPhotoAction(name: string, history: Entry[]) {
+  const id = /^deleting-study-([a-zA-Z0-9_-]{1,200}\.(?:jpg|png|webp))$/.exec(
+    name,
+  )?.[1];
+  if (!id) return;
+  return { id, restore: history.some((entry) => entry.photo === id) };
+}
+
+export function removeStudyPhoto(
+  stage: () => void,
+  commit: () => boolean,
+  undo: () => void,
+  purge: () => void,
+) {
+  stage();
+  let saved = false;
+  try {
+    saved = commit();
+  } finally {
+    if (!saved) undo();
+  }
+  if (saved) purge();
+}
 export const grids = ["米字格", "田字格", "无格"] as const;
 export type Notebook = {
   current?: Sample;

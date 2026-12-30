@@ -7,6 +7,8 @@ import {
   lessons,
   previousPhoto,
   photoName,
+  stagedPhotoAction,
+  removeStudyPhoto,
 } from "../src/study";
 import { coverage } from "../src/study-fonts";
 import {
@@ -17,6 +19,62 @@ import {
   focusOffset,
   practicePrompt,
 } from "../src/liang";
+
+it("only purges a staged photo after the notebook commit succeeds", () => {
+  for (const outcome of [
+    "ok",
+    "failed",
+    "throw",
+    "stage failed",
+    "purge failed",
+  ]) {
+    const log: string[] = [];
+    const step = (name: string) => {
+      log.push(name);
+      if (outcome === name + " failed") throw new Error(outcome);
+    };
+    const run = () =>
+      removeStudyPhoto(
+        () => step("stage"),
+        () => {
+          step("save");
+          if (outcome === "throw") throw new Error(outcome);
+          return outcome === "ok" || outcome === "purge failed";
+        },
+        () => step("undo"),
+        () => step("purge"),
+      );
+    if (outcome === "ok" || outcome === "failed") run();
+    else assert.throws(run, { message: outcome });
+    assert.deepEqual(
+      log,
+      outcome === "stage failed"
+        ? ["stage"]
+        : [
+            "stage",
+            "save",
+            outcome === "ok" || outcome === "purge failed" ? "purge" : "undo",
+          ],
+    );
+  }
+});
+
+it("recovers an interrupted deletion from committed history and ignores unrelated files", () => {
+  const id = "water_3.png";
+  const staged = "deleting-" + photoName(id);
+  assert.deepEqual(
+    stagedPhotoAction(staged, [{ char: "水", face: 3, at: 1, photo: id }]),
+    { id, restore: true },
+  );
+  assert.deepEqual(stagedPhotoAction(staged, []), { id, restore: false });
+  for (const name of [
+    photoName(id),
+    "draft-water_3.png",
+    "deleting-study-../abc.png",
+    staged + ".bak",
+  ])
+    assert.equal(stagedPhotoAction(name, []), undefined);
+});
 it("centers a selected glyph in a single scroll or either couplet column", () => {
   assert.equal(focusOffset(3, "天", 135, 1009, 600), 135 + 3120 + 96 - 300);
   assert.equal(
