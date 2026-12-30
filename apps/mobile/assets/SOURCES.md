@@ -15,3 +15,12 @@ The Cleveland Museum of Art，Severance and Greta Millikin Purchase Fund。纸�
 
 - 文徵明《赐锦诗》（应用内简称，约 1525 年）[1998.169](https://www.clevelandart.org/art/1998.169) · [API 160290](https://openaccess-api.clevelandart.org/api/artworks/160290) · [图档](https://openaccess-cdn.clevelandart.org/1998.169/1998.169_print.jpg) → wen.jpg，1009 × 3400，528416 字节，SHA-256 C82CCB5615BEE4B6CBD59186CA60E789B455F0CF94F3449192411E6A4FBF3D5F。
 - 宋理宗《王維詩》（1256 年）[1961.421.2](https://www.clevelandart.org/art/1961.421.2) · [API 136951](https://openaccess-api.clevelandart.org/api/artworks/136951) · [图档](https://openaccess-cdn.clevelandart.org/1961.421.2/1961.421.2_print.jpg) → song.jpg，3400 × 2807，3896242 字节，SHA-256 BE6E1D2BB831584A7A9B107A5BD2BC23B747CFACAC946F76DFD89F00D288233D。
+
+## 本机字形匹配的范围
+
+[字形索引](../src/museum-shapes.ts) 来自以上四张 CC0 图档的 17 个视窗，覆盖 16 个不同的字（「水」有两幅）。[匹配逻辑](../src/ink-shape.ts) 用 128 × 128 图像提取墨迹外框比例及 16 × 16 分区墨迹密度。它是近似图像检索，不是用馆藏训练识字模型。只在本机识字未返回可用单字后尝试，候选需用户点选。
+
+提交 6be0513 的开发机检查（不代表安卓真机结果）：
+
+- [自动化用例](../test/ink-shape.test.ts) 从四张源图重算索引。17 个视窗各自缩放、加留白、JPEG 压缩后均找回原字和书家。倒置样本均未匹配。这是同源测试，不能估计对新作品的识别率。
+- Windows System.Drawing 按两套内置 TTF 的独立轮廓逐字绘制，白底 128 × 128，墨迹长边 96 像素，直接调用 matchMuseum，不经过 OCR。龙藏体和马善政体各 6,763 张，分别有 6,758 和 6,757 张通过墨迹预检查。13,494 张未收录字样本无误匹配；32 张已收录字的不同字体写法也全部未匹配。说明该功能只适合找回接近原图的字形，不能依靠它识别不同书风或替代手动查字。
