@@ -62,8 +62,7 @@ export function inkShape(rgb: Uint8Array) {
 
 // Conservative near-copy search, not handwriting recognition. Compare
 // soft ink overlap and abstain if another reference is almost as close.
-export function matchMuseum(rgb: Uint8Array) {
-  const query = inkShape(rgb);
+function matchUpright(query: ReturnType<typeof inkShape>) {
   if (!query) return null;
   const ranked = museumShapes
     .map((ref) => {
@@ -86,4 +85,43 @@ export function matchMuseum(rgb: Uint8Array) {
   if (best.distance > 0.22 || ranked[1]!.distance - best.distance < 0.1)
     return null;
   return { char: best.ref.char, face: best.ref.face };
+}
+
+// Rotate the sampled image only. Clamp to the nearest paper edge rather
+// than adding white corners that would change the measured background.
+function tilt(rgb: Uint8Array, degrees: number) {
+  const angle = (degrees * Math.PI) / 180;
+  const cos = Math.cos(angle),
+    sin = Math.sin(angle);
+  const out = new Uint8Array(rgb.length);
+  const clamp = (n: number) => Math.max(0, Math.min(127, Math.round(n + 63.5)));
+  for (let y = 0; y < 128; y++)
+    for (let x = 0; x < 128; x++) {
+      const u = x - 63.5,
+        v = y - 63.5;
+      const source =
+        3 * (128 * clamp(v * cos + u * sin) + clamp(u * cos - v * sin));
+      const dest = 3 * (128 * y + x);
+      for (let i = 0; i < 3; i++) out[dest + i] = rgb[source + i]!;
+    }
+  return out;
+}
+
+export function matchMuseum(rgb: Uint8Array) {
+  const query = inkShape(rgb);
+  if (!query) return null;
+  const direct = matchUpright(query);
+  if (direct) return direct;
+  let match: ReturnType<typeof matchUpright> = null;
+  for (const angle of [-5, 5, -10, 10]) {
+    const candidate = matchUpright(inkShape(tilt(rgb, angle)));
+    if (!candidate) continue;
+    if (
+      match &&
+      (candidate.face !== match.face || candidate.char !== match.char)
+    )
+      return null;
+    match = candidate;
+  }
+  return match;
 }
