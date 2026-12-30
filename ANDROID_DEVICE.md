@@ -9,7 +9,7 @@
 手动体验无需 ADB。若已安装 Platform-Tools 并授权一台 USB 真机，可在仓库根目录执行下方只读核对，替换为实际下载目录。它比对本地清单、APK 和手机上已安装的 APK，不安装、不启动、不清除数据。核对通过只证明版本一致，不代表下表通过。若设备不允许读取安装包，记录「摘要未核对」，不要为此提权或卸载。
 
 ```powershell
-pwsh -File scripts/check-android-device.ps1 -Apk build/android-preview/52650436879/calligraphy-preview.apk
+pwsh -File scripts/check-android-device.ps1 -Apk build/android-preview/52654677758/calligraphy-preview.apk
 ```
 
 | 项目       | 操作与通过标准                                                                                                                               | 实测 |
