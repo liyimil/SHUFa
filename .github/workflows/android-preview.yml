@@ -71,7 +71,7 @@ jobs:
           cp "$apk" calligraphy-preview.apk
           sha256sum calligraphy-preview.apk | tee SHA256SUMS
       - name: Offline cold start, study and photo review on Android 35
-        timeout-minutes: 15
+        timeout-minutes: 20
         env:
           PREVIEW_RUNNER: ${{ runner.environment }}
         run: bash scripts/android-preview-smoke.sh
@@ -79,7 +79,9 @@ jobs:
         if: always()
         with:
           name: android-draft-checks
-          path: draft-*.png
+          path: |
+            draft-*.png
+            draft-ocr-*.json
           retention-days: 3
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4

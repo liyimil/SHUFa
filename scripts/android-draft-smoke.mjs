@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
+import { works, scrolls } from "../apps/mobile/src/liang.ts";
 
 const sharp = createRequire(
   new URL("../apps/api/package.json", import.meta.url),
@@ -252,6 +253,95 @@ async function printedWater() {
     .composite([{ input: glyph }])
     .png()
     .toBuffer();
+}
+
+// Exercise the production picker and reader on licensed scans. These are
+// observations, not a representative accuracy estimate or a phone test.
+async function checkMuseumReading(findThumbnail) {
+  for (const [face, file, char] of [
+    [2, "liang2", "永"],
+    [3, "wen", "水"],
+    [4, "song", "水"],
+  ]) {
+    const box = works[face][char];
+    const scan = await sharp("apps/mobile/assets/" + file + ".jpg")
+      .extract({ left: box.x, top: box.y, width: box.size, height: box.size })
+      .resize(640, 640)
+      .extend({
+        top: 80,
+        bottom: 80,
+        left: 180,
+        right: 180,
+        extendWith: "copy",
+      })
+      .png()
+      .toBuffer();
+    const readScan = await registerFixture("scan-" + file + ".png", scan);
+    restart();
+    await openCapture();
+    tap(await control("从相册选择", true));
+    tap(await findThumbnail());
+    tap(await control("确认裁切", true));
+    tap(await control("本机识字或更换范字", true));
+    tap(await control("本机识字 · 仅供参考"));
+    const label = (row) => row.text || row["content-desc"] || "";
+    const response = await find(
+      "museum recognition result",
+      (row) =>
+        row.package === app &&
+        /^(可能是「|没有可用的单字候选|本机识字暂不可用)/.test(label(row)),
+    );
+    const candidate = label(response).match(/^可能是「(.)」/)?.[1] ?? null;
+    const shot = capture("ocr-" + file);
+    const thumb = await control("待核对的草稿");
+    const [x, y, r, b] = thumb.bounds.match(/\d+/g).map(Number);
+    const actual = await sharp(shot)
+      .extract({ left: x, top: y, width: r - x, height: b - y })
+      .resize(32, 32)
+      .greyscale()
+      .raw()
+      .toBuffer();
+    const expected = await sharp(scan)
+      .extract({ left: 100, top: 0, width: 800, height: 800 })
+      .resize(32, 32)
+      .greyscale()
+      .raw()
+      .toBuffer();
+    const difference =
+      actual.reduce((sum, p, i) => sum + Math.abs(p - expected[i]), 0) /
+      actual.length;
+    assert.ok(
+      difference < 15,
+      "Unexpected gallery image for " + file + ": " + difference,
+    );
+    assert.ok(readScan().equals(scan));
+    assert.doesNotMatch(label(response), /^本机识字暂不可用/);
+    const result = {
+      source: scrolls[box.axis].id,
+      expected: char,
+      candidate,
+      outcome: !candidate
+        ? "abstained"
+        : candidate === char
+          ? "correct"
+          : "incorrect",
+      difference,
+    };
+    writeFileSync(
+      "draft-ocr-" + file + ".json",
+      JSON.stringify(result, null, 2),
+    );
+    console.log("Museum OCR", JSON.stringify(result));
+    tap(await control("草稿查" + char));
+    await control(
+      "草稿选用" +
+        ["", "", "梁启超《对联书法》", "文徵明《赐锦诗》", "宋理宗《王維詩》"][
+          face
+        ] +
+        char,
+      true,
+    );
+  }
 }
 
 async function exerciseDraft() {
@@ -550,6 +640,7 @@ async function exerciseDraft() {
   capture("measured-water");
   assert.ok(readWater().equals(water));
   assert.ok(readOriginal().equals(original));
+  await checkMuseumReading(findThumbnail);
   console.log(
     "PASS: rotated crop, grid, comparison, reset, cancelled and confirmed replacement, cold restart, discard and original preservation",
   );
