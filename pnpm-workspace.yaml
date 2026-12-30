@@ -5,7 +5,8 @@ packages:
 overrides:
   "metro@0.84": "0.84.6"
   "glob@13": "14.0.6"
-  "minimatch@10": "11.0.22"
+  "minimatch@10": "11.0.25"
+  "minimatch@11": "11.0.25"
   "zod@3": "4.6.6"
   "baseline-browser-mapping@2": "2.11.0"
   "body-parser@2": "2.4.0"
