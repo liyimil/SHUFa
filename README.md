@@ -78,6 +78,8 @@ AI 服务使用独立 Python 环境，具体命令见 `apps/ai-service/README.md
 
 已登录 GitHub CLI 的开发者可执行 `pwsh -File scripts/get-android-preview.ps1 -RunId <构建编号> -ExpectedCommit <已核实的40位提交SHA>`。脚本核对仓库、工作流和提交，下载到 `build/android-preview/<构建编号>/` 并检查文件摘要。摘要用于发现传输损坏，不代替对提交和构建来源的信任。脚本不会自动安装。
 
+加上 `-IncludeEvidence` 可同时取回同一次运行的模拟器首页、字库、习字、我的和作品复盘截图，并在有馆藏识字记录时列出候选结果。`-RunId` 填 GitHub Actions 运行链接末尾的长数字，不是「我的」页显示的预览版短编号。远端产物仅保留 3 天。
+
 也可在 GitHub Actions 的 **Android preview** 成功任务里下载 `calligraphy-android-arm64`，解压后按 `SHA256SUMS` 校验 APK。仅使用自己信任的提交生成的包。构建产物保留三天，使用测试签名，不包含服务地址。可以拍照、从相册选字、裁切、开关米字格、恢复和清除草稿。米字格不会写入图片。未连接后端时不展示上传、收藏、历史和反馈入口。
 
 安装依赖后，在 Android Studio 的 SDK Manager 勾选 Platform-Tools、Android SDK Platform 36、Build-Tools 36.0.0 和 NDK 27.1.12297006。用数据线连接手机，开启 USB 调试并确认电脑指纹。建议使用短英文路径检出仓库，避免 Windows 原生编译路径问题。
