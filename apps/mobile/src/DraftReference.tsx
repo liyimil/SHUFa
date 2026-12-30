@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { fonts, families, lookup, type Sample } from "./study";
-import { mastersFor } from "./liang";
+import { mastersFor, practicePrompt } from "./liang";
 import { LiangImage } from "./LiangImage";
 const reader = requireOptionalNativeModule<{
   read: (uri: string) => Promise<string | null>;
@@ -39,9 +39,15 @@ export function DraftReference({
   const [reading, setReading] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const [candidate, setCandidate] = useState<string | null>();
+  const [accepted, setAccepted] = useState(false);
+  function manual(text: string) {
+    setAccepted(false);
+    setValue(text);
+  }
   async function recognize() {
     if (!reader || reading) return;
     setReading(true);
+    setAccepted(false);
     setUnavailable(false);
     setCandidate(undefined);
     try {
@@ -142,7 +148,10 @@ export function DraftReference({
               <Pressable
                 accessibilityRole="button"
                 disabled={busy}
-                onPress={() => setValue(candidate)}
+                onPress={() => {
+                  setValue(candidate);
+                  setAccepted(true);
+                }}
                 style={{
                   padding: 14,
                   backgroundColor: "#eee7da",
@@ -163,7 +172,7 @@ export function DraftReference({
               placeholderTextColor="#625949"
               selectTextOnFocus
               value={value}
-              onChangeText={setValue}
+              onChangeText={manual}
               style={{
                 fontSize: 22,
                 padding: 12,
@@ -179,7 +188,7 @@ export function DraftReference({
                   accessibilityLabel={"草稿查" + c}
                   disabled={busy}
                   key={c}
-                  onPress={() => setValue(c)}
+                  onPress={() => manual(c)}
                   style={{
                     padding: 14,
                     backgroundColor: "#eee7da",
@@ -201,14 +210,25 @@ export function DraftReference({
             {char && !mastersFor(char).length && (
               <Text>暂无该字的离线原帖，可用下方字体对照。</Text>
             )}
+            {accepted &&
+              char &&
+              char === candidate &&
+              mastersFor(char).length > 0 && (
+                <Text style={{ color: "#625949", lineHeight: 21 }}>
+                  根据你点选的「{char}
+                  」推荐。以下提示来自原帖，不是对照片的评价。
+                </Text>
+              )}
             {char &&
               [...mastersFor(char), 0, 1].map((n) => {
                 const face = n as Sample["face"];
+                const prompt = practicePrompt(char, face);
                 return (
                   <Pressable
                     key={face}
                     accessibilityRole="button"
                     accessibilityLabel={"草稿选用" + fonts[face] + char}
+                    accessibilityHint={prompt}
                     disabled={busy}
                     onPress={() => choose({ char, face })}
                     style={{
@@ -238,6 +258,11 @@ export function DraftReference({
                       <Text style={{ fontSize: 17, color: "#252f2a" }}>
                         {fonts[face]}
                       </Text>
+                      {prompt && (
+                        <Text style={{ color: "#625949", lineHeight: 21 }}>
+                          {prompt}
+                        </Text>
+                      )}
                       <Text style={{ color: "#a23624" }}>
                         {face >= 2 ? "选用馆藏局部" : "选用字体示范"} ›
                       </Text>

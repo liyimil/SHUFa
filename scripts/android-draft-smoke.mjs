@@ -255,6 +255,14 @@ async function printedWater() {
     .toBuffer();
 }
 
+function draftOption(label) {
+  return find(
+    label,
+    (row) => row.package === app && row["content-desc"]?.startsWith(label),
+    true,
+  );
+}
+
 // Exercise the production picker and reader on licensed scans. These are
 // observations, not a representative accuracy estimate or a phone test.
 async function checkMuseumReading(findThumbnail) {
@@ -333,13 +341,12 @@ async function checkMuseumReading(findThumbnail) {
     );
     console.log("Museum OCR", JSON.stringify(result));
     tap(await control("草稿查" + char));
-    await control(
+    await draftOption(
       "草稿选用" +
         ["", "", "梁启超《对联书法》", "文徵明《赐锦诗》", "宋理宗《王維詩》"][
           face
         ] +
         char,
-      true,
     );
   }
 }
@@ -629,10 +636,10 @@ async function exerciseDraft() {
   await control("没有可用的单字候选，请手动输入，或重新裁切。");
   capture("ocr-abstained");
   tap(await control("草稿查水"));
-  await control("草稿选用文徵明《赐锦诗》水");
-  await control("草稿选用宋理宗《王維詩》水");
+  await draftOption("草稿选用文徵明《赐锦诗》水");
+  await draftOption("草稿选用宋理宗《王維詩》水");
   capture("reference-picker");
-  tap(await control("草稿选用宋理宗《王維詩》水"));
+  tap(await draftOption("草稿选用宋理宗《王維詩》水"));
   await control("对照「水」", true);
   restart();
   await openCapture();
@@ -658,8 +665,13 @@ async function exerciseDraft() {
   const candidate = await control("可能是「水」。点此查字，或在下方手动改字。");
   capture("ocr-water");
   tap(candidate);
-  await control("草稿选用宋理宗《王維詩》水");
-  tap(await control("草稿选用文徵明《赐锦诗》水"));
+  await control(
+    "根据你点选的「水」推荐。以下提示来自原帖，不是对照片的评价。",
+    true,
+  );
+  await draftOption("草稿选用宋理宗《王維詩》水");
+  capture("ocr-prompts");
+  tap(await draftOption("草稿选用文徵明《赐锦诗》水"));
   tap(await control("对照「水」", true));
   tap(await control("本机测量 · 对照原帖宽高", true));
   await control("照片里是「水」吗？");
