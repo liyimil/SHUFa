@@ -39,7 +39,7 @@ import {
   type Sample,
 } from "./study";
 import { fontLicense } from "./study-fonts";
-import { matchingWorks } from "./collection";
+import { matchingWorks, resolveSearch } from "./collection";
 import { GlyphInspector } from "./GlyphInspector";
 import { images, LiangImage } from "./LiangImage";
 import {
@@ -289,7 +289,8 @@ export default function Studio() {
   const activeTab = page === "查字结果" ? "字库" : page;
   const [input, setInput] = useState("");
   const [char, setChar] = useState("");
-  const [hint, setHint] = useState("");
+  const [options, setOptions] =
+    useState<Extract<ReturnType<typeof resolveSearch>, { kind: "choose" }>>();
   const [author, setAuthor] = useState("");
   const [needle, setNeedle] = useState("");
   const [focus, setFocus] = useState("");
@@ -492,21 +493,21 @@ export default function Studio() {
     setNotice("");
     if (next === "字库") {
       setInput("");
-      setHint("");
+      setOptions(undefined);
       if (page === "字库") content.current?.scrollTo({ y: 0, animated: false });
     }
     setStack((prev) => navigate(prev, next));
   }
   const back = useCallback(() => {
     Keyboard.dismiss();
-    if (stack.at(-2) === "查字结果") setInput(char);
+    if (stack.at(-2) === "查字结果") setInput(options?.value ?? char);
     else if (page === "查字结果" || page === "字库") {
       setInput("");
-      setHint("");
+      setOptions(undefined);
     }
     setNotice("");
     setStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
-  }, [stack, char, page]);
+  }, [stack, char, page, options]);
   useEffect(() => {
     const listener = BackHandler.addEventListener("hardwareBackPress", () => {
       if (stack.length <= 1) return false;
@@ -520,20 +521,14 @@ export default function Studio() {
     if (page === "原帖欣赏" && from !== undefined) setFocus(value);
     if (page === "查字结果")
       content.current?.scrollTo({ y: 0, animated: false });
-    const result = lookup(value);
-    if (!result && matchingWorks(value.trim(), "").length && value.trim()) {
-      browse(value.trim());
+    const result = resolveSearch(value);
+    if (result.kind === "transcription") {
+      browse(result.value);
       return;
     }
-    setInput(value.trim());
-    setChar(result ?? "");
-    setHint(
-      result
-        ? ""
-        : value.trim().length === 1
-          ? "离线字库暂未收录，试试下方的字。"
-          : "请输入一个汉字，例如「永」。",
-    );
+    setInput(result.value);
+    setChar(result.kind === "sample" ? result.value : "");
+    setOptions(result.kind === "choose" ? result : undefined);
     go("查字结果");
   }
   function start(sample: Sample) {
@@ -586,7 +581,7 @@ export default function Studio() {
         value={input}
         onChangeText={(value) => {
           setInput(value);
-          setHint("");
+          setOptions(undefined);
         }}
         onSubmitEditing={() => search(input)}
         returnKeyType="search"
@@ -659,7 +654,24 @@ export default function Studio() {
     ) : page === "字库" || page === "查字结果" ? (
       <>
         {searchBox}
-        {!!hint && <Text style={{ color: red }}>{hint}</Text>}
+        {options && (
+          <>
+            <Text style={{ color: options.choices.length ? ink : red }}>
+              {options.hint}
+            </Text>
+            {!!options.choices.length && (
+              <View style={s.row}>
+                {options.choices.map((letter) => (
+                  <Button
+                    key={letter}
+                    label={letter}
+                    press={() => search(letter)}
+                  />
+                ))}
+              </View>
+            )}
+          </>
+        )}
         {page === "查字结果" &&
         char &&
         input.trim().normalize("NFC") === char ? (

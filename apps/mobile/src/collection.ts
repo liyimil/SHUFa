@@ -1,4 +1,5 @@
 import index from "../../admin/lib/seed-index.json";
+import { lookup } from "./study";
 
 // Source notes & indexing conventions: docs/seed-transcription-index.md.
 const authors: Record<string, string> = {
@@ -22,4 +23,27 @@ export function matchingWorks(char: string, author: string) {
       (!author || work.author === author) &&
       (!char || Object.prototype.hasOwnProperty.call(work.positions, char)),
   );
+}
+
+// Do not silently substitute a simplified/traditional variant. Only offer
+// characters that can open an offline sample or an exact transcription.
+export function resolveSearch(input: string) {
+  const value = input.trim().normalize("NFC");
+  const char = lookup(value);
+  if (char) return { kind: "sample", value: char } as const;
+  if (value && matchingWorks(value, "").length)
+    return { kind: "transcription", value } as const;
+  const choices = new Set<string>();
+  for (const letter of value) {
+    if (lookup(letter) || matchingWorks(letter, "").length) choices.add(letter);
+    if (choices.size === 12) break;
+  }
+  const hint = choices.size
+    ? "点选要查的字"
+    : /^[\u3400-\u9fff\uf900-\ufaff\u{20000}-\u{2ffff}\u{30000}-\u{323af}]$/u.test(
+          value,
+        )
+      ? "离线字库暂未收录，试试下方的字。"
+      : "请输入一个汉字，例如「永」。";
+  return { kind: "choose", value, hint, choices: [...choices] } as const;
 }

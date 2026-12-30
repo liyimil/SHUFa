@@ -384,6 +384,14 @@ async function checkMuseumReading(findThumbnail) {
 }
 
 async function exerciseDraft() {
+  tap(await control("查字"));
+  await control("请输入一个汉字，例如「永」。");
+  await control("按主题选字");
+  capture("empty-search");
+  tap(await control("查水"));
+  await control("「水」同字对照");
+  adb("shell", "input", "keyevent", "BACK");
+  await control("开始临摹");
   tap(await control("看梁启超对联书法", true));
   await checkInk("liang", await control("原帖选字永"));
   tap(await control("原帖选字永"));
