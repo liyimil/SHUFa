@@ -9,7 +9,7 @@
 手动体验无需 ADB。若已安装 Platform-Tools 并授权一台 USB 真机，可在仓库根目录执行下方只读核对，替换为实际下载目录。它比对本地清单、APK 和手机上已安装的 APK，不安装、不启动、不清除数据。核对通过只证明版本一致，不代表下表通过。若设备不允许读取安装包，记录「摘要未核对」，不要为此提权或卸载。
 
 ```powershell
-pwsh -File scripts/check-android-device.ps1 -Apk build/android-preview/52654677758/calligraphy-preview.apk
+pwsh -File scripts/check-android-device.ps1 -Apk build/android-preview/52778866118/calligraphy-preview.apk
 ```
 
 | 项目       | 操作与通过标准                                                                                                                               | 实测 |
@@ -25,7 +25,7 @@ pwsh -File scripts/check-android-device.ps1 -Apk build/android-preview/526546777
 | 对比与删除 | 保存两次不同的同字练习。我的作品中放大切换，两幅方向正确、倍率保持。删一幅后另一幅可看，取消收藏，再重开核对。原相册照片和独立草稿不受影响。 | 未测 |
 | 智能建议   | 仅在具备识别能力的版本实测。记录候选是否可改、建议依据及练法、低置信度和服务不可用时的处理。不得用手动查字或宽高估计代替。                   | 未测 |
 
-### 新版专项复测（106 版不含这些改动）
+### 新版专项复测（适用于 112 版）
 
 每台设备、每个版本分别留一份记录。先核对「我的」底部版本号。使用模拟器或重拍屏幕得到的结果不能填入真实手写一栏。
 
