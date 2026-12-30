@@ -27,6 +27,7 @@ jobs:
     env:
       EXPO_NO_DOTENV: "1"
       ANDROID_OFFLINE_PREVIEW: "1"
+      EXPO_PUBLIC_ANDROID_PREVIEW_NUMBER: ${{ github.run_number }}
       EXPO_NO_TELEMETRY: "1"
     steps:
       - uses: actions/checkout@v4
@@ -55,16 +56,17 @@ jobs:
         run: bash gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --no-daemon --max-workers=2
       - name: Verify package, embedded bundle and signature
         run: |
+          set -eo pipefail
           apk=apps/mobile/android/app/build/outputs/apk/release/app-release.apk
           tools="$ANDROID_HOME/build-tools/36.0.0"
-          "$tools/apksigner" verify --verbose "$apk"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee preview-signature.txt
           "$tools/aapt" dump permissions "$apk" > preview-permissions.txt
           grep -F 'android.permission.CAMERA' preview-permissions.txt
           if grep -E 'android\.permission\.(INTERNET|RECORD_AUDIO|SYSTEM_ALERT_WINDOW)' preview-permissions.txt; then
             echo "Unexpected network, microphone or overlay permission in offline APK" >&2
             exit 1
           fi
-          "$tools/aapt" dump badging "$apk" | grep "^package: name='com.calligraphy.learning'"
+          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.calligraphy.learning' versionCode='$GITHUB_RUN_NUMBER' versionName='0.1.$GITHUB_RUN_NUMBER'" | tee preview-package.txt
           unzip -Z1 "$apk" | grep -Fx assets/index.android.bundle
           unzip -Z1 "$apk" | grep -Fx lib/arm64-v8a/libreactnative.so
           unzip -Z1 "$apk" | grep -Fx lib/x86_64/libreactnative.so
@@ -97,5 +99,7 @@ jobs:
             calligraphy-preview.apk
             SHA256SUMS
             preview-permissions.txt
+            preview-package.txt
+            preview-signature.txt
           retention-days: 3
           if-no-files-found: error

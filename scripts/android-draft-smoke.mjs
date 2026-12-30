@@ -441,6 +441,9 @@ async function exerciseDraft() {
   await control("练习记录 · 1");
   await control("收藏 · 1");
   capture("profile");
+  assert.match(process.env.GITHUB_RUN_NUMBER, /^[1-9]\d*$/);
+  await control("离线预览版 · " + process.env.GITHUB_RUN_NUMBER, true);
+  capture("version");
   await openCapture();
   tap(await control("拍摄单字"));
   tap(

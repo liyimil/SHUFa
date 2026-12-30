@@ -1010,6 +1010,11 @@ export default function Studio() {
           );
         })}
         <Button soft label="字体来源与许可" press={() => go("字体许可")} />
+        {process.env.EXPO_PUBLIC_ANDROID_PREVIEW_NUMBER && (
+          <Text style={s.body}>
+            离线预览版 · {process.env.EXPO_PUBLIC_ANDROID_PREVIEW_NUMBER}
+          </Text>
+        )}
       </>
     ) : (
       <Text selectable style={s.body}>
