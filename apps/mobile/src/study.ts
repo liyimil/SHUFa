@@ -33,7 +33,13 @@ export function previousPhoto(history: Entry[], index: number) {
     .slice(index + 1)
     .find((row) => row.photo && row.char === target.char);
 }
-export type Notebook = { current?: Sample; saved: Sample[]; history: Entry[] };
+export const grids = ["米字格", "田字格", "无格"] as const;
+export type Notebook = {
+  current?: Sample;
+  grid?: (typeof grids)[number];
+  saved: Sample[];
+  history: Entry[];
+};
 export const lessons = [
   { name: "山水之间", text: "山水云月风松", tip: "观察横竖的长短与字内留白。" },
   {
@@ -74,6 +80,8 @@ export function restore(raw: string): Notebook {
   )
     throw new Error("Invalid notebook");
   const photos = new Set<string>();
+  // A damaged optional preference must not lock users out of their work.
+  if (book.grid !== undefined && !grids.includes(book.grid)) delete book.grid;
   for (const row of book.history) {
     if (row.photo === undefined) continue;
     const name = photoName(row.photo);

@@ -417,6 +417,16 @@ async function exerciseDraft() {
   tap(await control("记一次练习", true));
   await control("已记下第 1 次临写，可在「我的」复习。", true);
   restart();
+  tap(await control("继续练习"));
+  await control("临写「山」");
+  await find(
+    "restored practice grid",
+    (row) =>
+      row.package === app &&
+      row["content-desc"] === "田字格" &&
+      row.selected === "true",
+  );
+  capture("grid-restored");
   tap(await control("我的"));
   await control("练习记录 · 1");
   await control("收藏 · 1");

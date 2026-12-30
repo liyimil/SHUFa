@@ -101,6 +101,23 @@ it("rejects shared image ownership and untrusted file locations", () => {
     restore(JSON.stringify({ saved: [], history: [item, item] })),
   );
 });
+it("retains the grid on restart without losing earlier notebooks or damaged preferences", () => {
+  const current = { char: "水", face: 4 };
+  const book = {
+    saved: [current],
+    current,
+    history: [{ ...current, at: 100 }],
+  };
+  for (const grid of ["米字格", "田字格", "无格"]) {
+    assert.deepEqual(restore(JSON.stringify({ ...book, grid })), {
+      ...book,
+      grid,
+    });
+  }
+  for (const grid of [undefined, null, 42, "invalid"]) {
+    assert.deepEqual(restore(JSON.stringify({ ...book, grid })), book);
+  }
+});
 it("restores independent styles, history and current selection", () => {
   const sample = { char: "永", face: 0 } as const;
   const book = {

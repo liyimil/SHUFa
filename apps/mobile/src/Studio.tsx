@@ -24,6 +24,7 @@ import { LongCang_400Regular } from "@expo-google-fonts/long-cang";
 import Capture from "./App";
 import {
   families,
+  grids,
   photoName,
   previousPhoto,
   type Entry,
@@ -122,15 +123,18 @@ function Button({
   label,
   press,
   soft = false,
+  selected,
 }: {
   label: string;
   press: () => void;
   soft?: boolean;
+  selected?: boolean;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={selected === undefined ? undefined : { selected }}
       onPress={press}
       style={({ pressed }) => [
         s.button,
@@ -311,7 +315,7 @@ export default function Studio() {
       ),
     );
   }
-  const [grid, setGrid] = useState("米字格");
+  const grid = book.grid ?? grids[0];
   const [notice, setNotice] = useState("");
   const [photosOnly, setPhotosOnly] = useState(false);
   const [today] = useState(
@@ -851,12 +855,15 @@ export default function Studio() {
             )}
             <Sheet sample={current} grid={grid} />
             <View style={s.row}>
-              {["米字格", "田字格", "无格"].map((label) => (
+              {grids.map((label) => (
                 <Button
                   key={label}
                   soft={grid !== label}
+                  selected={grid === label}
                   label={label}
-                  press={() => setGrid(label)}
+                  press={() => {
+                    if (grid !== label) save({ ...book, grid: label });
+                  }}
                 />
               ))}
             </View>
