@@ -1,4 +1,33 @@
-# AI 辅助书法学习产品：完整 AI 交接文档
+# 墨习 · 开发交接
+
+<a id="android"></a>
+
+## 当前只交付 Android
+
+验收按 [A1–A6](ANDROID_GOAL.md)。先看[已核验 APK 与截图](ANDROID_PREVIEW.md)，再看[真机记录](ANDROID_DEVICE.md)。源码提交、GitHub 构建、已下载校验的包与手机实测是四件事；不得把新提交的功能写进旧包说明。不要把下方历史多端任务当作当前待办。
+
+| 目标    | 当前入口和验证重点                                                                                                                                                                                                                                                              |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A1 首页 | [index.ts](apps/mobile/index.ts) 注册 [Studio.tsx](apps/mobile/src/Studio.tsx)，四页和系统返回在 [navigation.ts](apps/mobile/src/navigation.ts)。App.tsx 仅作为拍字子页。检查首次打开不要求注册或授权。                                                                         |
+| A2 查字 | [原帖来源](apps/mobile/assets/SOURCES.md) 对应三件作品、四张图、17 个范字视窗；[liang.ts](apps/mobile/src/liang.ts) 定义位置和观察提示。两套开源字体共覆盖 6763 字，不是 6763 个原帖字。[collection.ts](apps/mobile/src/collection.ts) 复用旧工程的静态释文索引，不需运行后台。 |
+| A3 临写 | [study.ts](apps/mobile/src/study.ts) 校验本机记录。用「水」选宋理宗，切田字格后重启，核对字、书家与格子均保留。                                                                                                                                                                 |
+| A4 复习 | Studio 将当前范字、格子、收藏和记录存入应用私有 study-v1.json。作品副本在 study-photos-v1，草稿与相册原图独立。检查再练、取消收藏、两次同字切换及删除后重启。不要通过卸载或清空用户数据处理升级失败。                                                                           |
+| A5 拍字 | [DraftReference.tsx](apps/mobile/src/DraftReference.tsx) 使用 [本机识字模块](apps/mobile/modules/ink-reader) 给出可纠正候选；[ink.ts](apps/mobile/src/ink.ts) 只算墨迹宽高。原帖提示、几何测量和模型识字分开验收。没有证据证明能诊断笔法或达到教师水平。                        |
+| A6 交付 | [操作说明](README.md#android-preview)。使用同一次成功运行的 APK、权限清单、截图与测试结果。真实照片、拍摄质量和真实手机交互仍需按真机表逐项记录，拒绝相机权限与允许后拍摄两种路径都要测。                                                                                       |
+
+在仓库根目录使用 Node 24、pnpm 11.9.0。安装后不需要后端或云服务密钥：
+
+```powershell
+pnpm install --frozen-lockfile
+pnpm --filter @calligraphy/mobile test
+pnpm --filter @calligraphy/mobile typecheck
+pnpm --filter @calligraphy/mobile build
+gh run list --workflow android-preview.yml --limit 5
+```
+
+上面的 build 只导出 JS 和资源，不能替代 APK。原生构建见 [android-preview.yml](.github/workflows/android-preview.yml)。同一 PR 保留正在执行的任务和最新排队任务。用运行详情的 headSha 核实源提交。模拟器测试会创建合成图、改网络状态和重启应用，仅限一次性托管环境，不能对用户手机运行。
+
+## 历史多端交接资料
 
 > 当前以[安卓书法 App 目标](./ANDROID_GOAL.md)为准。下方多端计划与进度仅供历史参考，不作为本版验收依据。
 

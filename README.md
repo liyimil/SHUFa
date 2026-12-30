@@ -1,12 +1,18 @@
-# AI 辅助书法学习平台
+# 墨习 · Android 书法学习 App
 
 > 当前以[安卓书法 App 目标](./ANDROID_GOAL.md)为准。下方多端计划与进度仅供历史参考，不作为本版验收依据。
 
-本仓库用于实现“拍摄单字—识别确认—检索名家同字—对比—个性化建议—再次练习—记录与分享”的 MVP。
+从首页查「水」，比较文徵明与宋理宗的写法，选一字临摹，在「我的」复习。看帖、查字、收藏和练习记录都能离线使用，无需登录、拍照、上传或 Expo Go。拍字对比是「习字」里的可选工具。
 
 ## AI / 开发者接手入口
 
-继续开发前请按顺序阅读：
+1. [安卓目标和 A1–A6 验收标准](ANDROID_GOAL.md) · [可安装版本、截图及已验证范围](ANDROID_PREVIEW.md) · [真机验收记录](ANDROID_DEVICE.md)
+2. [安卓开发交接](HANDOFF.md#android) · [离线原帖来源](apps/mobile/assets/SOURCES.md)
+3. [Windows 安卓真机预览](#android-preview)（使用现成 APK 不需要本地 SDK）
+
+## 历史多端工程
+
+以下仅在追溯旧功能时参考。运行当前离线 APK 不需要启动这些服务：
 
 1. [完整交接文档](HANDOFF.md)
 2. [M0～M9 完整任务清单](TASK_CHECKLIST.md)
@@ -70,9 +76,11 @@ pnpm --filter @calligraphy/mobile dev
 
 AI 服务使用独立 Python 环境，具体命令见 `apps/ai-service/README.md`。
 
-### Windows 安卓真机预览（无需 Expo Go）
+<a id="android-preview"></a>
 
-新的 Android preview 工作流把 arm64-v8a 和 x86_64 打进同一 APK，沿用原下载名称。发布构建产物前，在 GitHub 托管的 Android 35 模拟器上冷启动，检查本地预览标题和两个取图入口，并检查首页未露出练习记录和收藏入口。首页截图单独保存在 `android-emulator-home`。此项不验证相机权限、实拍质量、联网链路或真机兼容性。
+## Windows 安卓真机预览（无需 Expo Go）
+
+Android preview 工作流把 arm64-v8a 和 x86_64 打进同一 APK。在 GitHub 托管的 Android 35 模拟器中启用飞行模式、关闭 Wi-Fi，冷启动检查首页查字与临摹入口，再测试原帖选字、临写记录、收藏、重启、拒绝相机和相册选图。首页截图保存在 `android-emulator-home`。这不能替代真机拍摄与兼容性验收。
 
 草稿测试在同一台一次性模拟器中生成分色图，用系统相册选取，收紧选框并右转，按实际截图像素检查方向，核对输出尺寸，开启米字格，强制重启核对草稿，再放弃并重启，验证相册文件字节不变。截图产物为 `android-draft-checks`，失败时也尝试保留现场。此用例只验证图片处理和草稿生命周期，不评价识别率或书法水平。
 
@@ -80,18 +88,18 @@ AI 服务使用独立 Python 环境，具体命令见 `apps/ai-service/README.md
 
 加上 `-IncludeEvidence` 可同时取回同一次运行的模拟器首页、字库、习字、我的和作品复盘截图，并在有馆藏识字记录时列出候选结果。`-RunId` 填 GitHub Actions 运行链接末尾的长数字，不是「我的」页显示的预览版短编号。远端产物仅保留 3 天。
 
-也可在 GitHub Actions 的 **Android preview** 成功任务里下载 `calligraphy-android-arm64`，解压后按 `SHA256SUMS` 校验 APK。仅使用自己信任的提交生成的包。构建产物保留三天，使用测试签名，不包含服务地址。可以拍照、从相册选字、裁切、开关米字格、恢复和清除草稿。米字格不会写入图片。未连接后端时不展示上传、收藏、历史和反馈入口。
+也可在 GitHub Actions 的 **Android preview** 成功任务里下载 `calligraphy-android-arm64`，解压后按 `SHA256SUMS` 校验 APK。仅使用自己信任的提交生成的包。预览包使用测试签名，不包含服务地址。「我的」里可查看本机收藏、临写记录和作品。离线版不上传，米字格不会写入图片。
 
-安装依赖后，在 Android Studio 的 SDK Manager 勾选 Platform-Tools、Android SDK Platform 36、Build-Tools 36.0.0 和 NDK 27.1.12297006。用数据线连接手机，开启 USB 调试并确认电脑指纹。建议使用短英文路径检出仓库，避免 Windows 原生编译路径问题。
+仅本地编译时需要：安装依赖后，在 Android Studio 的 SDK Manager 勾选 Platform-Tools、Android SDK Platform 36、Build-Tools 36.0.0 和 NDK 27.1.12297006。建议使用短英文路径检出仓库，避免 Windows 原生编译路径问题。只有通过 ADB 调试时才需要开启 USB 调试。
 
 ```powershell
 pwsh -File scripts/android-preview.ps1 -CheckOnly
 pwsh -File scripts/android-preview.ps1
 ```
 
-SDK 在其他目录时追加 `-Sdk D:\Android\Sdk`。脚本只列设备、构建并验签，不自动安装。将输出的 APK 复制到手机后打开安装。该包内嵌 JS，默认使用调试签名，仅供内部测试。未设置 `EXPO_PUBLIC_API_BASE_URL` 时可预览选图和裁切；联网流程需在打包前配置手机可访问的 HTTPS API，并保证签名图片地址也能访问。
+SDK 在其他目录时追加 `-Sdk D:\Android\Sdk`。脚本只列设备、构建并验签，不自动安装。将输出的 APK 复制到手机后打开安装。该包内嵌 JS，仅供内部测试。若签名冲突，请勿卸载含作品的版本。
 
-## 当前能力边界
+## 历史联网方案的能力边界（不代表当前离线包）
 
 App 的核心流程已接通；在毛笔字识别模型和真实评测集完成前，用户通过手动输入确认汉字。结构提示只使用可复核的重心和高宽比差异，不作艺术好坏判断。公开查询只返回 `PUBLISHED`、权利允许公开、未过授权期且非 AI 生成的范字。
 
