@@ -45,6 +45,7 @@ import { images, LiangImage } from "./LiangImage";
 import {
   works,
   mastersFor,
+  scriptStyles,
   focusOffset,
   practicePrompt,
   museumFaces,
@@ -671,14 +672,17 @@ export default function Studio() {
                     <Pressable
                       key={face}
                       accessibilityRole="button"
-                      accessibilityLabel={"临写" + fonts[face] + char}
+                      accessibilityLabel={
+                        "临写" + fonts[face] + char + " · " + scriptStyles[face]
+                      }
                       style={{ flex: 1, alignItems: "center", gap: 6 }}
                       onPress={() => start({ char, face })}
                     >
                       <LiangImage char={char} face={face} size={112} />
                       <Text style={s.body}>
-                        {fonts[face].split("《")[0]} · 临写 ›
+                        {fonts[face].split("《")[0]} · {scriptStyles[face]}
                       </Text>
+                      <Text style={{ color: red, fontSize: 15 }}>临写 ›</Text>
                     </Pressable>
                   ))}
                 </View>
@@ -688,7 +692,9 @@ export default function Studio() {
               const master = works[face][char]!;
               return (
                 <View key={face} style={s.card}>
-                  <Text style={s.title}>{fonts[face]}</Text>
+                  <Text style={s.title}>
+                    {fonts[face]} · {scriptStyles[face]}
+                  </Text>
                   <Text style={s.body}>
                     克利夫兰艺术博物馆 · {scrolls[master.axis].side}第{" "}
                     {master.order} 字 · CC0
@@ -751,6 +757,7 @@ export default function Studio() {
       <>
         {heading(sourceFace === 2 ? "梁启超 · 对联书法" : fonts[sourceFace])}
         <Text style={s.body}>
+          {scriptStyles[sourceFace]} ·{" "}
           {sourceFace === 2
             ? "纸本墨书，1911 年后。"
             : sourceFace === 3
@@ -885,7 +892,7 @@ export default function Studio() {
                     <View style={{ flex: 1, gap: 6 }}>
                       <Text style={s.title}>{fonts[face]}</Text>
                       <Text style={s.body}>
-                        {chars.length} 个范字 · 看全帖 ›
+                        {scriptStyles[face]} · {chars.length} 个范字 · 看全帖 ›
                       </Text>
                     </View>
                   </Pressable>

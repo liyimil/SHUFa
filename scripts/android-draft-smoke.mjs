@@ -361,10 +361,10 @@ async function exerciseDraft() {
   await control("梁启超《对联书法》 · 馆藏局部");
   restart();
   tap(await control("同字对照 · 文徵明与宋理宗的「水」", true));
-  await control("临写文徵明《赐锦诗》水");
+  await control("临写文徵明《赐锦诗》水 · 行楷");
   await delay(900);
   capture("water");
-  tap(await control("临写宋理宗《王維詩》水"));
+  tap(await control("临写宋理宗《王維詩》水 · 草书"));
   await control("宋理宗《王維詩》 · 馆藏局部");
   restart();
   await control("临写「水」");
@@ -383,7 +383,7 @@ async function exerciseDraft() {
   await checkInk("song", await control("原帖选字水", true));
   tap(await control("原帖选字水"));
   await control("放大查看宋理宗《王維詩》水");
-  await control("临写文徵明《赐锦诗》水");
+  await control("临写文徵明《赐锦诗》水 · 行楷");
   capture("song-water-first");
   adb("shell", "input", "keyevent", "BACK");
   await checkInk("song-return", await control("原帖选字水"));

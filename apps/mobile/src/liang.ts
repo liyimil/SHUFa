@@ -56,6 +56,12 @@ export function practicePrompt(char: string, face: number) {
   return undefined;
 }
 export type MuseumFace = (typeof museumFaces)[number];
+// Describes these specific works, not the author's entire body of work.
+export const scriptStyles: Record<MuseumFace, string> = {
+  2: "楷书",
+  3: "行楷",
+  4: "草书",
+};
 export const works: Record<MuseumFace, Record<string, WindowBox>> = {
   2: boxes,
   3: {

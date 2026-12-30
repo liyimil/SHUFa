@@ -7,6 +7,8 @@ The Cleveland Museum of Art，Severance and Greta Millikin Purchase Fund。纸�
 
 单字为运行时视窗，见 [liang.ts](../src/liang.ts)。原点在左上，位置和边长按原图像素，字序只计正文，自上而下。已对照图像和释文选取八字，不将落款、印章或存疑字纳入。预览不等于人工双审，不进入已审核的服务端目录，不作为 AI 训练数据。若更换图片，需重新核对授权、字序与坐标。
 
+书体标签按具体作品标注，不是书家的固定标签。梁启超这副对联的[馆方说明](https://www.clevelandart.org/art/2023.162.1)写明楷书；文徵明[馆藏题名](https://www.clevelandart.org/art/1998.169)标为行楷；宋理宗[馆藏题名](https://www.clevelandart.org/art/1961.421.2)标为草书。字体示范及仅有释文索引的作品不套用这三项标签。
+
 ## 同字对照 · 水
 
 同馆 2026-12-29 核对，两条 API 记录均为 CC0，下载 images.print.url。沿用上述视窗和审核规则。文徵明只计最右一列正文，宋理宗先右后左连续计十字。
