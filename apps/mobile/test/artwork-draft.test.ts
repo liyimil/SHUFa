@@ -13,6 +13,8 @@ import {
   verifyDraftContent,
 } from "../src/artwork-draft";
 import { resumeSubmission, type UploadCheckpoint } from "../src/upload-resume";
+import { baselines, compareInk } from "../src/ink";
+import { practicePrompt } from "../src/liang";
 
 class MemoryDraftStore implements ArtworkDraftStore {
   clearCount = 0;
@@ -73,6 +75,35 @@ function selectedInput(uploadRequestId = "mobile-request-1") {
 }
 
 describe("mobile artwork draft", () => {
+  it("uses the selected master's evidence after changing and reopening the same water draft", async () => {
+    const store = new MemoryDraftStore();
+    const wen = { char: "水", face: 3 } as const;
+    const song = { char: "水", face: 4 } as const;
+    const original = await saveArtworkDraft(store, {
+      ...selectedInput(),
+      reference: wen,
+    });
+    let current = original;
+    for (const expected of [song, wen]) {
+      await changeDraftReference(store, current, expected);
+      const reopened = await restoreArtworkDraft(store);
+      assert.ok(reopened?.reference);
+      assert.deepEqual(reopened, { ...original, reference: expected });
+      const { face, char } = reopened.reference;
+      const model = baselines[face]![char]!;
+      const hint = compareInk(0.99, model);
+      assert.match(
+        hint,
+        expected === song ? /原帖 0\.85。.*相对较宽/ : /原帖 0\.98。宽高接近/,
+      );
+      assert.match(
+        practicePrompt(char, face)!,
+        expected === song ? /回环/ : /回挑/,
+      );
+      current = reopened;
+    }
+    assert.equal(store.files.size, 1);
+  });
   it("changes only the draft reference and rejects superseded or submitted images", async () => {
     const store = new MemoryDraftStore();
     const original = await saveArtworkDraft(store, selectedInput());
