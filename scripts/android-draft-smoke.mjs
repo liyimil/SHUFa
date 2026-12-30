@@ -327,8 +327,18 @@ async function checkMuseumReading(findThumbnail) {
     );
     assert.ok(readScan().equals(scan));
     assert.doesNotMatch(label(response), /^本机识字暂不可用/);
+    const names = [
+      "",
+      "",
+      "梁启超《对联书法》",
+      "文徵明《赐锦诗》",
+      "宋理宗《王維詩》",
+    ];
+    const matchedWork =
+      label(response).match(/^原帖近似「.」 · (.+?)。/)?.[1] ?? null;
     const result = {
       source: scrolls[box.axis].id,
+      matchedWork,
       expected: char,
       method: label(response).startsWith("原帖近似")
         ? "shape"
@@ -354,13 +364,22 @@ async function checkMuseumReading(findThumbnail) {
       "Expected a candidate for the same museum scan",
     );
     tap(response);
-    await draftOption(
-      "草稿选用" +
-        ["", "", "梁启超《对联书法》", "文徵明《赐锦诗》", "宋理宗《王維詩》"][
-          face
-        ] +
-        char,
-    );
+    const expectedOption = "草稿选用" + names[face] + char;
+    if (result.method === "shape") {
+      assert.equal(matchedWork, names[face]);
+      await control(
+        "根据你点选的「" +
+          char +
+          "」推荐。以下提示来自原帖，不是对照片的评价。",
+        true,
+      );
+      const first = await draftOption("草稿选用");
+      assert.ok(
+        first["content-desc"].startsWith(expectedOption),
+        "Matched work should appear first",
+      );
+      capture("matched-" + file);
+    } else await draftOption(expectedOption);
   }
 }
 

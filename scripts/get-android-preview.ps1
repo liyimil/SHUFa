@@ -42,5 +42,5 @@ if ($IncludeEvidence) {
     Write-Output "Android preview #$($run.run_number) / run $RunId / $ExpectedCommit"
     Get-ChildItem -LiteralPath $target -Filter 'draft-ocr-*.json' | ForEach-Object {
         Get-Content -LiteralPath $_.FullName -Raw -Encoding utf8 | ConvertFrom-Json
-    } | Format-Table source,expected,candidate,outcome
+    } | Format-Table source,expected,candidate,method,matchedWork,outcome
 }

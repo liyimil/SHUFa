@@ -42,7 +42,7 @@ export function DraftReference({
   const [unavailable, setUnavailable] = useState(false);
   const [candidate, setCandidate] = useState<string | null>();
   const [accepted, setAccepted] = useState(false);
-  const [matched, setMatched] = useState<Sample | null>(null);
+  const [matched, setMatched] = useState<ReturnType<typeof matchMuseum>>(null);
   function manual(text: string) {
     setAccepted(false);
     setValue(text);
@@ -70,6 +70,9 @@ export function DraftReference({
     }
   }
   const char = lookup(value);
+  const preferred =
+    accepted && matched?.char === char ? matched?.face : undefined;
+  const masters = char ? mastersFor(char, preferred) : [];
   async function choose(sample: Sample) {
     if (busy) return;
     setBusy(true);
@@ -227,20 +230,17 @@ export function DraftReference({
             {!char && !!value.trim() && (
               <Text>请输入一个已收录的汉字，或点选上方示例。</Text>
             )}
-            {char && !mastersFor(char).length && (
+            {char && !masters.length && (
               <Text>暂无该字的离线原帖，可用下方字体对照。</Text>
             )}
-            {accepted &&
-              char &&
-              char === candidate &&
-              mastersFor(char).length > 0 && (
-                <Text style={{ color: "#625949", lineHeight: 21 }}>
-                  根据你点选的「{char}
-                  」推荐。以下提示来自原帖，不是对照片的评价。
-                </Text>
-              )}
+            {accepted && char && char === candidate && masters.length > 0 && (
+              <Text style={{ color: "#625949", lineHeight: 21 }}>
+                根据你点选的「{char}
+                」推荐。以下提示来自原帖，不是对照片的评价。
+              </Text>
+            )}
             {char &&
-              [...mastersFor(char), 0, 1].map((n) => {
+              [...masters, 0, 1].map((n) => {
                 const face = n as Sample["face"];
                 const prompt = practicePrompt(char, face);
                 return (
@@ -284,7 +284,12 @@ export function DraftReference({
                         </Text>
                       )}
                       <Text style={{ color: "#a23624" }}>
-                        {face >= 2 ? "选用馆藏局部" : "选用字体示范"} ›
+                        {face === preferred
+                          ? "选用近似原帖"
+                          : face >= 2
+                            ? "选用馆藏局部"
+                            : "选用字体示范"}{" "}
+                        ›
                       </Text>
                     </View>
                   </Pressable>
