@@ -1,0 +1,15 @@
+import { it } from "node:test";
+import assert from "node:assert/strict";
+import { navigate } from "../src/navigation";
+
+it("returns to the original list or scroll, and avoids duplicate detail pages", () => {
+  const result = navigate(["首页", "字库"], "查字结果");
+  assert.deepEqual(result.slice(0, -1), ["首页", "字库"]);
+  assert.deepEqual(navigate(result, "查字结果"), result);
+  assert.deepEqual(navigate(["首页", "原帖欣赏"], "查字结果").slice(0, -1), [
+    "首页",
+    "原帖欣赏",
+  ]);
+  assert.deepEqual(navigate(["首页", "查字结果"], "字库"), ["首页", "字库"]);
+  assert.deepEqual(navigate([...result, "习字"], "字库"), ["首页", "字库"]);
+});

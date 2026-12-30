@@ -388,6 +388,10 @@ async function exerciseDraft() {
   restart();
   tap(await control("字库"));
   tap(await control("查山"));
+  await control("查字结果");
+  adb("shell", "input", "keyevent", "BACK");
+  await control("按主题选字");
+  tap(await control("查山"));
   tap(await control("查「山」的碑帖出处"));
   tap(await control("黄庭坚"));
   await control("「山」 · 释文第 2 段，第 2 字", true);

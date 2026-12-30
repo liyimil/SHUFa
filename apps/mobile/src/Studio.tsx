@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   BackHandler,
@@ -51,9 +51,7 @@ import {
   type Axis,
 } from "./liang";
 
-const tabs = ["首页", "字库", "习字", "我的"] as const;
-type Page =
-  (typeof tabs)[number] | "拍字对比" | "字体许可" | "碑帖导览" | "原帖欣赏";
+import { tabs, navigate, type Page } from "./navigation";
 const ink = "#252f2a",
   red = "#a23624",
   paper = "#f8f5ee";
@@ -229,6 +227,7 @@ export default function Studio() {
   );
   const [stack, setStack] = useState<Page[]>(["首页"]);
   const page = stack.at(-1) ?? "首页";
+  const activeTab = page === "查字结果" ? "字库" : page;
   const [input, setInput] = useState("");
   const [char, setChar] = useState("");
   const [hint, setHint] = useState("");
@@ -416,16 +415,23 @@ export default function Studio() {
   function go(next: Page) {
     Keyboard.dismiss();
     setNotice("");
-    setStack((prev) =>
-      prev.includes(next)
-        ? prev.slice(0, prev.indexOf(next) + 1)
-        : [...prev, next],
-    );
+    if (next === "字库") {
+      setInput("");
+      setHint("");
+      if (page === "字库") content.current?.scrollTo({ y: 0, animated: false });
+    }
+    setStack((prev) => navigate(prev, next));
   }
-  function back() {
+  const back = useCallback(() => {
+    Keyboard.dismiss();
+    if (stack.at(-2) === "查字结果") setInput(char);
+    else if (page === "查字结果" || page === "字库") {
+      setInput("");
+      setHint("");
+    }
     setNotice("");
     setStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
-  }
+  }, [stack, char, page]);
   useEffect(() => {
     const listener = BackHandler.addEventListener("hardwareBackPress", () => {
       if (stack.length <= 1) return false;
@@ -433,9 +439,10 @@ export default function Studio() {
       return true;
     });
     return () => listener.remove();
-  }, [stack.length]);
+  }, [stack.length, back]);
   function search(value: string) {
-    if (page === "字库") content.current?.scrollTo({ y: 0, animated: false });
+    if (page === "查字结果")
+      content.current?.scrollTo({ y: 0, animated: false });
     const result = lookup(value);
     if (!result && matchingWorks(value.trim(), "").length && value.trim()) {
       browse(value.trim());
@@ -450,7 +457,7 @@ export default function Studio() {
           ? "离线字库暂未收录，试试下方的字。"
           : "请输入一个汉字，例如「永」。",
     );
-    go("字库");
+    go("查字结果");
   }
   function start(sample: Sample) {
     if (save({ ...book, current: { char: sample.char, face: sample.face } }))
@@ -482,7 +489,7 @@ export default function Studio() {
             accessibilityRole="button"
             accessibilityLabel={"查" + c}
             onPress={() => search(c)}
-            style={[s.tile, char === c && { borderColor: red }]}
+            style={s.tile}
           >
             <Text style={{ fontFamily: "Ma", fontSize: 29, color: ink }}>
               {c}
@@ -503,7 +510,6 @@ export default function Studio() {
         onChangeText={(value) => {
           setInput(value);
           setHint("");
-          setChar("");
         }}
         onSubmitEditing={() => search(input)}
         returnKeyType="search"
@@ -573,11 +579,13 @@ export default function Studio() {
             </View>
           ))}
       </>
-    ) : page === "字库" ? (
+    ) : page === "字库" || page === "查字结果" ? (
       <>
         {searchBox}
         {!!hint && <Text style={{ color: red }}>{hint}</Text>}
-        {char ? (
+        {page === "查字结果" &&
+        char &&
+        input.trim().normalize("NFC") === char ? (
           <>
             {masters.length > 1 && (
               <>
@@ -1089,7 +1097,7 @@ export default function Studio() {
                   key={tab}
                   accessibilityRole="tab"
                   accessibilityLabel={tab}
-                  accessibilityState={{ selected: page === tab }}
+                  accessibilityState={{ selected: activeTab === tab }}
                   onPress={() => go(tab)}
                   style={{
                     flex: 1,
@@ -1102,14 +1110,14 @@ export default function Studio() {
                     style={{
                       width: 22,
                       height: 3,
-                      backgroundColor: tab === page ? red : "transparent",
+                      backgroundColor: tab === activeTab ? red : "transparent",
                     }}
                   />
                   <Text
                     style={{
                       fontSize: 16,
                       fontWeight: "600",
-                      color: tab === page ? red : ink,
+                      color: tab === activeTab ? red : ink,
                     }}
                   >
                     {tab}
