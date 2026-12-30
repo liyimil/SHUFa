@@ -5,7 +5,7 @@ import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { decode } from "jpeg-js";
 import { compareInk, inkRatio } from "./ink";
 
-async function measure(uri: string) {
+export async function readInkPixels(uri: string) {
   const context = ImageManipulator.manipulate(uri).resize({
     width: 128,
     height: 128,
@@ -24,7 +24,7 @@ async function measure(uri: string) {
           maxResolutionInMP: 1,
           maxMemoryUsageInMB: 8,
         });
-        return inkRatio(image.data, 128);
+        return image.data;
       } finally {
         if (temp.exists) temp.delete();
       }
@@ -51,7 +51,7 @@ export function InkGuide({
   async function run() {
     setBusy(true);
     try {
-      setMessage(compareInk(await measure(uri), model));
+      setMessage(compareInk(inkRatio(await readInkPixels(uri), 128), model));
     } catch {
       setMessage("本机无法读取墨迹，可继续手动对照。");
     } finally {

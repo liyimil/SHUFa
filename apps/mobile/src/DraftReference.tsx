@@ -13,6 +13,8 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { fonts, families, lookup, type Sample } from "./study";
 import { mastersFor, practicePrompt } from "./liang";
 import { LiangImage } from "./LiangImage";
+import { readInkPixels } from "./InkGuide";
+import { matchMuseum } from "./ink-shape";
 const reader = requireOptionalNativeModule<{
   read: (uri: string) => Promise<string | null>;
 }>("InkReader");
@@ -40,6 +42,7 @@ export function DraftReference({
   const [unavailable, setUnavailable] = useState(false);
   const [candidate, setCandidate] = useState<string | null>();
   const [accepted, setAccepted] = useState(false);
+  const [matched, setMatched] = useState<Sample | null>(null);
   function manual(text: string) {
     setAccepted(false);
     setValue(text);
@@ -50,9 +53,16 @@ export function DraftReference({
     setAccepted(false);
     setUnavailable(false);
     setCandidate(undefined);
+    setMatched(null);
     try {
       const result = await reader.read(uri);
-      setCandidate(result ? lookup(result) : null);
+      const recognized = result ? lookup(result) : null;
+      if (recognized) setCandidate(recognized);
+      else {
+        const similar = matchMuseum(await readInkPixels(uri));
+        setMatched(similar);
+        setCandidate(similar?.char ?? null);
+      }
     } catch {
       setUnavailable(true);
     } finally {
@@ -158,7 +168,17 @@ export function DraftReference({
                   borderRadius: 8,
                 }}
               >
-                <Text>可能是「{candidate}」。点此查字，或在下方手动改字。</Text>
+                <Text>
+                  {matched
+                    ? "原帖近似「" +
+                      candidate +
+                      "」 · " +
+                      fonts[matched.face] +
+                      "。仅按字形匹配，点此查字或手动改字。"
+                    : "可能是「" +
+                      candidate +
+                      "」。点此查字，或在下方手动改字。"}
+                </Text>
               </Pressable>
             ) : (
               candidate === null && (

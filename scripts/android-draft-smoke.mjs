@@ -297,9 +297,12 @@ async function checkMuseumReading(findThumbnail) {
       "museum recognition result",
       (row) =>
         row.package === app &&
-        /^(可能是「|没有可用的单字候选|本机识字暂不可用)/.test(label(row)),
+        /^(可能是「|原帖近似「|没有可用的单字候选|本机识字暂不可用)/.test(
+          label(row),
+        ),
     );
-    const candidate = label(response).match(/^可能是「(.)」/)?.[1] ?? null;
+    const candidate =
+      label(response).match(/^(?:可能是|原帖近似)「(.)」/)?.[1] ?? null;
     const shot = capture("ocr-" + file);
     const thumb = await control("待核对的草稿");
     const [x, y, r, b] = thumb.bounds.match(/\d+/g).map(Number);
@@ -327,6 +330,11 @@ async function checkMuseumReading(findThumbnail) {
     const result = {
       source: scrolls[box.axis].id,
       expected: char,
+      method: label(response).startsWith("原帖近似")
+        ? "shape"
+        : candidate
+          ? "ocr"
+          : "none",
       candidate,
       outcome: !candidate
         ? "abstained"
@@ -340,7 +348,12 @@ async function checkMuseumReading(findThumbnail) {
       JSON.stringify(result, null, 2),
     );
     console.log("Museum OCR", JSON.stringify(result));
-    tap(await control("草稿查" + char));
+    assert.equal(
+      candidate,
+      char,
+      "Expected a candidate for the same museum scan",
+    );
+    tap(response);
     await draftOption(
       "草稿选用" +
         ["", "", "梁启超《对联书法》", "文徵明《赐锦诗》", "宋理宗《王維詩》"][
