@@ -274,6 +274,7 @@ export default function Studio() {
   const [focus, setFocus] = useState("");
   const content = useRef<ScrollView>(null);
   const [sourceFace, setSourceFace] = useState<MuseumFace>(2);
+  const [failedScroll, setFailedScroll] = useState<MuseumFace>();
   const [viewport, setViewport] = useState(0);
   const [panel, setPanel] = useState<{ top: number; width: number } | null>(
     null,
@@ -293,6 +294,7 @@ export default function Studio() {
     return () => cancelAnimationFrame(frame);
   }, [page, focus, panel, viewport, sourceFace]);
   function viewScroll(c = "", face: Sample["face"] = 2) {
+    setFailedScroll(undefined);
     setPanel(null);
     setSourceFace(face === 3 || face === 4 ? face : 2);
     setFocus(c);
@@ -723,54 +725,74 @@ export default function Studio() {
               : "1256 年。行到水窮處，坐看雲起時。"}
           点选框中的字，查看写法。
         </Text>
-        {sourceFace !== 2 &&
-          strip(Object.keys(works[sourceFace]).join(""), sourceFace)}
-        <Text style={s.body}>从右向左，自上而下读帖。</Text>
-        <View
-          style={{ flexDirection: "row", gap: 6 }}
-          onLayout={({ nativeEvent: { layout } }) =>
-            setPanel({ top: layout.y, width: layout.width })
-          }
-        >
-          {axes.map((axis) => {
-            const scroll = scrolls[axis];
-            return (
-              <View
-                key={axis}
-                style={{ flex: 1, aspectRatio: scroll.width / scroll.height }}
-              >
-                <Image
-                  source={images[axis]}
-                  style={{ width: "100%", height: "100%" }}
-                  resizeMode="stretch"
-                  accessibilityLabel={scroll.side}
-                />
-                {Object.entries(works[sourceFace])
-                  .filter(([, b]) => b.axis === axis)
-                  .map(([c, b]) => (
-                    <Pressable
-                      key={c}
-                      accessibilityRole="button"
-                      accessibilityLabel={"原帖选字" + c}
-                      onPress={() => search(c, sourceFace)}
-                      style={{
-                        position: "absolute",
-                        left: ((b.x / scroll.width) * 100 +
-                          "%") as `${number}%`,
-                        top: ((b.y / scroll.height) * 100 +
-                          "%") as `${number}%`,
-                        width: ((b.size / scroll.width) * 100 +
-                          "%") as `${number}%`,
-                        aspectRatio: 1,
-                        borderColor: focus === c ? red : "#a2362460",
-                        borderWidth: focus === c ? 3 : 1,
-                      }}
+        {failedScroll === sourceFace ? (
+          <>
+            <Text style={s.body}>
+              原帖未能显示。可以重试，或从下方选字查看其他写法。
+            </Text>
+            <Button
+              soft
+              label="重新加载原帖"
+              press={() => setFailedScroll(undefined)}
+            />
+            {strip(Object.keys(works[sourceFace]).join(""), sourceFace)}
+          </>
+        ) : (
+          <>
+            {sourceFace !== 2 &&
+              strip(Object.keys(works[sourceFace]).join(""), sourceFace)}
+            <Text style={s.body}>从右向左，自上而下读帖。</Text>
+            <View
+              style={{ flexDirection: "row", gap: 6 }}
+              onLayout={({ nativeEvent: { layout } }) =>
+                setPanel({ top: layout.y, width: layout.width })
+              }
+            >
+              {axes.map((axis) => {
+                const scroll = scrolls[axis];
+                return (
+                  <View
+                    key={axis}
+                    style={{
+                      flex: 1,
+                      aspectRatio: scroll.width / scroll.height,
+                    }}
+                  >
+                    <Image
+                      source={images[axis]}
+                      onError={() => setFailedScroll(sourceFace)}
+                      style={{ width: "100%", height: "100%" }}
+                      resizeMode="stretch"
+                      accessibilityLabel={scroll.side}
                     />
-                  ))}
-              </View>
-            );
-          })}
-        </View>
+                    {Object.entries(works[sourceFace])
+                      .filter(([, b]) => b.axis === axis)
+                      .map(([c, b]) => (
+                        <Pressable
+                          key={c}
+                          accessibilityRole="button"
+                          accessibilityLabel={"原帖选字" + c}
+                          onPress={() => search(c, sourceFace)}
+                          style={{
+                            position: "absolute",
+                            left: ((b.x / scroll.width) * 100 +
+                              "%") as `${number}%`,
+                            top: ((b.y / scroll.height) * 100 +
+                              "%") as `${number}%`,
+                            width: ((b.size / scroll.width) * 100 +
+                              "%") as `${number}%`,
+                            aspectRatio: 1,
+                            borderColor: focus === c ? red : "#a2362460",
+                            borderWidth: focus === c ? 3 : 1,
+                          }}
+                        />
+                      ))}
+                  </View>
+                );
+              })}
+            </View>
+          </>
+        )}
         <Text style={s.body}>
           克利夫兰艺术博物馆 ·{" "}
           {sourceFace === 2
