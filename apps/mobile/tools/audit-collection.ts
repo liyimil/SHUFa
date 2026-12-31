@@ -5,6 +5,7 @@ import { museumFaces, works, scriptStyles, scrolls } from "../src/liang";
 import { works as index } from "../src/collection";
 import { fonts } from "../src/study";
 import { sealGrid } from "./seal-grid";
+import { tiebaoCells } from "./tiebao";
 import sources from "./cma-review.json";
 
 async function audit() {
@@ -57,6 +58,11 @@ async function audit() {
       info.height !== source.height
     )
       throw Error("Scan mismatch: " + path);
+    if (source.accession === "2001.42") {
+      const gray = await scan.greyscale().raw().toBuffer();
+      for (const box of tiebaoCells(gray, source.width, source.height))
+        cells.push({ ...box, accession: source.accession, review: "pending" });
+    }
     if (source.workId === "1999.174") {
       const panel = Number(source.accession.split(".").at(-1));
       const rgb = await scan
@@ -74,11 +80,19 @@ async function audit() {
       }
     }
   }
+  const readings = new Set(
+    cells.flatMap((c) => ("reading" in c ? [c.reading] : [])),
+  );
   console.log(
     JSON.stringify({
       checked: sources.length,
+      proposedDistinct: readings.size,
+      possibleMatches: [...readings].filter((char) => letters.has(char)),
+      inspectEdge: cells.filter((c) => "inspectEdge" in c && c.inspectEdge)
+        .length,
       unreviewedCells: cells.length,
-      inspectStamp: cells.filter((c) => c.inspectStamp).length,
+      inspectStamp: cells.filter((c) => "inspectStamp" in c && c.inspectStamp)
+        .length,
     }),
   );
   if (process.argv.includes("--positions")) console.log(JSON.stringify(cells));
