@@ -134,6 +134,33 @@ it("handles aliased silk texture after Android-style bilinear reduction without 
   }
 });
 
+it("matches Song water on white margins as well as with a close crop", async () => {
+  const b = works[4]["水"]!;
+  const scan = await sharp("assets/song.jpg")
+    .extract({ left: b.x, top: b.y, width: b.size, height: b.size })
+    .resize(640)
+    .png()
+    .toBuffer();
+  for (const gap of [0, 80]) {
+    const framed = await sharp(scan)
+      .extend({
+        top: gap,
+        bottom: gap,
+        left: gap,
+        right: gap,
+        background: "white",
+      })
+      .png()
+      .toBuffer();
+    const small = await sharp(framed)
+      .resize(128)
+      .jpeg({ quality: 94 })
+      .toBuffer();
+    const pixels = decode(small, { useTArray: true, formatAsRGBA: false }).data;
+    assert.deepEqual(matchMuseum(pixels), { char: "水", face: 4 });
+  }
+});
+
 it("does not force blank paper, a cross, an edge crop or a color block into the catalog", () => {
   const rgb = Buffer.alloc(128 * 128 * 3, 235);
   assert.equal(matchMuseum(rgb), null);

@@ -134,14 +134,53 @@ function softenTexture(rgb: Uint8Array) {
   return out;
 }
 
+// White margins around a darker square scan are not its paper color.
+// Only retry if all four sides show the same abrupt paper transition.
+function unmat(rgb: Uint8Array) {
+  const green = (x: number, y: number) => rgb[3 * (128 * y + x) + 1]!;
+  for (let inset = 4; inset <= 22; inset++) {
+    const edge = 127 - inset;
+    const paper: number[] = [];
+    for (let i = 28; i < 100; i++) {
+      paper.push(
+        green(i, inset),
+        green(i, edge),
+        green(inset, i),
+        green(edge, i),
+      );
+    }
+    if (paper.filter((g) => g < 225).length < 270) continue;
+    const bg = paper.sort((a, b) => a - b)[144]!;
+    if (bg < 115 || bg > 215 || paper[265]! - paper[22]! > 48) return;
+    const out = new Uint8Array(rgb);
+    for (let y = 0; y < 128; y++)
+      for (let x = 0; x < 128; x++) {
+        const distance = Math.min(x, y, 127 - x, 127 - y);
+        if (distance > inset) continue;
+        if (distance < inset - 1 && green(x, y) < 235) return;
+        const offset = 3 * (128 * y + x);
+        out.fill(bg, offset, offset + 3);
+      }
+    return out;
+  }
+}
+
 export function matchMuseum(rgb: Uint8Array) {
   if (rgb.length !== 128 * 128 * 3) return null;
+  const original = rgb;
   let query = inkShape(rgb);
   if (!query) {
     rgb = softenTexture(rgb);
     query = inkShape(rgb);
   }
-  if (!query) return null;
+  if (!query) {
+    const scan = unmat(original);
+    if (!scan) return null;
+    return (
+      matchUpright(inkShape(scan)) ??
+      matchUpright(inkShape(softenTexture(scan)))
+    );
+  }
   const direct = matchUpright(query);
   if (direct) return direct;
   let match: ReturnType<typeof matchUpright> = null;

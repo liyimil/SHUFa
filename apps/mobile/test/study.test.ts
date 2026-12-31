@@ -87,6 +87,8 @@ it("centers a selected glyph in a single scroll or either couplet column", () =>
   );
   assert.equal(focusOffset(2, "永", 30, 360, 650), 0);
   assert.equal(focusOffset(4, "天", 80, 360, 600), 0);
+  assert.equal(focusOffset(4, "水", 180, 330, 540), 0);
+  assert.ok(focusOffset(4, "水", 180, 330, 280) > 0);
 });
 it("keeps every museum viewport inside its source and restores the correct reference", () => {
   assert.deepEqual(mastersFor("水"), [3, 4]);

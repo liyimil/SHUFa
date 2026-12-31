@@ -37,8 +37,10 @@ const prompts: Record<MuseumFace, Record<string, string>> = {
     霜: "先看雨字头与下面两部分之间的空白。再对照下方「木」和「目」的底部是否齐平。",
   },
   3: {
+    金: "先看上方短斜笔与中间长笔的连接。留意左边小点的位置，再比一比底横伸向右侧的长度。",
     水: "先看中竖下端如何向左上回挑。再写右侧的弧线，观察它与中竖围出的空白。",
     文: "先找两条斜线的交叉点。再看右下长笔比左下落点低多少，按这个高差写一遍。",
+    自: "先看左侧长笔高出右侧多少。下方写得窄一些，留意框内上下两处空白。",
     天: "比较上下两横的长短和倾斜方向。再看下方两笔分开的位置，试着保留中间的空白。",
   },
   4: {
@@ -65,8 +67,10 @@ export const scriptStyles: Record<MuseumFace, string> = {
 export const works: Record<MuseumFace, Record<string, WindowBox>> = {
   2: boxes,
   3: {
+    金: { axis: 3, order: 8, x: 756, y: 1340, size: 178 },
     水: { axis: 3, order: 9, x: 766, y: 1514, size: 180 },
     文: { axis: 3, order: 15, x: 765, y: 2586, size: 190 },
+    自: { axis: 3, order: 17, x: 765, y: 2965, size: 154 },
     天: { axis: 3, order: 18, x: 754, y: 3120, size: 192 },
   },
   4: {
@@ -103,6 +107,8 @@ export function focusOffset(
   const box = museumBox(char, face);
   if (!box || viewport <= 0 || rowWidth <= 6) return 0;
   const panelWidth = face === 2 ? (rowWidth - 6) / 2 : rowWidth;
+  const axis = scrolls[box.axis];
+  if (top + (axis.height * panelWidth) / axis.width <= viewport) return 0;
   const center =
     top + ((box.y + box.size / 2) * panelWidth) / scrolls[box.axis].width;
   return Math.max(0, center - viewport / 2);

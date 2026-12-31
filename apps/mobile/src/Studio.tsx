@@ -237,8 +237,10 @@ function Sheet({ sample, grid }: { sample: Sample; grid: string }) {
                 style={{
                   position: "absolute",
                   width: angle.includes("45") ? "141%" : "100%",
-                  height: 1,
-                  backgroundColor: "#cf988368",
+                  height: sample.face >= 2 ? 2 : 1,
+                  backgroundColor: sample.face >= 2 ? "#8c3227bb" : "#bf765c92",
+                  borderTopWidth: sample.face >= 2 ? 1 : 0,
+                  borderTopColor: "#fff6ddcc",
                   transform: [{ rotate: angle }],
                 }}
               />
@@ -295,6 +297,8 @@ export default function Studio() {
   const [needle, setNeedle] = useState("");
   const [focus, setFocus] = useState("");
   const content = useRef<ScrollView>(null);
+  const resultOffset = useRef(0);
+  const restoreResult = useRef<number | null>(null);
   const [sourceFace, setSourceFace] = useState<MuseumFace>(2);
   const [failedScroll, setFailedScroll] = useState<MuseumFace>();
   const [viewport, setViewport] = useState(0);
@@ -347,11 +351,19 @@ export default function Studio() {
           <Text style={s.body}>看全联，选字临写 ›</Text>
         </View>
       </Pressable>
-      <Button
-        soft
-        label="同字对照 · 文徵明与宋理宗的「水」"
-        press={() => search("水")}
-      />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="同字对照 · 文徵明与宋理宗的「水」"
+        onPress={() => search("水")}
+        style={[s.card, s.row]}
+      >
+        <View style={{ flex: 1, gap: 5 }}>
+          <Text style={s.title}>同字对照 · 水</Text>
+          <Text style={s.body}>文徵明与宋理宗 ›</Text>
+        </View>
+        <LiangImage char="水" face={3} size={58} />
+        <LiangImage char="水" face={4} size={58} />
+      </Pressable>
       <View style={s.row}>
         {([3, 4] as const).map((face) => (
           <Button
@@ -489,6 +501,8 @@ export default function Studio() {
     commit();
   }
   function go(next: Page) {
+    restoreResult.current = null;
+    if (next === "查字结果") resultOffset.current = 0;
     Keyboard.dismiss();
     setNotice("");
     if (next === "字库") {
@@ -500,6 +514,8 @@ export default function Studio() {
   }
   const back = useCallback(() => {
     Keyboard.dismiss();
+    restoreResult.current =
+      stack.at(-2) === "查字结果" ? resultOffset.current : null;
     if (stack.at(-2) === "查字结果") setInput(char || options?.value || "");
     else if (page === "查字结果" || page === "字库") {
       setInput("");
@@ -972,13 +988,6 @@ export default function Studio() {
               {fonts[current.face]} ·{" "}
               {current.face >= 2 ? "馆藏局部" : "字体示范"}
             </Text>
-            {current.face >= 2 && (
-              <Button
-                soft
-                label="查看原帖位置"
-                press={() => viewScroll(current.char, current.face)}
-              />
-            )}
             <Sheet sample={current} grid={grid} />
             <View style={s.row}>
               {grids.map((label) => (
@@ -993,10 +1002,6 @@ export default function Studio() {
                 />
               ))}
             </View>
-            <Text style={s.body}>
-              {practicePrompt(current.char, current.face) ??
-                "看清主笔的位置，在纸上写一遍，再对照留白和重心。"}
-            </Text>
             <Button
               label="记一次练习"
               press={() => {
@@ -1017,6 +1022,17 @@ export default function Studio() {
               <Text accessibilityLiveRegion="polite" style={s.body}>
                 {notice}
               </Text>
+            )}
+            <Text style={s.body}>
+              {practicePrompt(current.char, current.face) ??
+                "看清主笔的位置，在纸上写一遍，再对照留白和重心。"}
+            </Text>
+            {current.face >= 2 && (
+              <Button
+                soft
+                label="查看原帖位置"
+                press={() => viewScroll(current.char, current.face)}
+              />
             )}
             <Button soft label="换一个范字" press={() => go("字库")} />
           </>
@@ -1190,6 +1206,23 @@ export default function Studio() {
             </View>
             <ScrollView
               ref={content}
+              scrollEventThrottle={32}
+              onScroll={
+                page === "查字结果"
+                  ? (event) => {
+                      resultOffset.current = event.nativeEvent.contentOffset.y;
+                    }
+                  : undefined
+              }
+              onContentSizeChange={() => {
+                if (page !== "查字结果" || restoreResult.current === null)
+                  return;
+                content.current?.scrollTo({
+                  y: restoreResult.current,
+                  animated: false,
+                });
+                restoreResult.current = null;
+              }}
               onLayout={({ nativeEvent: { layout } }) =>
                 setViewport(layout.height)
               }

@@ -266,13 +266,16 @@ function draftOption(label) {
 // Exercise the production picker and reader on licensed scans. These are
 // observations, not a representative accuracy estimate or a phone test.
 async function checkMuseumReading(findThumbnail) {
-  for (const [face, file, char] of [
+  for (const [face, file, char, white] of [
     [2, "liang2", "永"],
     [3, "wen", "水"],
     [4, "song", "水"],
+    [4, "song-white", "水", true],
   ]) {
     const box = works[face][char];
-    const scan = await sharp("apps/mobile/assets/" + file + ".jpg")
+    const scan = await sharp(
+      "apps/mobile/assets/" + file.replace("-white", "") + ".jpg",
+    )
       .extract({ left: box.x, top: box.y, width: box.size, height: box.size })
       .resize(640, 640)
       .extend({
@@ -280,7 +283,7 @@ async function checkMuseumReading(findThumbnail) {
         bottom: 80,
         left: 180,
         right: 180,
-        extendWith: "copy",
+        ...(white ? { background: "white" } : { extendWith: "copy" }),
       })
       .png()
       .toBuffer();
@@ -379,6 +382,13 @@ async function checkMuseumReading(findThumbnail) {
         "Matched work should appear first",
       );
       capture("matched-" + file);
+      if (white) {
+        tap(await control("草稿查永"));
+        await draftOption("草稿选用梁启超《对联书法》永");
+        assert.ok(
+          !screen().some((row) => label(row).includes("原帖近似「水」")),
+        );
+      }
     } else await draftOption(expectedOption);
   }
 }

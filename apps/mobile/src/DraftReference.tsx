@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { requireOptionalNativeModule } from "expo";
 import {
   Image,
@@ -43,12 +43,18 @@ export function DraftReference({
   const [candidate, setCandidate] = useState<string | null>();
   const [accepted, setAccepted] = useState(false);
   const [matched, setMatched] = useState<ReturnType<typeof matchMuseum>>(null);
+  const revision = useRef(0);
   function manual(text: string) {
+    revision.current++;
+    setMatched(null);
+    setCandidate(undefined);
+    setUnavailable(false);
     setAccepted(false);
     setValue(text);
   }
   async function recognize() {
     if (!reader || reading) return;
+    const request = revision.current;
     setReading(true);
     setAccepted(false);
     setUnavailable(false);
@@ -56,15 +62,17 @@ export function DraftReference({
     setMatched(null);
     try {
       const result = await reader.read(uri);
+      if (request !== revision.current) return;
       const recognized = result ? lookup(result) : null;
       if (recognized) setCandidate(recognized);
       else {
         const similar = matchMuseum(await readInkPixels(uri));
+        if (request !== revision.current) return;
         setMatched(similar);
         setCandidate(similar?.char ?? null);
       }
     } catch {
-      setUnavailable(true);
+      if (request === revision.current) setUnavailable(true);
     } finally {
       setReading(false);
     }
