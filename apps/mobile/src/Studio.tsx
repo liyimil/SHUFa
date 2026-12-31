@@ -44,6 +44,7 @@ import { fontLicense } from "./study-fonts";
 import { matchingWorks, resolveSearch } from "./collection";
 import { GlyphInspector } from "./GlyphInspector";
 import { ScrollViewer } from "./ScrollViewer";
+import { allWorks, galleryResults, type GalleryFilter } from "./gallery";
 import { OnlineLookup, publicCatalog } from "./OnlineLookup";
 import { PracticeCalendar } from "./PracticeCalendar";
 import { addToList, editList, listPosition, practiceAt } from "./practice-list";
@@ -58,7 +59,6 @@ import {
   scriptStyles,
   focusOffset,
   practicePrompt,
-  museumFaces,
   scrolls,
   type MuseumFace,
   type Axis,
@@ -287,6 +287,83 @@ function Sheet({ sample, grid }: { sample: Sample; grid: string }) {
   );
 }
 
+function GalleryControls({
+  filter,
+  changeFilter,
+  results,
+}: {
+  filter: GalleryFilter;
+  changeFilter: (next: GalleryFilter) => void;
+  results: ReturnType<typeof galleryResults>;
+}) {
+  const [expandedFilters, setExpandedFilters] = useState(false);
+  const { originals: visibleOffline, texts: visibleOnline } = results;
+  return (
+    <>
+      <View style={s.row}>
+        {["", ...results.authors].map((name) => (
+          <Button
+            key={name}
+            label={name || "全部"}
+            selected={filter.author === name}
+            soft={filter.author !== name}
+            press={() => changeFilter({ ...filter, author: name })}
+          />
+        ))}
+      </View>
+      <View style={s.row}>
+        <Button
+          soft={!expandedFilters}
+          label={
+            expandedFilters
+              ? "收起筛选"
+              : [filter.period || "朝代", filter.style || "书体"].join(" · ")
+          }
+          press={() => setExpandedFilters(!expandedFilters)}
+        />
+        <Button
+          label="只看可临写"
+          soft={!filter.originalsOnly}
+          selected={filter.originalsOnly}
+          press={() =>
+            changeFilter({ ...filter, originalsOnly: !filter.originalsOnly })
+          }
+        />
+      </View>
+      {expandedFilters && (
+        <>
+          <Text style={s.body}>按原书家时代筛选，拓印年代见作品名。</Text>
+          {(["period", "style"] as const).map((key) => (
+            <View style={s.row} key={key}>
+              {[
+                "",
+                ...(key === "period" ? results.periods : results.styles),
+              ].map((value) => (
+                <Button
+                  key={value}
+                  label={value || (key === "period" ? "全部朝代" : "全部书体")}
+                  selected={filter[key] === value}
+                  soft={filter[key] !== value}
+                  press={() => changeFilter({ ...filter, [key]: value })}
+                />
+              ))}
+            </View>
+          ))}
+        </>
+      )}
+      <Text style={s.body}>
+        可临写 {visibleOffline.length} 件 · 仅释文 {visibleOnline.length} 件
+      </Text>
+      {!visibleOffline.length && !visibleOnline.length && (
+        <>
+          <Text style={s.body}>当前组合没有作品，试试其他书体或朝代。</Text>
+          <Button label="清除筛选" press={() => changeFilter(allWorks)} />
+        </>
+      )}
+    </>
+  );
+}
+
 export default function Studio() {
   const [ready, error] = useFonts({
     Ma: MaShanZheng_400Regular,
@@ -303,16 +380,22 @@ export default function Studio() {
   const [char, setChar] = useState("");
   const [options, setOptions] =
     useState<Extract<ReturnType<typeof resolveSearch>, { kind: "choose" }>>();
-  const [galleryAuthor, setGalleryAuthor] = useState("");
-  const [resultAuthor, setResultAuthor] = useState("");
+  const [galleryFilter, setGalleryFilter] = useState(allWorks);
+  const [resultFilter, setResultFilter] = useState(allWorks);
   const [resultNeedle, setNeedle] = useState("");
   const gallery = page === "碑帖";
   const needle = gallery ? "" : resultNeedle;
-  const author = gallery ? galleryAuthor : resultAuthor;
-  const setAuthor = gallery ? setGalleryAuthor : setResultAuthor;
+  const filter = gallery ? galleryFilter : resultFilter;
   const galleryOffset = useRef(0);
   const [focus, setFocus] = useState("");
   const content = useRef<ScrollView>(null);
+  function changeFilter(value: GalleryFilter) {
+    if (gallery) {
+      galleryOffset.current = 0;
+      setGalleryFilter(value);
+    } else setResultFilter(value);
+    content.current?.scrollTo({ y: 0, animated: false });
+  }
   const resultOffset = useRef(0);
   const restoreResult = useRef<number | null>(null);
   const [sourceFace, setSourceFace] = useState<MuseumFace>(2);
@@ -348,14 +431,12 @@ export default function Studio() {
   }
   const [preferred, setPreferred] = useState<MuseumFace>();
   const masters = mastersFor(char, preferred);
-  const offline = needle ? mastersFor(needle) : museumFaces;
-  const online = matchingWorks(needle, "");
-  const visibleOffline = offline.filter(
-    (face) => !author || fonts[face].startsWith(author + "《"),
+  const results = useMemo(
+    () => galleryResults(needle, filter),
+    [needle, filter],
   );
-  const visibleOnline = author
-    ? online.filter((work) => work.author === author)
-    : online;
+  const visibleOffline = results.originals;
+  const visibleOnline = results.texts;
   const axes: Axis[] = sourceFace === 2 ? [1, 2] : [sourceFace];
   const featured = (
     <>
@@ -399,12 +480,12 @@ export default function Studio() {
   function browse(value = "") {
     if (!value) {
       galleryOffset.current = 0;
-      setGalleryAuthor("");
+      setGalleryFilter(allWorks);
       go("碑帖");
       return;
     }
     setNeedle(value);
-    setResultAuthor("");
+    setResultFilter(allWorks);
     go("碑帖导览");
   }
   function openSource(url: string) {
@@ -1074,31 +1155,16 @@ export default function Studio() {
         {!!needle && (
           <Button label="查看全部碑帖" soft press={() => browse()} />
         )}
-        <View style={s.row}>
-          {[
-            "",
-            ...new Set([
-              ...offline.map((face) => fonts[face].split("《")[0]!),
-              ...online.map((work) => work.author),
-            ]),
-          ].map((name) => (
-            <Button
-              key={name}
-              label={name || "全部"}
-              soft={author !== name}
-              press={() => {
-                if (gallery) galleryOffset.current = 0;
-                setAuthor(name);
-                content.current?.scrollTo({ y: 0, animated: false });
-              }}
-            />
-          ))}
-        </View>
+        <GalleryControls
+          filter={filter}
+          results={results}
+          changeFilter={changeFilter}
+        />
         {!!visibleOffline.length && (
           <>
             {heading("离线原帖")}
             <Text style={s.body}>点字查看写法，或打开全帖看原字位置。</Text>
-            {visibleOffline.map((face) => {
+            {visibleOffline.map(({ face, period }) => {
               const chars = Object.keys(works[face]);
               const example = needle || chars[0]!;
               return (
@@ -1113,7 +1179,8 @@ export default function Studio() {
                     <View style={{ flex: 1, gap: 6 }}>
                       <Text style={s.title}>{fonts[face]}</Text>
                       <Text style={s.body}>
-                        {scriptStyles[face]} · {chars.length} 个范字 · 看全帖 ›
+                        {period} · {scriptStyles[face]} · {chars.length} 个范字
+                        · 看全帖 ›
                       </Text>
                     </View>
                   </Pressable>
@@ -1140,9 +1207,10 @@ export default function Studio() {
           return (
             <View key={work.accession} style={s.card}>
               <Text style={s.body}>
-                {work.author} · {work.accession}
+                {work.period} · {work.author} · {work.style} · 仅释文
               </Text>
               <Text style={s.title}>{work.title}</Text>
+              <Text style={s.body}>{work.accession}</Text>
               {position ? (
                 <Text style={s.body}>
                   「{needle}」 · 释文第 {position[0]} 段，第 {position[1]} 字

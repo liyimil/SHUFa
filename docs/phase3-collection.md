@@ -16,4 +16,6 @@
 
 ## 重现
 
+碑帖筛选标签见 [gallery.ts](../apps/mobile/src/gallery.ts) 和[候选字来源](seed-glyph-sources.md)。以书家及正文所属时代为准，如《多宝塔碑》归唐，宋拓仍保留在版名中。补核[梁启超对联的民国著录](https://www.clevelandart.org/art/2023.162.1)、[苏轼卷本幅行书](https://digitalarchive.npm.gov.tw/Collection/Detail/14714?dep=P)及[赵孟頫法帖行草](https://digitalarchive.npm.gov.tw/Collection/Detail/21940?dep=P)。释文筛选命中不计作原图。
+
 仓库根目录执行 `pnpm --filter @calligraphy/mobile audit:collection`，无需联网。复核原图时，从清单 url 下载至 build/phase3-cma/{id}.jpg，追加 `--files` 验摘要、尺寸和红格；再追加 `--positions` 输出像素坐标（左上原点）及印章提示。找不到格线或摘要变化会中止。算法仅适用这组六轴，输出不是释文、专业复核或发布许可。审核确认前不纳入 500 个样本。

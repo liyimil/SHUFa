@@ -505,6 +505,16 @@ async function exerciseDraft() {
   tap(await control("碑帖"));
   await control("按书家看帖");
   capture("gallery");
+  await control("可临写 3 件 · 仅释文 8 件");
+  tap(await control("朝代 · 书体"));
+  tap(await control("宋"));
+  tap(await control("草书"));
+  tap(await control("只看可临写"));
+  await control("可临写 1 件 · 仅释文 0 件", true);
+  capture("gallery-filtered");
+  adb("shell", "input", "swipe", "48", "580", "48", "1850", "500");
+  await delay(500);
+  tap(await control("收起筛选"));
   tap(await control("宋理宗"));
   await control("打开宋理宗《王維詩》", true);
   capture("offline-author");
