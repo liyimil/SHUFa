@@ -501,10 +501,16 @@ async function exerciseDraft() {
   capture("song-water-first");
   adb("shell", "input", "keyevent", "BACK");
   await checkInk("song-return", await control("原帖选字水"));
+  await control("宋理宗《王維詩》");
   restart();
   tap(await control("文徵明《赐锦诗》", true));
+  await control("查金");
+  await control("查自");
   tap(await control("查天"));
-  const position = await control("查看原帖位置", true);
+  await control("放大查看文徵明《赐锦诗》天");
+  adb("shell", "input", "swipe", "48", "1650", "48", "1130", "800");
+  await delay(600);
+  const position = await control("查看原帖位置");
   tap(position);
   // No swipe: a jump to the end of the scroll should expose the whole glyph.
   const endGlyph = await control("原帖选字天");
