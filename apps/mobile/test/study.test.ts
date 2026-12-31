@@ -14,6 +14,8 @@ import { coverage } from "../src/study-fonts";
 import {
   works,
   museumFaces,
+  dailyInk,
+  bannerFrame,
   mastersFor,
   scrolls,
   focusOffset,
@@ -234,4 +236,35 @@ it("restores independent styles, history and current selection", () => {
   ]) {
     assert.throws(() => restore(JSON.stringify({ ...book, current })));
   }
+});
+
+it("frames each daily letter in full without drawing past the scan", () => {
+  for (const face of museumFaces)
+    for (const box of Object.values(works[face])) {
+      const f = bannerFrame(box);
+      const scan = scrolls[box.axis];
+      assert.ok(
+        f.x >= 0 &&
+          f.y >= 0 &&
+          f.x + f.width <= scan.width &&
+          f.y + f.height <= scan.height,
+      );
+      assert.ok(
+        f.x <= box.x &&
+          f.y <= box.y &&
+          f.x + f.width >= box.x + box.size &&
+          f.y + f.height >= box.y + box.size,
+      );
+    }
+});
+
+it("rotates through every museum position once and keeps a local day stable", () => {
+  const keys = new Set<string>();
+  for (let day = 1; day <= 19; day++) {
+    const sample = dailyInk(new Date(2026, 11, day));
+    assert.deepEqual(dailyInk(new Date(2026, 11, day, 23, 59)), sample);
+    assert.deepEqual(dailyInk(new Date(2026, 11, day + 19)), sample);
+    keys.add(sample.face + sample.char);
+  }
+  assert.equal(keys.size, 19);
 });

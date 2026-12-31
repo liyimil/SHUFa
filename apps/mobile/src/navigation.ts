@@ -1,4 +1,4 @@
-export const tabs = ["首页", "字库", "习字", "我的"] as const;
+export const tabs = ["首页", "碑帖", "查字", "习字", "我的"] as const;
 export type Page =
   | (typeof tabs)[number]
   | "拍字对比"
@@ -7,6 +7,22 @@ export type Page =
   | "原帖欣赏"
   | "查字结果";
 
+export function selectedTab(page: Page): (typeof tabs)[number] {
+  switch (page) {
+    case "原帖欣赏":
+    case "碑帖导览":
+      return "碑帖";
+    case "查字结果":
+      return "查字";
+    case "拍字对比":
+      return "习字";
+    case "字体许可":
+      return "我的";
+    default:
+      return page;
+  }
+}
+
 export function navigate(stack: Page[], next: Page): Page[] {
   // A location opened from a result or practice is a new detail, even
   // when the original route into the result was itself a museum scroll.
@@ -14,7 +30,7 @@ export function navigate(stack: Page[], next: Page): Page[] {
   const index = stack.indexOf(next);
   if (index >= 0) return stack.slice(0, index + 1);
   // Leaving an active result via the library tab should not resurrect it on Back.
-  if (next === "字库" && stack.at(-1) === "查字结果")
+  if (next === "查字" && stack.at(-1) === "查字结果")
     return [...stack.slice(0, -1), next];
   return [...stack, next];
 }

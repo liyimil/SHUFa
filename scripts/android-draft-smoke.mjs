@@ -488,8 +488,9 @@ async function exerciseDraft() {
   await control("宋理宗《王維詩》 · 馆藏局部");
   adb("shell", "input", "keyevent", "BACK");
   await control("继续练习");
-  tap(await control("字库"));
-  tap(await control("浏览碑帖与书家"));
+  tap(await control("碑帖"));
+  await control("按书家看帖");
+  capture("gallery");
   tap(await control("宋理宗"));
   await control("打开宋理宗《王維詩》", true);
   capture("offline-author");
@@ -530,7 +531,7 @@ async function exerciseDraft() {
   adb("shell", "input", "keyevent", "BACK");
   await checkInk("source-restored", await control("原帖选字天"));
   restart();
-  tap(await control("字库"));
+  tap(await control("查字页"));
   tap(await control("查山"));
   await control("查字结果");
   adb("shell", "input", "keyevent", "BACK");

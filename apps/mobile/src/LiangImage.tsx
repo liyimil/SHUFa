@@ -30,7 +30,7 @@ export function LiangImage({
         }}
       >
         <Text style={{ color: "#625949", fontSize: 13, textAlign: "center" }}>
-          {size < 150 ? "缺图" : "范字未能显示，请回字库换一种写法。"}
+          {size < 150 ? "缺图" : "范字未能显示，请回查字页换一种写法。"}
         </Text>
       </View>
     );

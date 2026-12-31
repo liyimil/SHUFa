@@ -64,7 +64,11 @@ for _ in {1..12}; do
      grep -Fq "package=\"$package\"" home.xml &&
      grep -Fq '输入一个汉字' home.xml &&
      grep -Fq '开始临摹' home.xml &&
-     grep -Fq '习字' home.xml; then
+     grep -Fq 'content-desc="首页"' home.xml &&
+     grep -Fq 'content-desc="碑帖"' home.xml &&
+     grep -Fq 'content-desc="查字页"' home.xml &&
+     grep -Fq 'content-desc="习字"' home.xml &&
+     grep -Fq 'content-desc="我的"' home.xml; then
     if grep -Eq '查看练习记录|我的收藏字帖' home.xml; then
       echo "Unexpected online controls" >&2
       exit 1

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
+  AppState,
   BackHandler,
   Image,
   Keyboard,
@@ -45,6 +46,9 @@ import { GlyphInspector } from "./GlyphInspector";
 import { images, LiangImage } from "./LiangImage";
 import {
   works,
+  dailyInk,
+  bannerAspect,
+  bannerFrame,
   mastersFor,
   scriptStyles,
   focusOffset,
@@ -55,7 +59,7 @@ import {
   type Axis,
 } from "./liang";
 
-import { tabs, navigate, type Page } from "./navigation";
+import { tabs, navigate, selectedTab, type Page } from "./navigation";
 const ink = "#252f2a",
   red = "#a23624",
   paper = "#f8f5ee";
@@ -289,13 +293,19 @@ export default function Studio() {
   );
   const [stack, setStack] = useState<Page[]>(["首页"]);
   const page = stack.at(-1) ?? "首页";
-  const activeTab = page === "查字结果" ? "字库" : page;
+  const activeTab = selectedTab(page);
   const [input, setInput] = useState("");
   const [char, setChar] = useState("");
   const [options, setOptions] =
     useState<Extract<ReturnType<typeof resolveSearch>, { kind: "choose" }>>();
-  const [author, setAuthor] = useState("");
-  const [needle, setNeedle] = useState("");
+  const [galleryAuthor, setGalleryAuthor] = useState("");
+  const [resultAuthor, setResultAuthor] = useState("");
+  const [resultNeedle, setNeedle] = useState("");
+  const gallery = page === "碑帖";
+  const needle = gallery ? "" : resultNeedle;
+  const author = gallery ? galleryAuthor : resultAuthor;
+  const setAuthor = gallery ? setGalleryAuthor : setResultAuthor;
+  const galleryOffset = useRef(0);
   const [focus, setFocus] = useState("");
   const content = useRef<ScrollView>(null);
   const resultOffset = useRef(0);
@@ -381,8 +391,14 @@ export default function Studio() {
     </>
   );
   function browse(value = "") {
+    if (!value) {
+      galleryOffset.current = 0;
+      setGalleryAuthor("");
+      go("碑帖");
+      return;
+    }
     setNeedle(value);
-    setAuthor("");
+    setResultAuthor("");
     go("碑帖导览");
   }
   function openSource(url: string) {
@@ -396,11 +412,36 @@ export default function Studio() {
   const grid = book.grid ?? grids[0];
   const [notice, setNotice] = useState("");
   const [photosOnly, setPhotosOnly] = useState(false);
-  const [today] = useState(
-    () => lessons[new Date().getDate() % lessons.length]!,
-  );
+  const [date, setDate] = useState(() => new Date());
+  useEffect(() => {
+    const refresh = () => setDate(new Date());
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") refresh();
+    });
+    const timer = setTimeout(
+      refresh,
+      new Date(
+        date.getFullYear(),
+        date.getMonth(),
+        date.getDate() + 1,
+      ).getTime() -
+        Date.now() +
+        50,
+    );
+    return () => {
+      subscription.remove();
+      clearTimeout(timer);
+    };
+  }, [date]);
+  const today = lessons[date.getDate() % lessons.length]!;
+  const daily = dailyInk(date);
+  const dailyBox = works[daily.face][daily.char]!;
+  const scan = scrolls[dailyBox.axis];
+  const frame = bannerFrame(dailyBox);
   const current = book.current;
-  const heroSample = current ?? { char: today.text[0]!, face: 0 as const };
+  const heroSample = current ?? daily;
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width < 360 || fontScale > 1.2;
   const attempts = current
     ? book.history.filter((row) => same(row, current)).length
     : 0;
@@ -517,10 +558,10 @@ export default function Studio() {
     if (next === "查字结果") resultOffset.current = 0;
     Keyboard.dismiss();
     setNotice("");
-    if (next === "字库") {
+    if (next === "查字") {
       setInput("");
       setOptions(undefined);
-      if (page === "字库") content.current?.scrollTo({ y: 0, animated: false });
+      if (page === "查字") content.current?.scrollTo({ y: 0, animated: false });
     }
     setStack((prev) => navigate(prev, next));
   }
@@ -538,7 +579,7 @@ export default function Studio() {
     restoreResult.current =
       stack.at(-2) === "查字结果" ? resultOffset.current : null;
     if (stack.at(-2) === "查字结果") setInput(char || options?.value || "");
-    else if (page === "查字结果" || page === "字库") {
+    else if (page === "查字结果" || page === "查字") {
       setInput("");
       setOptions(undefined);
     }
@@ -631,16 +672,26 @@ export default function Studio() {
     page === "首页" ? (
       <>
         {searchBox}
-        <View style={s.hero}>
-          <View style={{ flex: 1, gap: 10 }}>
-            <Text style={{ color: "#f4d3a5", letterSpacing: 3 }}>
-              {current ? "上次选字" : "今日临写"}
+        <View
+          style={[
+            s.hero,
+            compact && {
+              flexDirection: "column-reverse",
+              alignItems: "stretch",
+            },
+          ]}
+        >
+          <View style={{ flexShrink: 1, flexGrow: 1, gap: 8 }}>
+            <Text style={{ color: "#e9c98d", letterSpacing: 2 }}>
+              {current ? "上次选字" : "每日一字"}
             </Text>
-            <Text style={{ color: paper, fontSize: 24, fontWeight: "600" }}>
-              {current ? "临写「" + current.char + "」" : today.name}
+            <Text style={{ color: paper, fontFamily: "Ma", fontSize: 28 }}>
+              {current
+                ? "临写「" + current.char + "」"
+                : "今日临写 · " + daily.char}
             </Text>
-            <Text style={{ color: "#dfdfcf", lineHeight: 21 }}>
-              {current ? fonts[current.face] : today.tip}
+            <Text style={{ color: "#f0e9db", lineHeight: 22 }}>
+              {fonts[heroSample.face]}
             </Text>
             {attempts > 0 && (
               <Text style={{ color: "#dfdfcf" }}>已记录 {attempts} 次</Text>
@@ -650,27 +701,82 @@ export default function Studio() {
               press={() => (current ? go("习字") : start(heroSample))}
             />
           </View>
-          {heroSample.face >= 2 ? (
-            <View style={{ borderRadius: 8, overflow: "hidden" }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={"查看" + heroSample.char + "的写法"}
+            onPress={() =>
+              search(
+                heroSample.char,
+                heroSample.face === 0 || heroSample.face === 1
+                  ? undefined
+                  : heroSample.face,
+              )
+            }
+            style={{
+              alignSelf: "center",
+              padding: 5,
+              borderColor: "#b59b72",
+              borderWidth: 1,
+            }}
+          >
+            {heroSample.face >= 2 ? (
               <LiangImage
                 char={heroSample.char}
                 face={heroSample.face}
-                size={108}
+                size={compact ? 92 : 116}
               />
-            </View>
-          ) : (
-            <Text
-              allowFontScaling={false}
-              style={{
-                fontFamily: families[heroSample.face],
-                fontSize: 114,
-                color: paper,
-              }}
-            >
-              {heroSample.char}
-            </Text>
-          )}
+            ) : (
+              <Text
+                allowFontScaling={false}
+                style={{
+                  fontFamily: families[heroSample.face],
+                  fontSize: 100,
+                  color: paper,
+                }}
+              >
+                {heroSample.char}
+              </Text>
+            )}
+          </Pressable>
         </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={"每日一帖，定位" + daily.char}
+          onPress={() => viewScroll(daily.char, daily.face)}
+          style={{ gap: 8 }}
+        >
+          <View style={[s.row, { justifyContent: "space-between" }]}>
+            {heading("每日一帖")}
+            <Text style={{ color: red, letterSpacing: 1 }}>
+              {date.getMonth() + 1} 月 {date.getDate()} 日
+            </Text>
+          </View>
+          <View
+            style={{
+              aspectRatio: bannerAspect,
+              width: "100%",
+              overflow: "hidden",
+              backgroundColor: "#ebe2d5",
+              borderRadius: 4,
+            }}
+          >
+            <Image
+              source={images[dailyBox.axis]}
+              resizeMode="stretch"
+              style={{
+                position: "absolute",
+                left: `${(-100 * frame.x) / frame.width}%`,
+                top: `${(-100 * frame.y) / frame.height}%`,
+                width: `${(100 * scan.width) / frame.width}%`,
+                height: `${(100 * scan.height) / frame.height}%`,
+              }}
+            />
+          </View>
+          <Text style={s.title}>{fonts[daily.face]}</Text>
+          <Text style={s.body}>
+            {scriptStyles[daily.face]} · 在原帖中看「{daily.char}」 ›
+          </Text>
+        </Pressable>
         {heading("馆藏选读")}
         {featured}
         {heading("选字入帖 · " + today.name)}
@@ -687,7 +793,7 @@ export default function Studio() {
             </View>
           ))}
       </>
-    ) : page === "字库" || page === "查字结果" ? (
+    ) : page === "查字" || page === "查字结果" ? (
       <>
         {searchBox}
         {options && (
@@ -901,7 +1007,7 @@ export default function Studio() {
           />
         ))}
       </>
-    ) : page === "碑帖导览" ? (
+    ) : gallery || page === "碑帖导览" ? (
       <>
         {heading(needle ? "收录「" + needle + "」的作品" : "按书家看帖")}
         {!!needle && (
@@ -919,7 +1025,11 @@ export default function Studio() {
               key={name}
               label={name || "全部"}
               soft={author !== name}
-              press={() => setAuthor(name)}
+              press={() => {
+                if (gallery) galleryOffset.current = 0;
+                setAuthor(name);
+                content.current?.scrollTo({ y: 0, animated: false });
+              }}
             />
           ))}
         </View>
@@ -1054,7 +1164,7 @@ export default function Studio() {
                 press={() => viewScroll(current.char, current.face)}
               />
             )}
-            <Button soft label="换一个范字" press={() => go("字库")} />
+            <Button soft label="换一个范字" press={() => go("查字")} />
           </>
         ) : (
           <>
@@ -1062,7 +1172,7 @@ export default function Studio() {
             <Text style={s.body}>
               先选范字，再看格子临写。备好纸笔就能开始。
             </Text>
-            <Button label="去字库选字" press={() => go("字库")} />
+            <Button label="去查字页选字" press={() => go("查字")} />
           </>
         )}
         {camera}
@@ -1086,7 +1196,7 @@ export default function Studio() {
           <>
             {heading("收藏 · " + book.saved.length)}
             {!book.saved.length && (
-              <Button soft label="去字库收藏" press={() => go("字库")} />
+              <Button soft label="去查字页收藏" press={() => go("查字")} />
             )}
             {book.saved.map((item) => (
               <View style={s.card} key={item.char + item.face}>
@@ -1228,13 +1338,23 @@ export default function Studio() {
               ref={content}
               scrollEventThrottle={32}
               onScroll={
-                page === "查字结果"
+                page === "查字结果" || gallery
                   ? (event) => {
-                      resultOffset.current = event.nativeEvent.contentOffset.y;
+                      const offset = gallery ? galleryOffset : resultOffset;
+                      offset.current = Math.max(
+                        0,
+                        event.nativeEvent.contentOffset.y,
+                      );
                     }
                   : undefined
               }
               onContentSizeChange={() => {
+                if (gallery && galleryOffset.current > 0) {
+                  content.current?.scrollTo({
+                    y: galleryOffset.current,
+                    animated: false,
+                  });
+                }
                 if (page !== "查字结果" || restoreResult.current === null)
                   return;
                 content.current?.scrollTo({
@@ -1267,7 +1387,7 @@ export default function Studio() {
                 <Pressable
                   key={tab}
                   accessibilityRole="tab"
-                  accessibilityLabel={tab}
+                  accessibilityLabel={tab === "查字" ? "查字页" : tab}
                   accessibilityState={{ selected: activeTab === tab }}
                   onPress={() => go(tab)}
                   style={{
@@ -1321,7 +1441,7 @@ const s = StyleSheet.create({
   },
   tile: {
     flexGrow: 1,
-    minWidth: 38,
+    minWidth: 44,
     minHeight: 50,
     alignItems: "center",
     justifyContent: "center",
@@ -1342,23 +1462,23 @@ const s = StyleSheet.create({
   },
   hero: {
     backgroundColor: "#203e36",
-    borderRadius: 18,
-    padding: 18,
+    borderRadius: 6,
+    padding: 16,
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 16,
   },
   card: {
     padding: 14,
     gap: 12,
-    borderRadius: 12,
+    borderRadius: 6,
     backgroundColor: "#fffcf6",
     borderWidth: 1,
     borderColor: "#ebe2d5",
   },
   button: {
     backgroundColor: red,
-    borderRadius: 10,
+    borderRadius: 6,
     paddingHorizontal: 15,
     minHeight: 48,
     justifyContent: "center",

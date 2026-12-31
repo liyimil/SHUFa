@@ -53,8 +53,8 @@ it("keeps all 119 sample identities, grid and photo links across repeated saves"
   assert.equal(result.current?.sourceId, "cma:1961.421.2:v1:3");
   assert.equal(result.grid, "田字格");
   assert.deepEqual(
-    result.history.map(({ sourceId, ...item }) => item),
-    history,
+    result.history,
+    history.map((item) => ({ ...item, sourceId: sourceId(item) })),
   );
   assert.deepEqual(
     result.saved.map((row) => row.sourceId),
@@ -70,7 +70,7 @@ it("does not replace the notebook after an interrupted or stale write or mismatc
   );
   let replaced = false;
   const pending = {
-    write: (_data: string) => {},
+    write: () => {},
     read: () => '{"saved":[],"history":[]}',
     replace: () => {
       replaced = true;

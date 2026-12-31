@@ -88,6 +88,35 @@ export function museumBox(char: string, face: number) {
     ? works[face][char]
     : undefined;
 }
+
+// Count local calendar days, not elapsed 24-hour intervals across DST changes.
+export function dailyInk(date: Date) {
+  const day =
+    Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
+  const rotation = museumFaces.flatMap((face) =>
+    Object.keys(works[face]).map((char) => ({ face, char })),
+  );
+  return rotation[
+    ((day % rotation.length) + rotation.length) % rotation.length
+  ]!;
+}
+// Percentages of the banner, so the original remains proportional on rotation.
+export const bannerAspect = 1.8;
+export function bannerFrame(box: WindowBox) {
+  const scan = scrolls[box.axis];
+  const width = Math.min(scan.width, box.size * 4);
+  const height = width / bannerAspect;
+  const x = Math.max(
+    0,
+    Math.min(scan.width - width, box.x + (box.size - width) / 2),
+  );
+  const y = Math.max(
+    0,
+    Math.min(scan.height - height, box.y + (box.size - height) / 2),
+  );
+  return { x, y, width, height };
+}
+
 export function mastersFor(char: string, preferred?: MuseumFace) {
   const matches = museumFaces.filter((face) => museumBox(char, face));
   if (preferred !== undefined && matches.includes(preferred)) {
