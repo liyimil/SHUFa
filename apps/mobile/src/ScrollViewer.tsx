@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import {
   Image,
   Modal,
@@ -60,6 +60,7 @@ type Props = {
   focus: string;
   close: () => void;
   select: (char: string) => void;
+  actions: (char: string) => ReactNode;
 };
 
 export function ScrollViewer(props: Props) {
@@ -109,7 +110,13 @@ export function ScrollViewer(props: Props) {
   );
 }
 
-function Panel({ face, focus, select, area }: Props & { area: Canvas }) {
+function Panel({
+  face,
+  focus,
+  select,
+  actions,
+  area,
+}: Props & { area: Canvas }) {
   const { axis } = area;
   const letters = scrollLetters(axis);
   const box = museumBox(focus, face);
@@ -234,10 +241,27 @@ function Panel({ face, focus, select, area }: Props & { area: Canvas }) {
         )}
       </View>
       <View style={{ gap: 6, padding: 8 }}>
-        <Text style={{ color: "#eedfc9" }}>
-          {scrolls[axis].side} ·{" "}
-          {show ? "点选字定位，双指缩放" : "拖动看帖，双指缩放"}
-        </Text>
+        <View style={{ minHeight: show ? 48 : 0, justifyContent: "center" }}>
+          {show && selected ? (
+            <ScrollView
+              horizontal
+              style={{ flexGrow: 0 }}
+              contentContainerStyle={{ gap: 6, alignItems: "center" }}
+            >
+              <Action
+                label={"查「" + selected + "」"}
+                active
+                press={() => select(selected)}
+              />
+              {actions(selected)}
+            </ScrollView>
+          ) : (
+            <Text style={{ color: "#eedfc9" }}>
+              {scrolls[axis].side} ·{" "}
+              {show ? "点选字定位，双指缩放" : "拖动看帖，双指缩放"}
+            </Text>
+          )}
+        </View>
         {show && (
           <Text style={{ color: "#fffaf0", fontSize: 16 }}>
             {axis === 4 ? "释文：" : "节选（· 未录）："}
@@ -277,13 +301,6 @@ function Panel({ face, focus, select, area }: Props & { area: Canvas }) {
           style={{ flexGrow: 0 }}
           contentContainerStyle={{ gap: 6 }}
         >
-          {show && !!selected && (
-            <Action
-              label={"查「" + selected + "」"}
-              active
-              press={() => select(selected)}
-            />
-          )}
           <Action label="放大" press={() => zoom(1.5)} />
           <Action label="缩小" press={() => zoom(1 / 1.5)} />
           <Action

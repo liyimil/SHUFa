@@ -588,8 +588,10 @@ export default function Studio() {
         label={added ? "查看字单" : "加入字单"}
         soft
         press={() => {
-          if (added) go("我的字单");
-          else save(addToList(book, sample));
+          if (added) {
+            setViewing(false);
+            go("我的字单", sample.char);
+          } else save(addToList(book, sample));
         }}
       />
     );
@@ -1215,6 +1217,15 @@ export default function Studio() {
               <ScrollViewer
                 face={sourceFace}
                 focus={focus}
+                actions={(char) => {
+                  const sample = { face: sourceFace, char };
+                  return (
+                    <>
+                      {favorite(sample)}
+                      {listButton(sample)}
+                    </>
+                  );
+                }}
                 close={() => setViewing(false)}
                 select={(char) => {
                   setViewing(false);
@@ -1481,7 +1492,7 @@ export default function Studio() {
       <>
         {heading("按顺序临写 · " + list.length + " 字")}
         <Text style={s.body}>
-          从查字结果加入喜欢的写法。切换范字不记次数，移出字单也不会删除练习。
+          从全屏看帖或查字结果加入喜欢的写法。切换范字不记次数，移出字单也不会删除练习。
         </Text>
         {!!list.length && (
           <Button
