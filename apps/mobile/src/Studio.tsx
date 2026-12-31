@@ -58,7 +58,6 @@ import {
   dailyInk,
   bannerAspect,
   bannerFrame,
-  mastersFor,
   scriptStyles,
   focusOffset,
   practicePrompt,
@@ -290,6 +289,30 @@ function Sheet({ sample, grid }: { sample: Sample; grid: string }) {
   );
 }
 
+function PairZoom({
+  char,
+  left,
+  right,
+}: {
+  char: string;
+  left: MuseumFace;
+  right: MuseumFace;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button soft label="并排放大" press={() => setOpen(true)} />
+      {open && (
+        <GlyphInspector
+          sample={{ char, face: left }}
+          compareFace={right}
+          close={() => setOpen(false)}
+        />
+      )}
+    </>
+  );
+}
+
 function GalleryControls({
   filter,
   changeFilter,
@@ -439,7 +462,16 @@ export default function Studio() {
     go("原帖欣赏");
   }
   const [preferred, setPreferred] = useState<MuseumFace>();
-  const masters = mastersFor(char, preferred);
+  const [masterFilter, setMasterFilter] = useState({
+    ...allWorks,
+    originalsOnly: true,
+  });
+  const [showFilters, setShowFilters] = useState(false);
+  const matches = useMemo(
+    () => galleryResults(char, masterFilter, preferred),
+    [char, masterFilter, preferred],
+  );
+  const masters = matches.originals.map((row) => row.face);
   const results = useMemo(
     () => galleryResults(needle, filter),
     [needle, filter],
@@ -717,6 +749,8 @@ export default function Studio() {
     return () => listener.remove();
   }, [stack.length, back]);
   function search(value: string, from?: MuseumFace, keepChoices = false) {
+    setMasterFilter({ ...allWorks, originalsOnly: true });
+    setShowFilters(false);
     setPreferred(from);
     if (page === "查字结果")
       content.current?.scrollTo({ y: 0, animated: false });
@@ -958,6 +992,59 @@ export default function Studio() {
         char &&
         input.trim().normalize("NFC") === char ? (
           <>
+            {matches.authors.length > 1 && (
+              <>
+                <View style={s.row}>
+                  <Button
+                    soft
+                    label={showFilters ? "收起原帖筛选" : "书家 · 书体"}
+                    press={() => setShowFilters(!showFilters)}
+                  />
+                  {masters.length >= 2 && (
+                    <PairZoom
+                      char={char}
+                      left={masters[0]!}
+                      right={masters[1]!}
+                    />
+                  )}
+                </View>
+                {showFilters &&
+                  (["author", "style"] as const).map((key) => (
+                    <View key={key} style={s.row}>
+                      {[
+                        "",
+                        ...(key === "author"
+                          ? matches.authors
+                          : matches.styles),
+                      ].map((value) => (
+                        <Button
+                          key={value}
+                          label={
+                            value ||
+                            (key === "author" ? "全部书家" : "全部书体")
+                          }
+                          selected={masterFilter[key] === value}
+                          soft={masterFilter[key] !== value}
+                          press={() =>
+                            setMasterFilter({ ...masterFilter, [key]: value })
+                          }
+                        />
+                      ))}
+                    </View>
+                  ))}
+                {masterFilter.author || masterFilter.style ? (
+                  <Button
+                    soft
+                    label={
+                      masters.length ? "清除原帖筛选" : "无匹配原帖 · 清除筛选"
+                    }
+                    press={() =>
+                      setMasterFilter({ ...allWorks, originalsOnly: true })
+                    }
+                  />
+                ) : null}
+              </>
+            )}
             {masters.length > 1 && (
               <>
                 {heading("「" + char + "」同字对照")}

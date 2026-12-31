@@ -2,6 +2,25 @@ import { it } from "node:test";
 import assert from "node:assert/strict";
 import { allWorks, galleryResults } from "../src/gallery";
 
+it("keeps the originating master first without bypassing lookup filters", () => {
+  const filter = { ...allWorks, originalsOnly: true };
+  assert.deepEqual(
+    galleryResults("水", filter, 4).originals.map((x) => x.face),
+    [4, 3],
+  );
+  assert.deepEqual(
+    galleryResults("水", { ...filter, style: "行楷" }, 4).originals.map(
+      (x) => x.face,
+    ),
+    [3],
+  );
+  assert.deepEqual(
+    galleryResults("水", { ...filter, author: "宋理宗", style: "行楷" }, 4)
+      .originals,
+    [],
+  );
+});
+
 it("keeps edition identity and separates transcription hits from usable originals", () => {
   const all = galleryResults("", allWorks);
   assert.equal(all.originals.length, 3);

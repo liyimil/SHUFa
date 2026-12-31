@@ -32,13 +32,19 @@ export const allWorks: GalleryFilter = {
   originalsOnly: false,
 };
 
-export function galleryResults(char: string, filter: GalleryFilter) {
-  const originals = (char ? mastersFor(char) : museumFaces).map((face) => ({
-    face,
-    author: fonts[face].split("《")[0]!,
-    period: periods[face],
-    style: scriptStyles[face],
-  }));
+export function galleryResults(
+  char: string,
+  filter: GalleryFilter,
+  preferred?: MuseumFace,
+) {
+  const originals = (char ? mastersFor(char, preferred) : museumFaces).map(
+    (face) => ({
+      face,
+      author: fonts[face].split("《")[0]!,
+      period: periods[face],
+      style: scriptStyles[face],
+    }),
+  );
   const texts = matchingWorks(char, "").map((work) => {
     const [period, style] = notes[work.accession] ?? ["待核", "待核"];
     return { ...work, period, style };
