@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { reviewSheet } from "./review-sheet";
 import sharp from "sharp";
 import { museumFaces, works, scriptStyles, scrolls } from "../src/liang";
 import { works as index } from "../src/collection";
@@ -40,7 +41,8 @@ async function audit() {
       },
     }),
   );
-  if (!process.argv.includes("--files")) return;
+  const sheet = process.argv.includes("--sheet");
+  if (!process.argv.includes("--files") && !sheet) return;
   const cells = [];
   for (const source of sources) {
     const path = "../../build/phase3-cma/" + source.id + ".jpg";
@@ -96,6 +98,24 @@ async function audit() {
     }),
   );
   if (process.argv.includes("--positions")) console.log(JSON.stringify(cells));
+  if (sheet) {
+    const { html, records } = reviewSheet(cells, letters);
+    const dir = "../../build/phase3-cma/";
+    const batch = createHash("sha256")
+      .update(JSON.stringify(records))
+      .digest("hex")
+      .slice(0, 12);
+    const path = dir + "review-" + batch;
+    writeFileSync(path + ".html", html);
+    const template = path + ".template.json";
+    const data = JSON.stringify(records, null, 2);
+    if (!existsSync(template)) writeFileSync(template, data, { flag: "wx" });
+    else if (readFileSync(template, "utf8") !== data)
+      throw Error(
+        "Review template changed; preserve it separately before regenerating.",
+      );
+    console.log(path + ".html");
+  }
 }
 void audit().catch((err) => {
   console.error(err);

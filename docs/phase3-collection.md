@@ -16,6 +16,10 @@
 
 ## 重现
 
+仓库根目录运行 `pnpm --filter @calligraphy/mobile audit:collection --sheet`，先按下文准备原图。打开 build/phase3-cma 下的 review-批号.html，旁边保留同目录原图。红框显示拟裁区域，外侧显示相邻笔画。首批 c41dcfb52349，349 个独立字位，13 处优先核查。可在地址末尾加 `#p2001.42:5:1` 跳至「天」。
+
+复核人各自复制同批 .template.json 另存，保留 id、revision、原图摘要和 box。分别记录 reviewer、reviewedAt、decision、note 及图字判定；定名、异体、释文、品质与初学权重对应已有后台字段。不要将拟读直接当作定名。模板无数据库素材 ID，不可直接导入；待两人独立确认并核对授权与原图摘要后，才可通过现有内容后台导入与审核。分歧、修框或来源变动重新核查，表本身不授予发布资格。
+
 碑帖筛选标签见 [gallery.ts](../apps/mobile/src/gallery.ts) 和[候选字来源](seed-glyph-sources.md)。以书家及正文所属时代为准，如《多宝塔碑》归唐，宋拓仍保留在版名中。补核[梁启超对联的民国著录](https://www.clevelandart.org/art/2023.162.1)、[苏轼卷本幅行书](https://digitalarchive.npm.gov.tw/Collection/Detail/14714?dep=P)及[赵孟頫法帖行草](https://digitalarchive.npm.gov.tw/Collection/Detail/21940?dep=P)。释文筛选命中不计作原图。
 
 仓库根目录执行 `pnpm --filter @calligraphy/mobile audit:collection`，无需联网。复核原图时，从清单 url 下载至 build/phase3-cma/{id}.jpg，追加 `--files` 验摘要、尺寸和字位；再追加 `--positions` 输出像素坐标（左上原点）及印章、边缘提示。找不到格线或摘要变化会中止。红格检测仅适用于六轴。铁保字位依半尺寸图人工划线后映回原图，reading 为待核字头，不作定本。审核确认前不纳入 500 个样本。

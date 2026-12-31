@@ -1,0 +1,106 @@
+import { createHash } from "node:crypto";
+import sources from "./cma-review.json";
+
+type Cell = {
+  accession: string;
+  column: number;
+  row: number;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  reading?: string;
+  inspectStamp?: boolean;
+  inspectEdge?: boolean;
+};
+function escape(text: string) {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+export function reviewSheet(
+  cells: readonly Cell[],
+  existing: ReadonlyMap<string, Set<string>>,
+) {
+  const seen = new Set<string>();
+  const records = cells.map((cell) => {
+    const { accession, column, row, left, top, width, height, reading } = cell;
+    const scan = sources.find((s) => s.accession === accession);
+    const id = accession + ":" + column + ":" + row;
+    if (
+      !scan ||
+      seen.has(id) ||
+      ![column, row, left, top, width, height].every(Number.isSafeInteger) ||
+      column < 1 ||
+      row < 1 ||
+      left < 0 ||
+      top < 0 ||
+      width < 1 ||
+      height < 1 ||
+      left + width > scan.width ||
+      top + height > scan.height
+    )
+      throw Error("Invalid review position " + id);
+    seen.add(id);
+    const box = [left, top, width, height];
+    const revision = createHash("sha256")
+      .update(JSON.stringify([id, scan.sha256, box, reading ?? null]))
+      .digest("hex");
+    const authors = reading
+      ? [...(existing.get(reading) ?? [])].filter((a) => a !== scan.artist)
+      : [];
+    const flags = [
+      cell.inspectStamp ? "疑似印章" : "",
+      cell.inspectEdge ? "检查裁边" : "",
+      authors.length ? "同字候选：" + authors.join("、") : "",
+    ].filter(Boolean);
+    return {
+      id,
+      revision,
+      accession,
+      sha256: scan.sha256,
+      box,
+      proposed: reading ?? null,
+      flags,
+      observed_character: null,
+      canonical_character: null,
+      variant_type: null,
+      transcription: null,
+      image_quality: null,
+      beginner_weight: null,
+      authenticity_grade: null,
+      reviewer: null,
+      reviewedAt: null,
+      decision: "pending",
+      note: "",
+    };
+  });
+  const sections = sources
+    .map((scan) => {
+      const rows = records.filter((r) => r.accession === scan.accession);
+      if (!rows.length) return "";
+      const cards = rows
+        .map((r) => {
+          const [x, y, w, h] = r.box as [number, number, number, number];
+          const pad = Math.round(Math.max(w, h) * 0.22);
+          return `<article id="p${r.id}"><b>${escape(r.proposed ?? "待释")}</b> · ${r.id}
+   <svg viewBox="${x - pad} ${y - pad} ${w + pad * 2} ${h + pad * 2}">
+   <image href="${scan.id}.jpg" width="${scan.width}" height="${scan.height}"/>
+   <rect x="${x}" y="${y}" width="${w}" height="${h}" stroke="#ad311e" stroke-width="1" fill="none"/></svg>
+   <small>${r.box.join(", ")} · ${r.revision.slice(0, 10)}</small>
+   <div>${escape(r.flags.join(" · "))}</div></article>`;
+        })
+        .join("");
+      return `<h2>${escape(scan.artist)} · <a href="${scan.id}.jpg">${scan.accession} 原图</a> · ${rows.length} 处</h2>
+  <p>克利夫兰艺术博物馆 · ${escape(scan.credit)} · CC0 · ${scan.width} × ${scan.height}</p><section>${cards}</section>`;
+    })
+    .join("");
+  const html = `<!doctype html><html lang="zh"><meta charset="utf-8">
+ <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'">
+ <title>墨习 · 待核原帖字位</title><style>body{margin:3%;background:#faf7ef;color:#24332e}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}article{padding:10px;background:white;break-inside:avoid}svg{display:block;width:100%;height:240px}b{font-size:22px}div{color:#a23624}article:target{outline:3px solid #a23624}</style>
+ <h1>墨习 · ${records.length} 个待核字位</h1><p>编号为馆藏号 : 右起列 : 上起行。红框外保留相邻笔画。拟读不是定名。坐标为原图左、上、宽、高。</p>
+ ${sections}</html>`;
+  return { html, records };
+}
