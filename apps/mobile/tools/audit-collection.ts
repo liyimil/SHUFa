@@ -1,0 +1,89 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import sharp from "sharp";
+import { museumFaces, works, scriptStyles, scrolls } from "../src/liang";
+import { works as index } from "../src/collection";
+import { fonts } from "../src/study";
+import { sealGrid } from "./seal-grid";
+import sources from "./cma-review.json";
+
+async function audit() {
+  const positions = new Set<string>();
+  const letters = new Map<string, Set<string>>();
+  for (const face of museumFaces)
+    for (const [char, box] of Object.entries(works[face])) {
+      const key = scrolls[box.axis].id + ":" + box.order;
+      if (positions.has(key)) throw Error("Repeated position " + key);
+      positions.add(key);
+      const authors = letters.get(char) ?? new Set<string>();
+      authors.add(fonts[face].split("《")[0]!);
+      letters.set(char, authors);
+    }
+  const comparisons = [...letters]
+    .filter(([, authors]) => authors.size >= 2)
+    .map(([char]) => char);
+  console.log(
+    JSON.stringify({
+      previewOnly: {
+        works: museumFaces.length,
+        authors: new Set(museumFaces.map((f) => fonts[f].split("《")[0])).size,
+        scripts: museumFaces.map((f) => scriptStyles[f]),
+        positions: positions.size,
+        distinct: letters.size,
+        comparisons,
+      },
+      transcriptionOnly: index.length,
+      pending: {
+        works: new Set(sources.map((s) => s.workId)).size,
+        files: sources.length,
+      },
+    }),
+  );
+  if (!process.argv.includes("--files")) return;
+  const cells = [];
+  for (const source of sources) {
+    const path = "../../build/phase3-cma/" + source.id + ".jpg";
+    const bytes = readFileSync(path);
+    if (
+      bytes.length !== source.bytes ||
+      createHash("sha256").update(bytes).digest("hex") !== source.sha256
+    )
+      throw Error("File mismatch: " + path);
+    const scan = sharp(bytes);
+    const info = await scan.metadata();
+    if (
+      info.format !== "jpeg" ||
+      info.width !== source.width ||
+      info.height !== source.height
+    )
+      throw Error("Scan mismatch: " + path);
+    if (source.workId === "1999.174") {
+      const panel = Number(source.accession.split(".").at(-1));
+      const rgb = await scan
+        .removeAlpha()
+        .toColourspace("srgb")
+        .raw()
+        .toBuffer();
+      for (const box of sealGrid(rgb, source.width, source.height, panel)) {
+        cells.push({
+          ...box,
+          accession: source.accession,
+          review: "pending",
+          inspectStamp: panel >= 2 && box.column === 1 && box.row === 12,
+        });
+      }
+    }
+  }
+  console.log(
+    JSON.stringify({
+      checked: sources.length,
+      unreviewedCells: cells.length,
+      inspectStamp: cells.filter((c) => c.inspectStamp).length,
+    }),
+  );
+  if (process.argv.includes("--positions")) console.log(JSON.stringify(cells));
+}
+void audit().catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});
