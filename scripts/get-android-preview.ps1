@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)][long]$RunId,
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-fA-F]{40}$')][string]$ExpectedCommit,
-    [switch]$IncludeEvidence
+    [switch]$IncludeEvidence,
+    [ValidatePattern('^https://[a-zA-Z0-9.-]+(:[0-9]+)?/api/v1/?$')][string]$ExpectedCatalog
 )
 
 $ErrorActionPreference = 'Stop'
@@ -45,8 +46,18 @@ if (!$package.StartsWith("package: name='com.calligraphy.learning' versionCode='
 }
 $permissions = Get-Content -LiteralPath (Join-Path $target 'preview-permissions.txt') -Raw
 if (!$permissions.Contains("uses-permission: name='android.permission.CAMERA'") -or
-    $permissions -match 'android\.permission\.(INTERNET|RECORD_AUDIO|SYSTEM_ALERT_WINDOW)') {
-    throw 'Unexpected offline preview permissions.'
+    $permissions -match 'android\.permission\.(RECORD_AUDIO|SYSTEM_ALERT_WINDOW)' -or
+    (!$ExpectedCatalog -and $permissions -match 'android\.permission\.INTERNET')) {
+    throw 'Unexpected preview permissions.'
+}
+if ($ExpectedCatalog) {
+    if ($run.event -ne 'workflow_dispatch' -or !$permissions.Contains("uses-permission: name='android.permission.INTERNET'")) {
+        throw 'Expected a manually dispatched catalog preview.'
+    }
+    Get-PreviewArtifact 'calligraphy-android-arm64' @('preview-catalog.txt')
+    if ((Get-Content -LiteralPath (Join-Path $target 'preview-catalog.txt') -Raw).Trim() -cne $ExpectedCatalog) {
+        throw 'Catalog URL differs from the trusted endpoint.'
+    }
 }
 # These are the hosted apksigner results, not a substitute for Android's install-time verification.
 $signature = Get-Content -LiteralPath (Join-Path $target 'preview-signature.txt')

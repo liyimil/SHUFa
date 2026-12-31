@@ -2,6 +2,11 @@ name: Android preview
 
 on:
   workflow_dispatch:
+    inputs:
+      catalog:
+        description: "Read-only HTTPS catalog (requires ANDROID_CATALOG_URL repository variable)"
+        type: boolean
+        default: false
   pull_request:
     paths:
       - ".github/workflows/android-preview.yml"
@@ -27,10 +32,16 @@ jobs:
     timeout-minutes: 45
     env:
       EXPO_NO_DOTENV: "1"
-      ANDROID_OFFLINE_PREVIEW: "1"
+      ANDROID_OFFLINE_PREVIEW: ${{ inputs.catalog && '0' || '1' }}
+      EXPO_PUBLIC_CATALOG_URL: ${{ inputs.catalog && vars.ANDROID_CATALOG_URL || '' }}
       EXPO_PUBLIC_ANDROID_PREVIEW_NUMBER: ${{ github.run_number }}
       EXPO_NO_TELEMETRY: "1"
     steps:
+      - name: Require a configured read-only catalog for manual online builds
+        if: inputs.catalog
+        run: |
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          [[ "$EXPO_PUBLIC_CATALOG_URL" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/api/v1/?$ ]]
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -63,9 +74,15 @@ jobs:
           "$tools/apksigner" verify --verbose --print-certs "$apk" | tee preview-signature.txt
           "$tools/aapt" dump permissions "$apk" > preview-permissions.txt
           grep -F 'android.permission.CAMERA' preview-permissions.txt
-          if grep -E 'android\.permission\.(INTERNET|RECORD_AUDIO|SYSTEM_ALERT_WINDOW)' preview-permissions.txt; then
-            echo "Unexpected network, microphone or overlay permission in offline APK" >&2
+          if grep -E 'android\.permission\.(RECORD_AUDIO|SYSTEM_ALERT_WINDOW)' preview-permissions.txt; then
+            echo "Unexpected microphone or overlay permission" >&2
             exit 1
+          fi
+          if [[ "$ANDROID_OFFLINE_PREVIEW" == 1 ]]; then
+            if grep -F 'android.permission.INTERNET' preview-permissions.txt; then exit 1; fi
+          else
+            grep -F "uses-permission: name='android.permission.INTERNET'" preview-permissions.txt
+            printf '%s\n' "$EXPO_PUBLIC_CATALOG_URL" > preview-catalog.txt
           fi
           "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.calligraphy.learning' versionCode='$GITHUB_RUN_NUMBER' versionName='0.1.$GITHUB_RUN_NUMBER'" | tee preview-package.txt
           unzip -Z1 "$apk" | grep -Fx assets/index.android.bundle
@@ -102,5 +119,6 @@ jobs:
             preview-permissions.txt
             preview-package.txt
             preview-signature.txt
+            preview-catalog.txt
           retention-days: 3
           if-no-files-found: error

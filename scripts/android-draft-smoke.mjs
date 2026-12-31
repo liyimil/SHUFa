@@ -681,7 +681,10 @@ async function exerciseDraft() {
   await control("练习 1 天 · 1 个字 · 1 次");
   tap(await control("全部记录"));
   assert.match(process.env.GITHUB_RUN_NUMBER, /^[1-9]\d*$/);
-  await control("离线预览版 · " + process.env.GITHUB_RUN_NUMBER, true);
+  const edition = process.env.EXPO_PUBLIC_CATALOG_URL
+    ? "联网目录版"
+    : "离线预览版";
+  await control(edition + " · " + process.env.GITHUB_RUN_NUMBER, true);
   await control("高清原帖缓存 · 0 B");
   capture("version");
   tap(await control("再练"));

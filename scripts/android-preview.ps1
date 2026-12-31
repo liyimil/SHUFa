@@ -1,5 +1,6 @@
 param(
     [switch]$CheckOnly,
+    [ValidatePattern('^https://[a-zA-Z0-9.-]+(:[0-9]+)?/api/v1/?$')][string]$CatalogUrl,
     [string]$Sdk = $env:ANDROID_HOME
 )
 
@@ -25,7 +26,7 @@ if (!(Test-Path "$mobile\node_modules\expo")) { throw 'Run pnpm install --frozen
 if ($CheckOnly) { return }
 
 $original = @{}
-foreach ($key in 'ANDROID_HOME','ANDROID_SDK_ROOT','JAVA_HOME','NODE_ENV','EXPO_NO_DOTENV','ANDROID_OFFLINE_PREVIEW','EXPO_PUBLIC_API_BASE_URL') {
+foreach ($key in 'ANDROID_HOME','ANDROID_SDK_ROOT','JAVA_HOME','NODE_ENV','EXPO_NO_DOTENV','ANDROID_OFFLINE_PREVIEW','EXPO_PUBLIC_API_BASE_URL','EXPO_PUBLIC_CATALOG_URL') {
     $original[$key] = [Environment]::GetEnvironmentVariable($key)
 }
 Push-Location $mobile
@@ -34,7 +35,8 @@ try {
     $env:JAVA_HOME = $jdk
     $env:NODE_ENV = 'production'
     $env:EXPO_NO_DOTENV = '1'
-    $env:ANDROID_OFFLINE_PREVIEW = '1'
+    $env:ANDROID_OFFLINE_PREVIEW = if ($CatalogUrl) { '0' } else { '1' }
+    $env:EXPO_PUBLIC_CATALOG_URL = $CatalogUrl
     $env:EXPO_PUBLIC_API_BASE_URL = $null
     # Refresh Expo manifest settings even if an older android/ already exists.
     pnpm exec expo prebuild --platform android --no-install
@@ -50,8 +52,9 @@ try {
     if ($LASTEXITCODE) { throw 'APK signature verification failed.' }
     $permissions = & "$Sdk\build-tools\36.0.0\aapt.exe" dump permissions $apk.Path
     if ($LASTEXITCODE -or !($permissions -match 'android\.permission\.CAMERA') -or
-        ($permissions -match 'android\.permission\.(INTERNET|RECORD_AUDIO|SYSTEM_ALERT_WINDOW)')) {
-        throw 'Offline APK permissions check failed. Do not install.'
+        ($permissions -match 'android\.permission\.(RECORD_AUDIO|SYSTEM_ALERT_WINDOW)') -or
+        ([bool]($permissions -match 'android\.permission\.INTERNET') -ne [bool]$CatalogUrl)) {
+        throw 'APK permissions do not match selected build. Do not install.'
     }
     Write-Output "Internal preview only: $($apk.Path)"
     Get-FileHash $apk.Path -Algorithm SHA256

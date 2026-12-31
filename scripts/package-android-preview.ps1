@@ -2,12 +2,15 @@
 param(
     [Parameter(Mandatory)][long]$RunId,
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-fA-F]{40}$')][string]$ExpectedCommit,
-    [switch]$CheckOnly
+    [switch]$CheckOnly,
+    [ValidatePattern('^https://[a-zA-Z0-9.-]+(:[0-9]+)?/api/v1/?$')][string]$ExpectedCatalog
 )
 $ErrorActionPreference = 'Stop'
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
-    & "$PSScriptRoot/get-android-preview.ps1" -RunId $RunId -ExpectedCommit $ExpectedCommit -IncludeEvidence
+    $mode = @{}
+    if ($ExpectedCatalog) { $mode.ExpectedCatalog = $ExpectedCatalog }
+    & "$PSScriptRoot/get-android-preview.ps1" -RunId $RunId -ExpectedCommit $ExpectedCommit -IncludeEvidence @mode
     $source = "build/android-preview/$RunId"
     $package = Get-Content "$source/preview-package.txt" -Raw
     if ($package -notmatch "versionCode='(\d+)'") { throw 'Missing version' }
@@ -19,6 +22,12 @@ try {
         throw 'Update the installation guide for this exact APK before packaging.'
     }
     $files = @('ANDROID_PREVIEW.md','ANDROID_DEVICE.md','ANDROID_GOAL.md','scripts/check-android-device.ps1')
+    if ($ExpectedCatalog) {
+        if (!$guide.Contains($ExpectedCatalog) -or !$guide.Contains('android.permission.INTERNET')) {
+            throw 'Guide must disclose network permission and catalog endpoint.'
+        }
+        $files += "$source/preview-catalog.txt"
+    }
     foreach ($file in 'calligraphy-preview.apk','SHA256SUMS','preview-package.txt','preview-permissions.txt','preview-signature.txt') {
         $files += "$source/$file"
     }
