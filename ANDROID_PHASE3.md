@@ -56,7 +56,9 @@
 
 ### C6 · 按需联网，离线可用
 
-缓存验证：[ScanCache](apps/mobile/src/scan-cache.ts) 只接受构建清单中已批准的 CC0 馆藏号，固定馆方 HTTPS JPEG 地址、长度、类型和 SHA-256。独立于 no-store 字图接口。2026-12-31 在 apps/mobile 下设置 CMA_SCAN_CHECK=1 执行 `node --import tsx --test test/scan-cache.test.ts`，4 项通过。Node 实际下载梁启超左轴 428289 字节，与内置文件摘要一致，再不提供请求函数读取命中。测试使用隔离的内存文件表与模拟批准标记，不是内容双审或安卓联网证据。默认跳过真实网络用例。待接安卓文件目录、下载与容量清理界面、审核通过的增量清单；不重复下载内置资源。
+缓存验证：[ScanCache](apps/mobile/src/scan-cache.ts) 只接受构建清单中已批准的 CC0 馆藏号，固定馆方 HTTPS JPEG 地址、长度、类型和 SHA-256。独立于 no-store 字图接口。2026-12-31 在 apps/mobile 下设置 CMA_SCAN_CHECK=1 执行 `node --import tsx --test test/scan-cache.test.ts`，4 项通过。Node 实际下载梁启超左轴 428289 字节，与内置文件摘要一致，再不提供请求函数读取命中。测试使用隔离的内存文件表与模拟批准标记，不是内容双审或安卓联网证据。默认跳过真实网络用例。
+
+安卓接入：[缓存目录](apps/mobile/src/scan-storage.ts) 使用 Paths.cache/museum-prints-v1，按摘要命名，与 Paths.document 个人作品及笔记隔离。[下载与管理](apps/mobile/src/ScanDownloads.tsx) 在「我的」显示缓存容量，有缓存时确认清理；联网目录版「碑帖」未筛选时列出获准增量原图。editions 当前为空，不向用户展示待审清单或提供重复下载。待验证真机 Expo 流式响应、非空缓存、异常中断与系统回收；模拟器新增空缓存检查。Metro 导出成功，@noble/hashes 的 crypto.js 有文件解析回退警告，需在 APK 检查运行时。
 
 首轮开发：新增 [只读目录请求](apps/mobile/src/public-catalog.ts) 和 [在线结果面板](apps/mobile/src/OnlineLookup.tsx)，沿用 fetchCatalog 与 CatalogRequest。用户点查询才发单字 GET，点加载才请求对应范字图片，关闭、换字或超时取消请求。以服务端 canonicalCharacter 标出关联字，分开展示原作、拓本与现代临本。现有接口仅支持 REGULAR，按每页 5 条在客户端分页；非服务端分页。现有 GlyphImageController 明确返回 private, no-store，不作为持久离线资源。
 

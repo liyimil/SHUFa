@@ -46,6 +46,7 @@ import { fontLicense } from "./study-fonts";
 import { matchingWorks, resolveSearch } from "./collection";
 import { GlyphInspector } from "./GlyphInspector";
 import { ScrollViewer } from "./ScrollViewer";
+import { ScanDownloads, ScanStorage } from "./ScanDownloads";
 import { readingNotes } from "./reading";
 import { allWorks, galleryResults, type GalleryFilter } from "./gallery";
 import { OnlineLookup, publicCatalog } from "./OnlineLookup";
@@ -1397,6 +1398,12 @@ export default function Studio() {
             }
           />
         )}
+        {gallery &&
+          publicCatalog !== "" &&
+          !filter.author &&
+          !filter.period &&
+          !filter.style &&
+          !filter.originalsOnly && <ScanDownloads />}
       </>
     ) : page === "习字" ? (
       <>
@@ -1649,6 +1656,7 @@ export default function Studio() {
           );
         })}
         <Button soft label="字体来源与许可" press={() => go("字体许可")} />
+        <ScanStorage />
         {process.env.EXPO_PUBLIC_ANDROID_PREVIEW_NUMBER && (
           <Text style={s.body}>
             {publicCatalog ? "联网目录版" : "离线预览版"} ·{" "}

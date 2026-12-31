@@ -682,6 +682,7 @@ async function exerciseDraft() {
   tap(await control("全部记录"));
   assert.match(process.env.GITHUB_RUN_NUMBER, /^[1-9]\d*$/);
   await control("离线预览版 · " + process.env.GITHUB_RUN_NUMBER, true);
+  await control("高清原帖缓存 · 0 B");
   capture("version");
   tap(await control("再练"));
   await control("临写「山」");
