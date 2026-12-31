@@ -27,6 +27,8 @@
 
 ### C2 · 博物馆风格与五栏
 
+[122 版 / 8afdad1](https://github.com/liyimil/SHUFa/actions/runs/52915412486) Android 35 离线回归通过：[首屏](docs/android-122/emulator-home.png)、[碑帖入口](docs/android-122/draft-gallery.png)、[重启续练](docs/android-122/draft-resume-home.png)。本地 build/android-preview/52915412486/calligraphy-preview.apk，81,028,245 字节，SHA-256 为 `d7b818cf9ddcef77c9568f429b69488f6b1da9601c1d395c3c8a7bd2e04e85a1`，签名报告与 119 一致。不是全屏看帖或联网版；未在 vivo S15 上覆盖验证。
+
 - [ ] 基于 Studio.tsx、navigation.ts 提炼排版、间距、色彩和控件。作品为主，浅纸底、墨色文字、朱色点缀。首页展示每日一帖、一字、继续临写和基于本机历史的复习入口，首次引导可跳过。
 - [ ] 首页、碑帖、查字、习字、我的均有明确主操作。验证大字号、窄屏、底部安全区、空状态、键盘收起、系统返回、切页保留筛选与滚动；不展示空按钮或模拟个人统计。
 

@@ -43,6 +43,7 @@ import {
 import { fontLicense } from "./study-fonts";
 import { matchingWorks, resolveSearch } from "./collection";
 import { GlyphInspector } from "./GlyphInspector";
+import { ScrollViewer } from "./ScrollViewer";
 import { images, LiangImage } from "./LiangImage";
 import {
   works,
@@ -315,6 +316,7 @@ export default function Studio() {
     new Map<number, { face: MuseumFace; char: string }>(),
   );
   const [failedScroll, setFailedScroll] = useState<MuseumFace>();
+  const [viewing, setViewing] = useState(false);
   const [viewport, setViewport] = useState(0);
   const [panel, setPanel] = useState<{ top: number; width: number } | null>(
     null,
@@ -938,6 +940,17 @@ export default function Studio() {
             {sourceFace !== 2 &&
               strip(Object.keys(works[sourceFace]).join(""), sourceFace)}
             <Text style={s.body}>从右向左，自上而下读帖。</Text>
+            {viewing && (
+              <ScrollViewer
+                face={sourceFace}
+                focus={focus}
+                close={() => setViewing(false)}
+                select={(char) => {
+                  setViewing(false);
+                  search(char, sourceFace);
+                }}
+              />
+            )}
             <View
               style={{ flexDirection: "row", gap: 6 }}
               onLayout={({ nativeEvent: { layout } }) =>
@@ -1299,6 +1312,7 @@ export default function Studio() {
                 paddingHorizontal: 20,
                 paddingVertical: 12,
                 flexDirection: "row",
+                flexWrap: "wrap",
                 alignItems: "center",
                 gap: 10,
               }}
@@ -1333,6 +1347,17 @@ export default function Studio() {
               >
                 习
               </Text>
+              {page === "原帖欣赏" && failedScroll !== sourceFace && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="全屏看帖"
+                  hitSlop={8}
+                  style={{ marginLeft: "auto", paddingVertical: 6 }}
+                  onPress={() => setViewing(true)}
+                >
+                  <Text style={{ color: red, fontSize: 16 }}>全屏看帖</Text>
+                </Pressable>
+              )}
             </View>
             <ScrollView
               ref={content}
