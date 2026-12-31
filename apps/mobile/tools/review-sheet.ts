@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
-import sources from "./cma-review.json";
+import cma from "./cma-review.json";
+import met from "./met-review.json";
+const sources = [...cma, ...met];
 
 type Cell = {
   accession: string;
@@ -94,7 +96,7 @@ export function reviewSheet(
         })
         .join("");
       return `<h2>${escape(scan.artist)} · <a href="${scan.id}.jpg">${scan.accession} 原图</a> · ${rows.length} 处</h2>
-  <p>克利夫兰艺术博物馆 · ${escape(scan.credit)} · CC0 · ${scan.width} × ${scan.height}</p><section>${cards}</section>`;
+  <p>${"title" in scan && typeof scan.title === "string" ? "大都会艺术博物馆 · " + escape(scan.title) : "克利夫兰艺术博物馆"} · ${escape(scan.credit)} · ${escape(scan.license)} · ${scan.width} × ${scan.height}</p><section>${cards}</section>`;
     })
     .join("");
   const html = `<!doctype html><html lang="zh"><meta charset="utf-8">

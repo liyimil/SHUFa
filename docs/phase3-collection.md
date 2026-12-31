@@ -14,6 +14,14 @@
 
 台北故宫[《祭姪文稿》](https://digitalarchive.npm.gov.tw/Collection/Detail/3?dep=P) 可查说明，但本机直接取页被拒，未登记任何新图档。沿用[释文表](seed-transcription-index.md)。
 
+## 第二批 · 大都会艺术博物馆
+
+[独立清单](../apps/mobile/tools/met-review.json) 取馆方对象 API 的 primaryImage，核对 isPublicDomain 与作品页 Public Domain。下载时跟随馆方 HTTPS 至 images2.metmuseum.org。只登记这些图像供内部复核，不推定其他图像许可，不纳入 CMA 下载白名单。批号 6136d11c5ead，包含首批 349 处和新增 16 处，合计 365 处，不累加两批。
+
+- [郑簠《隶书箴言》](https://www.metmuseum.org/art/collection/search/65630) 1691 年，2295 × 4000，右 9 左 7，排除左侧小字。开头两字暂不定名；另 14 处拟读仍待复核。
+- [清拓《史晨碑》](https://www.metmuseum.org/art/collection/search/36445) 19 世纪拓本，碑刻年代为 169 年。书家佚名，不计具名书家。当前只取首图，印章、残损处待排除。
+- [王羲之《十七帖》之成都帖](https://www.metmuseum.org/art/collection/search/39899) 13 世纪拓本，非原墨迹。当前只取首图，待核字位和书体。
+
 ## 重现
 
 仓库根目录运行 `pnpm --filter @calligraphy/mobile audit:collection --sheet`，先按下文准备原图。打开 build/phase3-cma 下的 review-批号.html，旁边保留同目录原图。红框显示拟裁区域，外侧显示相邻笔画。首批 c41dcfb52349，349 个独立字位，13 处优先核查。可在地址末尾加 `#p2001.42:5:1` 跳至「天」。

@@ -7,7 +7,10 @@ import { works as index } from "../src/collection";
 import { fonts } from "../src/study";
 import { sealGrid } from "./seal-grid";
 import { tiebaoCells } from "./tiebao";
-import sources from "./cma-review.json";
+import cma from "./cma-review.json";
+import met from "./met-review.json";
+import { zhengCells } from "./zheng-fu";
+const sources = [...cma, ...met];
 
 async function audit() {
   const positions = new Set<string>();
@@ -60,6 +63,10 @@ async function audit() {
       info.height !== source.height
     )
       throw Error("Scan mismatch: " + path);
+    if (source.id === 65630) {
+      for (const box of zhengCells(source.width, source.height))
+        cells.push({ ...box, accession: source.accession, review: "pending" });
+    }
     if (source.accession === "2001.42") {
       const gray = await scan.greyscale().raw().toBuffer();
       for (const box of tiebaoCells(gray, source.width, source.height))
@@ -83,7 +90,7 @@ async function audit() {
     }
   }
   const readings = new Set(
-    cells.flatMap((c) => ("reading" in c ? [c.reading] : [])),
+    cells.flatMap((c) => ("reading" in c && c.reading ? [c.reading] : [])),
   );
   console.log(
     JSON.stringify({

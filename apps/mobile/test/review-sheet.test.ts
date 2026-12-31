@@ -1,6 +1,19 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import { reviewSheet } from "../tools/review-sheet";
+import { zhengCells } from "../tools/zheng-fu";
+it("keeps Met credit distinct and the uncertain opening unlabelled", () => {
+  const { records, html } = reviewSheet(
+    zhengCells(2295, 4000).map((c) => ({ ...c, accession: "2015.784.9" })),
+    new Map(),
+  );
+  assert.equal(records.length, 16);
+  assert.equal(records.filter((r) => r.proposed === null).length, 2);
+  assert.match(html, /大都会艺术博物馆 · 隶书箴言/);
+  assert.match(html, /Public Domain/);
+  assert.doesNotMatch(html, /CC0/);
+  assert.throws(() => zhengCells(4000, 2295));
+});
 const cell = {
   accession: "2001.42",
   column: 5,
