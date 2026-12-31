@@ -20,7 +20,7 @@
 
 看字时注意三种来源：「馆藏局部」是从原帖取出的图；「字体示范」是开源字体；「释文索引」只能说明字出现在作品的哪一段，不能代替原迹。前两种不联网也能看，馆方网页需要浏览器联网。
 
-也可在首页粘贴「山水云月」，点「查字」后逐字切换。模拟器粘贴含重复字、标点和空格的短句后，只留下[山、水、書](docs/android-119/draft-phrase-water.png)。点「書」看释文，按返回键，[候选仍在](docs/android-119/draft-phrase-return.png)。[未收录的字](docs/android-119/draft-rare-search.png)会提示改选，真机输入法仍待验证。若[空输入](docs/android-119/draft-empty-search.png)，可直接从下方选字。
+也可在首页粘贴「山水云月」，点「查字」后逐字切换。模拟器粘贴含重复字、标点和空格的短句后，只留下[山、水、書](docs/android-119/draft-phrase-water.png)。点「書」看释文，按返回键，[候选仍在](docs/android-119/draft-phrase-return.png)。[未收录的字](docs/android-119/draft-rare-search.png)会提示改选，vivo S15 用原键盘输入「山水山」后也能去重切换。若[空输入](docs/android-119/draft-empty-search.png)，可直接从下方选字。
 
 从首页看「水」时，可选文徵明行楷或宋理宗草书。试试[宋理宗原帖定位](docs/android-119/draft-song-return.png)、[米字格](docs/android-119/draft-song-practice.png)和[田字格](docs/android-119/draft-song-square.png)。文徵明《赐锦诗》新增「金」「自」，可查原帖位置和临写提示。查「天」后打开原帖位置，按两次系统返回，依次回到[查字原位置](docs/android-119/draft-lookup-restored.png)、[上一次看帖处](docs/android-119/draft-source-restored.png)。
 
@@ -44,4 +44,4 @@
 - 本机识字：马善政体生成的「水」得到正确候选，原选「永」未被覆盖。点选后与文徵明「水」对比，测得宽高比 0.99 与 0.98。红蓝合成图没有产生候选。见 [识字截图](docs/android-119/draft-ocr-water.png)、[测量截图](docs/android-119/draft-measured-water.png)。合成测试不代表真实手写识别或教学质量。
 - 更多模拟器截图：[字库](docs/android-119/draft-library.png)、[原帖定位](docs/android-119/draft-wen-tian.png)、[拒绝相机](docs/android-119/draft-camera-denied.png)、[两次作品复盘（合成图）](docs/android-119/draft-review-zoom.png)。
 - 同目录 preview-permissions.txt 未声明联网、录音、悬浮窗权限。外部馆藏页由浏览器打开，需联网。对比截图见 draft-review-current.png、draft-review-zoom.png、draft-reference-restored.png。
-- 119 版尚未在 vivo S15 上验收，112 版真机结果仅作对照。未经同意不要改变手机网络、权限或替换个人草稿。请记录机型、安卓版本和安装包编号，分别测试首次启动、飞行模式下查字和重启、拒绝相机权限后相册选图、保存两幅同字作品、对照复习、删除其中一幅并确认相册原图仍在。使用自有练习图片即可，不需要提交照片。
+- 119 版已在 vivo S15 上从 112 覆盖升级，选字、格线、收藏、历史、返回位置和重启通过。没有旧作品可验迁移。未改变手机网络和权限，断网和拒绝相机仅在模拟器验证。实拍及真实手写建议质量另验。
