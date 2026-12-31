@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   AppState,
@@ -44,6 +44,9 @@ import { fontLicense } from "./study-fonts";
 import { matchingWorks, resolveSearch } from "./collection";
 import { GlyphInspector } from "./GlyphInspector";
 import { ScrollViewer } from "./ScrollViewer";
+import { PracticeCalendar } from "./PracticeCalendar";
+import { addToList, editList, listPosition, practiceAt } from "./practice-list";
+import { localDay, recommendPractice } from "./practice-calendar";
 import { images, LiangImage } from "./LiangImage";
 import {
   works,
@@ -413,7 +416,9 @@ export default function Studio() {
   }
   const grid = book.grid ?? grids[0];
   const [notice, setNotice] = useState("");
-  const [photosOnly, setPhotosOnly] = useState(false);
+  const [profile, setProfile] = useState<"all" | "photos" | "calendar">("all");
+  const [selectedDay, setSelectedDay] = useState(() => new Date());
+  const photosOnly = profile === "photos";
   const [date, setDate] = useState(() => new Date());
   useEffect(() => {
     const refresh = () => setDate(new Date());
@@ -437,10 +442,34 @@ export default function Studio() {
   }, [date]);
   const today = lessons[date.getDate() % lessons.length]!;
   const daily = dailyInk(date);
+  const review = useMemo(() => recommendPractice(book, date), [book, date]);
   const dailyBox = works[daily.face][daily.char]!;
   const scan = scrolls[dailyBox.axis];
   const frame = bannerFrame(dailyBox);
   const current = book.current;
+  const list = book.list ?? [];
+  const position = listPosition(book);
+  const inList =
+    current && book.resumeId && list[position] && same(current, list[position]);
+  function resume(index: number) {
+    if (save(practiceAt(book, index))) {
+      go("习字");
+      if (page === "习字") content.current?.scrollTo({ y: 0, animated: false });
+    }
+  }
+  function listButton(sample: Sample) {
+    const added = list.some((item) => same(item, sample));
+    return (
+      <Button
+        label={added ? "查看字单" : "加入字单"}
+        soft
+        press={() => {
+          if (added) go("我的字单");
+          else save(addToList(book, sample));
+        }}
+      />
+    );
+  }
   const heroSample = current ?? daily;
   const { width, fontScale } = useWindowDimensions();
   const compact = width < 360 || fontScale > 1.2;
@@ -741,6 +770,17 @@ export default function Studio() {
             )}
           </Pressable>
         </View>
+        {review && (
+          <View style={s.card}>
+            <Text style={s.title}>
+              温习「{review.item.char}」 · {fonts[review.item.face]}
+            </Text>
+            <Text style={s.body}>
+              {review.favorite ? "已收藏 · " : ""}上次练习是 {review.days} 天前
+            </Text>
+            <Button label="重温这个字" soft press={() => start(review.item)} />
+          </View>
+        )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={"每日一帖，定位" + daily.char}
@@ -864,6 +904,7 @@ export default function Studio() {
                       label="临写原帖"
                       press={() => start({ char, face })}
                     />
+                    {listButton({ char, face })}
                   </View>
                   <Button
                     soft
@@ -892,6 +933,7 @@ export default function Studio() {
                     label="选作范字"
                     press={() => start({ char, face })}
                   />
+                  {listButton({ char, face })}
                 </View>
               </View>
             ))}
@@ -1166,6 +1208,20 @@ export default function Studio() {
                 {notice}
               </Text>
             )}
+            {inList && (
+              <View style={s.row}>
+                <Text style={s.body}>
+                  字单 · {position + 1} / {list.length}
+                </Text>
+                {list.length > 1 && (
+                  <Button
+                    soft
+                    label={position + 1 === list.length ? "从头练" : "下一字"}
+                    press={() => resume((position + 1) % list.length)}
+                  />
+                )}
+              </View>
+            )}
             <Text style={s.body}>
               {practicePrompt(current.char, current.face) ??
                 "看清主笔的位置，在纸上写一遍，再对照留白和重心。"}
@@ -1189,23 +1245,99 @@ export default function Studio() {
           </>
         )}
         {camera}
+        {current && listButton(current)}
+        {(!current || !list.some((s) => same(s, current))) && (
+          <Button
+            soft
+            label={"我的字单 · " + list.length}
+            press={() => go("我的字单")}
+          />
+        )}
+      </>
+    ) : page === "我的字单" ? (
+      <>
+        {heading("按顺序临写 · " + list.length + " 字")}
+        <Text style={s.body}>
+          从查字结果加入喜欢的写法。切换范字不记次数，移出字单也不会删除练习。
+        </Text>
+        {!!list.length && (
+          <Button
+            label={book.resumeId ? "继续字单" : "开始字单"}
+            press={() => resume(position)}
+          />
+        )}
+        <Button soft label="查字添加" press={() => go("查字")} />
+        {list.map((item, index) => (
+          <View style={s.card} key={item.char + item.face}>
+            <Text style={s.body}>
+              第 {index + 1} 字
+              {book.resumeId && position === index ? " · 上次练到这里" : ""}
+            </Text>
+            <RecordHeading sample={item} />
+            <View style={s.row}>
+              <Button label="从这里练" press={() => resume(index)} />
+              {index > 0 && (
+                <Button
+                  soft
+                  label="上移"
+                  press={() => save(editList(book, index, "up"))}
+                />
+              )}
+              {index + 1 < list.length && (
+                <Button
+                  soft
+                  label="下移"
+                  press={() => save(editList(book, index, "down"))}
+                />
+              )}
+              <Button
+                soft
+                label="移出"
+                press={() => save(editList(book, index, "remove"))}
+              />
+            </View>
+          </View>
+        ))}
       </>
     ) : page === "我的" ? (
       <>
         <Text style={s.body}>收藏和临写记录只保存在本机。</Text>
+        {!!list.length && (
+          <Button
+            soft
+            label={"我的字单 · " + list.length}
+            press={() => go("我的字单")}
+          />
+        )}
         <View style={s.row}>
           <Button
             label="全部记录"
-            soft={photosOnly}
-            press={() => setPhotosOnly(false)}
+            soft={profile !== "all"}
+            press={() => setProfile("all")}
           />
           <Button
             label="我的作品"
             soft={!photosOnly}
-            press={() => setPhotosOnly(true)}
+            press={() => setProfile("photos")}
+          />
+          <Button
+            label="练习日历"
+            soft={profile !== "calendar"}
+            press={() => {
+              setProfile("calendar");
+              setSelectedDay(new Date());
+            }}
           />
         </View>
-        {!photosOnly && (
+        {profile === "calendar" && (
+          <PracticeCalendar
+            history={book.history}
+            today={date}
+            selected={selectedDay}
+            choose={setSelectedDay}
+          />
+        )}
+        {profile === "all" && (
           <>
             {heading("收藏 · " + book.saved.length)}
             {!book.saved.length && (
@@ -1235,6 +1367,11 @@ export default function Studio() {
         )}
         {book.history.map((item, i) => {
           if (photosOnly && !item.photo) return null;
+          if (
+            profile === "calendar" &&
+            localDay(new Date(item.at)) !== localDay(selectedDay)
+          )
+            return null;
           const previous = previousPhoto(book.history, i);
           return (
             <View key={item.photo ?? item.at + ":" + i} style={s.card}>

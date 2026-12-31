@@ -565,6 +565,22 @@ async function exerciseDraft() {
   tap(await control("150% · 复位"));
   await control("100% · 复位");
   adb("shell", "input", "keyevent", "BACK");
+  tap(await control("加入字单"));
+  tap(await control("查看字单"));
+  await control("按顺序临写 · 1 字");
+  capture("practice-list");
+  tap(await control("开始字单"));
+  await control("字单 · 1 / 1", true);
+  restart();
+  tap(await control("我的"));
+  await control("练习记录 · 0");
+  tap(await control("我的字单 · 1"));
+  await control("继续字单");
+  tap(await control("移出"));
+  await control("按顺序临写 · 0 字");
+  tap(await control("查字添加"));
+  tap(await control("查山"));
+  await control("马善政体");
   tap(await control("收藏"));
   tap(await control("选作范字"));
   tap(await control("田字格"));
@@ -600,6 +616,14 @@ async function exerciseDraft() {
       /^\d{4}年\d{1,2}月\d{1,2}日 \d{2}:\d{2}$/.test(row.text),
   );
   capture("profile");
+  tap(await control("练习日历"));
+  await control("练习 1 天 · 1 个字 · 1 次");
+  capture("calendar");
+  tap(await control("上个月"));
+  await control("这个月还没有练习记录。", true);
+  tap(await control("下个月"));
+  await control("练习 1 天 · 1 个字 · 1 次");
+  tap(await control("全部记录"));
   assert.match(process.env.GITHUB_RUN_NUMBER, /^[1-9]\d*$/);
   await control("离线预览版 · " + process.env.GITHUB_RUN_NUMBER, true);
   capture("version");

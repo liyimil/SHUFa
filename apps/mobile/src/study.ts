@@ -79,6 +79,8 @@ export function removeStudyPhoto(
 }
 export const grids = ["米字格", "田字格", "无格"] as const;
 export type Notebook = {
+  list?: Sample[];
+  resumeId?: string;
   current?: Sample;
   grid?: (typeof grids)[number];
   saved: Sample[];
@@ -125,6 +127,15 @@ export function restore(raw: string): Notebook {
   )
     throw new Error("Invalid notebook");
   const photos = new Set<string>();
+  if (book.list !== undefined) {
+    if (!Array.isArray(book.list) || !book.list.every(validSample))
+      throw Error("Invalid practice list");
+    const keys = new Set(book.list.map(sourceId));
+    if (keys.size !== book.list.length)
+      throw Error("Duplicate practice sample");
+    if (book.resumeId !== undefined && !keys.has(book.resumeId))
+      throw Error("Unknown practice position");
+  } else if (book.resumeId !== undefined) throw Error("Missing practice list");
   // A damaged optional preference must not lock users out of their work.
   if (book.grid !== undefined && !grids.includes(book.grid)) delete book.grid;
   for (const row of book.history) {
@@ -149,6 +160,7 @@ export function commitNotebook(
     ...book,
     ...(book.current && { current: pinSample(book.current) }),
     saved: book.saved.map(pinSample),
+    ...(book.list && { list: book.list.map(pinSample) }),
     history: book.history.map(pinSample),
   });
   restore(data);

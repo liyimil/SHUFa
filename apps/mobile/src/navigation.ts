@@ -2,6 +2,7 @@ export const tabs = ["首页", "碑帖", "查字", "习字", "我的"] as const;
 export type Page =
   | (typeof tabs)[number]
   | "拍字对比"
+  | "我的字单"
   | "字体许可"
   | "碑帖导览"
   | "原帖欣赏"
@@ -15,6 +16,7 @@ export function selectedTab(page: Page): (typeof tabs)[number] {
     case "查字结果":
       return "查字";
     case "拍字对比":
+    case "我的字单":
       return "习字";
     case "字体许可":
       return "我的";

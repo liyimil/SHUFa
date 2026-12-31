@@ -24,7 +24,7 @@ concurrency:
 jobs:
   preview:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     env:
       EXPO_NO_DOTENV: "1"
       ANDROID_OFFLINE_PREVIEW: "1"
@@ -74,7 +74,7 @@ jobs:
           cp "$apk" calligraphy-preview.apk
           sha256sum calligraphy-preview.apk | tee SHA256SUMS
       - name: Offline cold start, study and photo review on Android 35
-        timeout-minutes: 20
+        timeout-minutes: 30
         env:
           PREVIEW_RUNNER: ${{ runner.environment }}
         run: bash scripts/android-preview-smoke.sh
