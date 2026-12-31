@@ -52,10 +52,10 @@ import { OnlineLookup, publicCatalog } from "./OnlineLookup";
 import { PracticeCalendar } from "./PracticeCalendar";
 import { addToList, editList, listPosition, practiceAt } from "./practice-list";
 import { localDay, recommendPractice } from "./practice-calendar";
+import { dailyTask, editDaily } from "./daily-task";
 import { images, LiangImage } from "./LiangImage";
 import {
   works,
-  dailyInk,
   bannerAspect,
   bannerFrame,
   scriptStyles,
@@ -564,7 +564,8 @@ export default function Studio() {
     };
   }, [date]);
   const today = lessons[date.getDate() % lessons.length]!;
-  const daily = dailyInk(date);
+  const task = dailyTask(book, date);
+  const daily = task.sample;
   const review = useMemo(() => recommendPractice(book, date), [book, date]);
   const dailyBox = works[daily.face][daily.char]!;
   const scan = scrolls[dailyBox.axis];
@@ -768,12 +769,12 @@ export default function Studio() {
     if (save({ ...book, current: { char: sample.char, face: sample.face } }))
       go("习字");
   }
-  function favorite(sample: Sample) {
+  function favorite(sample: Sample, suffix = "") {
     const saved = book.saved.some((item) => same(item, sample));
     return (
       <Button
         soft
-        label={saved ? "取消收藏" : "收藏"}
+        label={(saved ? "取消收藏" : "收藏") + suffix}
         press={() =>
           save({
             ...book,
@@ -828,73 +829,118 @@ export default function Studio() {
     page === "首页" ? (
       <>
         {searchBox}
-        <View
-          style={[
-            s.hero,
-            compact && {
-              flexDirection: "column-reverse",
-              alignItems: "stretch",
-            },
-          ]}
-        >
-          <View style={{ flexShrink: 1, flexGrow: 1, gap: 8 }}>
-            <Text style={{ color: "#e9c98d", letterSpacing: 2 }}>
-              {current ? "上次选字" : "每日一字"}
-            </Text>
-            <Text style={{ color: paper, fontFamily: "Ma", fontSize: 28 }}>
-              {current
-                ? "临写「" + current.char + "」"
-                : "今日临写 · " + daily.char}
-            </Text>
-            <Text style={{ color: "#f0e9db", lineHeight: 22 }}>
-              {fonts[heroSample.face]}
-            </Text>
-            {attempts > 0 && (
-              <Text style={{ color: "#dfdfcf" }}>已记录 {attempts} 次</Text>
-            )}
+        {(current || !task.skipped) && (
+          <View
+            style={[
+              s.hero,
+              compact && {
+                flexDirection: "column-reverse",
+                alignItems: "stretch",
+              },
+            ]}
+          >
+            <View style={{ flexShrink: 1, flexGrow: 1, gap: 8 }}>
+              <Text style={{ color: "#e9c98d", letterSpacing: 2 }}>
+                {current ? "上次选字" : task.done ? "今日已练" : "每日一字"}
+              </Text>
+              <Text style={{ color: paper, fontFamily: "Ma", fontSize: 28 }}>
+                {current
+                  ? "临写「" + current.char + "」"
+                  : "今日临写 · " + daily.char}
+              </Text>
+              <Text style={{ color: "#f0e9db", lineHeight: 22 }}>
+                {fonts[heroSample.face]}
+              </Text>
+              {attempts > 0 && (
+                <Text style={{ color: "#dfdfcf" }}>已记录 {attempts} 次</Text>
+              )}
+              <Button
+                label={
+                  current ? "继续练习" : task.done ? "再练一次" : "开始临摹"
+                }
+                press={() => (current ? go("习字") : start(heroSample))}
+              />
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={"查看" + heroSample.char + "的写法"}
+              onPress={() =>
+                search(
+                  heroSample.char,
+                  heroSample.face === 0 || heroSample.face === 1
+                    ? undefined
+                    : heroSample.face,
+                )
+              }
+              style={{
+                alignSelf: "center",
+                padding: 5,
+                borderColor: "#b59b72",
+                borderWidth: 1,
+              }}
+            >
+              {heroSample.face >= 2 ? (
+                <LiangImage
+                  char={heroSample.char}
+                  face={heroSample.face}
+                  size={compact ? 92 : 116}
+                />
+              ) : (
+                <Text
+                  allowFontScaling={false}
+                  style={{
+                    fontFamily: families[heroSample.face],
+                    fontSize: 100,
+                    color: paper,
+                  }}
+                >
+                  {heroSample.char}
+                </Text>
+              )}
+            </Pressable>
+          </View>
+        )}
+        {task.skipped ? (
+          <View style={s.row}>
+            <Text style={s.body}>今日已跳过 · 明天再练</Text>
             <Button
-              label={current ? "继续练习" : "开始临摹"}
-              press={() => (current ? go("习字") : start(heroSample))}
+              soft
+              label="恢复今日任务"
+              press={() => save(editDaily(book, date, "restore"))}
             />
           </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={"查看" + heroSample.char + "的写法"}
-            onPress={() =>
-              search(
-                heroSample.char,
-                heroSample.face === 0 || heroSample.face === 1
-                  ? undefined
-                  : heroSample.face,
-              )
-            }
-            style={{
-              alignSelf: "center",
-              padding: 5,
-              borderColor: "#b59b72",
-              borderWidth: 1,
-            }}
-          >
-            {heroSample.face >= 2 ? (
-              <LiangImage
-                char={heroSample.char}
-                face={heroSample.face}
-                size={compact ? 92 : 116}
-              />
-            ) : (
-              <Text
-                allowFontScaling={false}
-                style={{
-                  fontFamily: families[heroSample.face],
-                  fontSize: 100,
-                  color: paper,
-                }}
-              >
-                {heroSample.char}
+        ) : (
+          <View style={{ gap: 8 }}>
+            {current && (
+              <Text style={s.body}>
+                {task.done ? "今日已练" : "每日一字"} · 「{daily.char}」
+                {fonts[daily.face]}
               </Text>
             )}
-          </Pressable>
-        </View>
+            <View style={s.row}>
+              {current && (
+                <Button
+                  soft
+                  label={task.done ? "再练今日字" : "练今日字"}
+                  press={() => start(daily)}
+                />
+              )}
+              {favorite(daily, "「" + daily.char + "」")}
+              <Button
+                soft
+                label="换一字"
+                press={() => save(editDaily(book, date, "next"))}
+              />
+              {!task.done && (
+                <Button
+                  soft
+                  label="今天跳过"
+                  press={() => save(editDaily(book, date, "skip"))}
+                />
+              )}
+            </View>
+          </View>
+        )}
         {review && (
           <View style={s.card}>
             <Text style={s.title}>

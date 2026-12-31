@@ -90,12 +90,13 @@ export function museumBox(char: string, face: number) {
 }
 
 // Count local calendar days, not elapsed 24-hour intervals across DST changes.
+export const dailyRotation = museumFaces.flatMap((face) =>
+  Object.keys(works[face]).map((char) => ({ face, char })),
+);
 export function dailyInk(date: Date) {
   const day =
     Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
-  const rotation = museumFaces.flatMap((face) =>
-    Object.keys(works[face]).map((char) => ({ face, char })),
-  );
+  const rotation = dailyRotation;
   return rotation[
     ((day % rotation.length) + rotation.length) % rotation.length
   ]!;

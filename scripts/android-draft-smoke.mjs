@@ -453,6 +453,14 @@ async function checkStudyNavigation() {
 
 async function exerciseDraft() {
   await checkStudyNavigation();
+  tap(await control("换一字"));
+  tap(await control("今天跳过"));
+  await control("恢复今日任务");
+  restart();
+  await control("今日已跳过 · 明天再练");
+  tap(await control("恢复今日任务"));
+  await control("开始临摹");
+  capture("daily-restored");
   tap(await control("查字"));
   await control("请输入一个汉字，例如「永」。");
   await control("按主题选字");

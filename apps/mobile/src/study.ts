@@ -79,6 +79,7 @@ export function removeStudyPhoto(
 }
 export const grids = ["米字格", "田字格", "无格"] as const;
 export type Notebook = {
+  daily?: { day: number; source: string; skipped: boolean };
   list?: Sample[];
   resumeId?: string;
   current?: Sample;
@@ -137,6 +138,14 @@ export function restore(raw: string): Notebook {
       throw Error("Unknown practice position");
   } else if (book.resumeId !== undefined) throw Error("Missing practice list");
   // A damaged optional preference must not lock users out of their work.
+  if (
+    book.daily !== undefined &&
+    (!book.daily ||
+      !Number.isSafeInteger(book.daily.day) ||
+      typeof book.daily.source !== "string" ||
+      typeof book.daily.skipped !== "boolean")
+  )
+    delete book.daily;
   if (book.grid !== undefined && !grids.includes(book.grid)) delete book.grid;
   for (const row of book.history) {
     if (row.photo === undefined) continue;
