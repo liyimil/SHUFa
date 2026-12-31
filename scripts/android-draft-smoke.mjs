@@ -536,6 +536,7 @@ async function exerciseDraft() {
   adb("shell", "input", "swipe", "48", "1650", "48", "1130", "800");
   await delay(600);
   const position = await control("查看原帖位置");
+  capture("lookup-before");
   tap(position);
   // No swipe: a jump to the end of the scroll should expose the whole glyph.
   const endGlyph = await control("原帖选字天");
@@ -545,8 +546,16 @@ async function exerciseDraft() {
   assert.ok(Math.abs(rightEdge - leftEdge - (bottomEdge - topEdge)) <= 2);
   await checkInk("wen-tian", endGlyph);
   adb("shell", "input", "keyevent", "BACK");
-  const restoredPosition = await control("查看原帖位置");
   const buttonTop = (row) => Number(row.bounds.match(/\d+/g)[1]);
+  const initialPosition = await control("查看原帖位置");
+  await delay(400);
+  const restoredPosition = await control("查看原帖位置");
+  console.log(
+    "Lookup button top (before, first frame, settled)",
+    buttonTop(position),
+    buttonTop(initialPosition),
+    buttonTop(restoredPosition),
+  );
   assert.ok(
     Math.abs(buttonTop(restoredPosition) - buttonTop(position)) < 8,
     "lost lookup scroll offset",

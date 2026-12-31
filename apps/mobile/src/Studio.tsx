@@ -12,6 +12,8 @@ import {
   Text,
   TextInput,
   useWindowDimensions,
+  type NativeSyntheticEvent,
+  type NativeScrollEvent,
   View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
@@ -44,6 +46,7 @@ import { fontLicense } from "./study-fonts";
 import { matchingWorks, resolveSearch } from "./collection";
 import { GlyphInspector } from "./GlyphInspector";
 import { ScrollViewer } from "./ScrollViewer";
+import { readingNotes } from "./reading";
 import { allWorks, galleryResults, type GalleryFilter } from "./gallery";
 import { OnlineLookup, publicCatalog } from "./OnlineLookup";
 import { PracticeCalendar } from "./PracticeCalendar";
@@ -398,6 +401,12 @@ export default function Studio() {
   }
   const resultOffset = useRef(0);
   const restoreResult = useRef<number | null>(null);
+  function rememberOffset(event: NativeSyntheticEvent<NativeScrollEvent>) {
+    const y = Math.max(0, event.nativeEvent.contentOffset.y);
+    if (gallery) galleryOffset.current = y;
+    else if (page === "查字结果" && restoreResult.current === null)
+      resultOffset.current = y;
+  }
   const [sourceFace, setSourceFace] = useState<MuseumFace>(2);
   const scrollOrigins = useRef(
     new Map<number, { face: MuseumFace; char: string }>(),
@@ -1131,6 +1140,13 @@ export default function Studio() {
             </View>
           </>
         )}
+        <View style={s.card}>
+          <Text style={s.title}>读帖提示</Text>
+          <Text style={s.body}>{readingNotes[sourceFace]}</Text>
+          {failedScroll !== sourceFace && (
+            <Button label="全屏对照释文" soft press={() => setViewing(true)} />
+          )}
+        </View>
         <Text style={s.body}>
           克利夫兰艺术博物馆 ·{" "}
           {sourceFace === 2
@@ -1573,18 +1589,12 @@ export default function Studio() {
             </View>
             <ScrollView
               ref={content}
-              scrollEventThrottle={32}
+              scrollEventThrottle={16}
               onScroll={
-                page === "查字结果" || gallery
-                  ? (event) => {
-                      const offset = gallery ? galleryOffset : resultOffset;
-                      offset.current = Math.max(
-                        0,
-                        event.nativeEvent.contentOffset.y,
-                      );
-                    }
-                  : undefined
+                page === "查字结果" || gallery ? rememberOffset : undefined
               }
+              onScrollEndDrag={rememberOffset}
+              onMomentumScrollEnd={rememberOffset}
               onContentSizeChange={() => {
                 if (gallery && galleryOffset.current > 0) {
                   content.current?.scrollTo({

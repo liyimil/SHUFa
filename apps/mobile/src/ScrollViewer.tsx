@@ -16,6 +16,7 @@ import {
 import { images } from "./LiangImage";
 import { scrolls, museumBox, type Axis, type MuseumFace } from "./liang";
 import { fonts } from "./study";
+import { readingLine } from "./reading";
 import {
   fullView,
   focusLetter,
@@ -235,8 +236,23 @@ function Panel({ face, focus, select, area }: Props & { area: Canvas }) {
       <View style={{ gap: 6, padding: 8 }}>
         <Text style={{ color: "#eedfc9" }}>
           {scrolls[axis].side} ·{" "}
-          {show ? "点已收录字定位，双指缩放" : "拖动看帖，双指缩放"}
+          {show ? "点选字定位，双指缩放" : "拖动看帖，双指缩放"}
         </Text>
+        {show && (
+          <Text style={{ color: "#fffaf0", fontSize: 16 }}>
+            {axis === 4 ? "释文：" : "节选（· 未录）："}
+            {readingLine(axis).map((char, i) => (
+              <Text
+                key={i}
+                style={
+                  char === selected ? { backgroundColor: "#a23624" } : undefined
+                }
+              >
+                {char}
+              </Text>
+            ))}
+          </Text>
+        )}
         {show && (
           <ScrollView
             horizontal

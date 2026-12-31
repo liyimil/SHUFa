@@ -1,5 +1,13 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
+import { readingLine } from "../src/reading";
+
+it("keeps partial readings on their own axis and does not invent missing glyphs", () => {
+  assert.equal(readingLine(1).join(""), "清晨··卷·霜");
+  assert.equal(readingLine(2).join(""), "永夜···桂影");
+  assert.equal(readingLine(3).join(""), "·······金水·····文·自天");
+  assert.equal(readingLine(4).join(""), "行到水窮處坐看雲起時");
+});
 import { beginComparisonGesture } from "../src/comparison-transform";
 import {
   fullView,
