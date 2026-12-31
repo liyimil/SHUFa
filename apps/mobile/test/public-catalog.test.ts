@@ -1,0 +1,114 @@
+import { it } from "node:test";
+import assert from "node:assert/strict";
+import sharp from "sharp";
+import {
+  readPublicCatalog,
+  readPublicImage,
+  type PublicFetch,
+} from "../src/public-catalog";
+
+const base = "https://catalog.example.test/api/v1";
+const id = "00000000-0000-4000-8000-000000000001";
+const url = base + "/content/glyphs/" + id + "/glyph.webp";
+const item = {
+  id,
+  authenticityGrade: "B_RUBBING_OR_AUTHORIZED_EDITION",
+  scriptStyle: "REGULAR",
+  calligrapher: { name: "测试书家" },
+  work: { title: "测试碑" },
+  edition: { name: "测试拓本" },
+  image: { url },
+  rights: {
+    sourceName: "测试馆",
+    licenseName: "测试许可",
+    attributionText: "测试署名",
+  },
+};
+const catalog = { query: "水", canonicalCharacter: "水", glyphs: [item] };
+const signal = new AbortController().signal;
+
+it("sends only an explicit anonymous single-character GET, and loads image separately", async () => {
+  const calls: string[] = [];
+  const image = await sharp({
+    create: { width: 2, height: 2, channels: 3, background: "white" },
+  })
+    .webp()
+    .toBuffer();
+  const send: PublicFetch = async (target, init) => {
+    calls.push(target);
+    assert.deepEqual(init, {
+      method: "GET",
+      redirect: "error",
+      credentials: "omit",
+      signal,
+      headers: { "Cache-Control": "no-store" },
+    });
+    return target === url
+      ? new Response(new Uint8Array(image), {
+          headers: { "Content-Type": "image/webp" },
+        })
+      : Response.json(catalog);
+  };
+  const result = await readPublicCatalog(base, "水", signal, send);
+  assert.deepEqual(calls, [base + "/characters/%E6%B0%B4/glyphs"]);
+  const row = result.items[0]!;
+  assert.equal(row.grade, "拓本或授权版本");
+  assert.equal(row.credit, "测试署名");
+  assert.equal(
+    await readPublicImage(base, row, signal, send),
+    "data:image/webp;base64," + image.toString("base64"),
+  );
+  assert.deepEqual(calls, [base + "/characters/%E6%B0%B4/glyphs", url]);
+  await assert.rejects(
+    readPublicImage(
+      base,
+      row,
+      signal,
+      async () => new Response(null, { status: 404 }),
+    ),
+  );
+  await assert.rejects(
+    readPublicImage(
+      base,
+      row,
+      signal,
+      async () =>
+        new Response("corrupt", { headers: { "Content-Type": "image/webp" } }),
+    ),
+  );
+});
+it("rejects mixed origins, incorrect glyph ids and mismatched query responses", async () => {
+  let requests = 0;
+  const send: PublicFetch = async () => {
+    requests++;
+    return Response.json(catalog);
+  };
+  for (const bad of [
+    "http://example.test/api/v1",
+    base + "?other",
+    base + "#key",
+    "https://user@example.test/api/v1",
+  ])
+    await assert.rejects(readPublicCatalog(bad, "水", signal, send));
+  await assert.rejects(readPublicCatalog(base, "山水", signal, send));
+  assert.equal(requests, 0);
+  await assert.rejects(readPublicCatalog(base, "山", signal, send));
+  for (const bad of [
+    url.replace("catalog.", "other."),
+    url.replace(id, "unrelated"),
+    url + "?token=x",
+  ]) {
+    await assert.rejects(
+      readPublicCatalog(base, "水", signal, async () =>
+        Response.json({
+          ...catalog,
+          glyphs: [{ ...item, image: { url: bad } }],
+        }),
+      ),
+    );
+  }
+  const empty = await readPublicCatalog(base, "水", signal, async () =>
+    Response.json({ ...catalog, glyphs: [], canonicalCharacter: null }),
+  );
+  assert.deepEqual(empty.items, []);
+});

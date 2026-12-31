@@ -124,7 +124,9 @@ import { baselines } from "./ink";
 
 const accessTokenKey = "calligraphy-access-token";
 const identitySessionKey = "calligraphy-identity-session-v1";
-const apiBaseUrl = process.env.EXPO_PUBLIC_API_BASE_URL?.trim() ?? "";
+const apiBaseUrl = process.env.EXPO_PUBLIC_CATALOG_URL?.trim()
+  ? ""
+  : (process.env.EXPO_PUBLIC_API_BASE_URL?.trim() ?? "");
 const localPreview = !apiBaseUrl;
 const artworkDraftStore = createExpoArtworkDraftStore();
 

@@ -44,6 +44,7 @@ import { fontLicense } from "./study-fonts";
 import { matchingWorks, resolveSearch } from "./collection";
 import { GlyphInspector } from "./GlyphInspector";
 import { ScrollViewer } from "./ScrollViewer";
+import { OnlineLookup, publicCatalog } from "./OnlineLookup";
 import { PracticeCalendar } from "./PracticeCalendar";
 import { addToList, editList, listPosition, practiceAt } from "./practice-list";
 import { localDay, recommendPractice } from "./practice-calendar";
@@ -838,6 +839,11 @@ export default function Studio() {
     ) : page === "查字" || page === "查字结果" ? (
       <>
         {searchBox}
+        {!!publicCatalog &&
+          page === "查字结果" &&
+          /^\p{Script=Han}$/u.test(input.trim()) && (
+            <OnlineLookup key={input.trim()} char={input.trim()} />
+          )}
         {options && (
           <>
             <Text style={{ color: options.choices.length ? ink : red }}>
@@ -1417,7 +1423,8 @@ export default function Studio() {
         <Button soft label="字体来源与许可" press={() => go("字体许可")} />
         {process.env.EXPO_PUBLIC_ANDROID_PREVIEW_NUMBER && (
           <Text style={s.body}>
-            离线预览版 · {process.env.EXPO_PUBLIC_ANDROID_PREVIEW_NUMBER}
+            {publicCatalog ? "联网目录版" : "离线预览版"} ·{" "}
+            {process.env.EXPO_PUBLIC_ANDROID_PREVIEW_NUMBER}
           </Text>
         )}
       </>
