@@ -33,6 +33,18 @@ device shell wm dismiss-keyguard
 # Give both actions room even with large default fonts.
 device shell wm density 360
 device install calligraphy-preview.apk
+# Android shell input text cannot type CJK. Install a separate, permissionless
+# clipboard fixture on this ephemeral emulator only, outside the release APK.
+tools="$ANDROID_HOME/build-tools/36.0.0"
+platform="$ANDROID_HOME/platforms/android-36/android.jar"
+fixture=$(mktemp -d)
+javac -source 8 -target 8 -encoding UTF-8 -bootclasspath "$platform" -d "$fixture" scripts/android-test-input/CopyPhrase.java
+"$tools/d8" --min-api 28 --lib "$platform" --output "$fixture" "$fixture/local/moxi/testinput/CopyPhrase.class"
+"$tools/aapt" package -M scripts/android-test-input/AndroidManifest.xml -I "$platform" -F "$fixture/input.apk"
+zip -jq "$fixture/input.apk" "$fixture/classes.dex"
+keytool -genkeypair -alias fixture -keyalg RSA -keystore "$fixture/test.jks" -storepass android -keypass android -dname CN=Fixture -validity 2
+"$tools/apksigner" sign --ks "$fixture/test.jks" --ks-pass pass:android "$fixture/input.apk"
+device install "$fixture/input.apk"
 device shell cmd connectivity airplane-mode enable
 device shell svc wifi disable
 check_offline() {

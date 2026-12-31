@@ -393,7 +393,66 @@ async function checkMuseumReading(findThumbnail) {
   }
 }
 
+async function pasteFixture(rare = false) {
+  adb(
+    "shell",
+    "am",
+    "start",
+    "-W",
+    "-n",
+    "local.moxi.testinput/.CopyPhrase",
+    "--ez",
+    "rare",
+    String(rare),
+  );
+  const field = await find(
+    "lookup field",
+    (row) => row.package === app && row.class === "android.widget.EditText",
+  );
+  tap(field);
+  await delay(650);
+  adb("shell", "input", "keyevent", "KEYCODE_PASTE");
+  // Some UIAutomator versions replace surrogate pairs in the XML dump.
+  if (!rare) await control("山，水 山 書");
+  tap(await control("查字"));
+}
+
+async function checkStudyNavigation() {
+  await pasteFixture();
+  await control("点选要查的字");
+  const choices = () =>
+    screen()
+      .filter(
+        (row) =>
+          row.package === app &&
+          ["山", "水", "書"].includes(row["content-desc"]),
+      )
+      .map((row) => row["content-desc"]);
+  assert.deepEqual(choices(), ["山", "水", "書"]);
+  tap(await control("山"));
+  await control("「山」的两种字体");
+  tap(await control("水"));
+  await control("临写文徵明《赐锦诗》水 · 行楷");
+  await control("临写宋理宗《王維詩》水 · 草书");
+  capture("phrase-water");
+  tap(await control("書"));
+  await control("收录「書」的作品");
+  adb("shell", "input", "keyevent", "BACK");
+  await control("「水」同字对照");
+  assert.deepEqual(choices(), ["山", "水", "書"]);
+  capture("phrase-return");
+  restart();
+  await control("开始临摹");
+  await pasteFixture(true);
+  await control("离线字库暂未收录，试试下方的字。");
+  await control("按主题选字");
+  capture("rare-search");
+  restart();
+  await control("开始临摹");
+}
+
 async function exerciseDraft() {
+  await checkStudyNavigation();
   tap(await control("查字"));
   await control("请输入一个汉字，例如「永」。");
   await control("按主题选字");
@@ -416,6 +475,11 @@ async function exerciseDraft() {
   capture("water");
   tap(await control("临写宋理宗《王維詩》水 · 草书"));
   await control("宋理宗《王維詩》 · 馆藏局部");
+  await control("记一次练习");
+  capture("song-practice");
+  tap(await control("田字格"));
+  capture("song-square");
+  tap(await control("米字格"));
   restart();
   await control("临写「水」");
   await control("宋理宗《王維詩》");
@@ -440,7 +504,8 @@ async function exerciseDraft() {
   restart();
   tap(await control("文徵明《赐锦诗》", true));
   tap(await control("查天"));
-  tap(await control("查看原帖位置", true));
+  const position = await control("查看原帖位置", true);
+  tap(position);
   // No swipe: a jump to the end of the scroll should expose the whole glyph.
   const endGlyph = await control("原帖选字天");
   const [leftEdge, topEdge, rightEdge, bottomEdge] = endGlyph.bounds
@@ -448,6 +513,14 @@ async function exerciseDraft() {
     .map(Number);
   assert.ok(Math.abs(rightEdge - leftEdge - (bottomEdge - topEdge)) <= 2);
   await checkInk("wen-tian", endGlyph);
+  adb("shell", "input", "keyevent", "BACK");
+  const restoredPosition = await control("查看原帖位置");
+  const buttonTop = (row) => Number(row.bounds.match(/\d+/g)[1]);
+  assert.ok(
+    Math.abs(buttonTop(restoredPosition) - buttonTop(position)) < 8,
+    "lost lookup scroll offset",
+  );
+  capture("lookup-restored");
   restart();
   tap(await control("字库"));
   tap(await control("查山"));
