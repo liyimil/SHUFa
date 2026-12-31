@@ -56,6 +56,8 @@
 
 ### C6 · 按需联网，离线可用
 
+缓存验证：[ScanCache](apps/mobile/src/scan-cache.ts) 只接受构建清单中已批准的 CC0 馆藏号，固定馆方 HTTPS JPEG 地址、长度、类型和 SHA-256。独立于 no-store 字图接口。2026-12-31 在 apps/mobile 下设置 CMA_SCAN_CHECK=1 执行 `node --import tsx --test test/scan-cache.test.ts`，4 项通过。Node 实际下载梁启超左轴 428289 字节，与内置文件摘要一致，再不提供请求函数读取命中。测试使用隔离的内存文件表与模拟批准标记，不是内容双审或安卓联网证据。默认跳过真实网络用例。待接安卓文件目录、下载与容量清理界面、审核通过的增量清单；不重复下载内置资源。
+
 首轮开发：新增 [只读目录请求](apps/mobile/src/public-catalog.ts) 和 [在线结果面板](apps/mobile/src/OnlineLookup.tsx)，沿用 fetchCatalog 与 CatalogRequest。用户点查询才发单字 GET，点加载才请求对应范字图片，关闭、换字或超时取消请求。以服务端 canonicalCharacter 标出关联字，分开展示原作、拓本与现代临本。现有接口仅支持 REGULAR，按每页 5 条在客户端分页；非服务端分页。现有 GlyphImageController 明确返回 private, no-store，不作为持久离线资源。
 
 配置与验证：只读构建使用 EXPO_PUBLIC_CATALOG_URL（可信 HTTPS 地址，以 /api/v1 结尾），不能同时提供 EXPO_PUBLIC_API_BASE_URL 或 ANDROID_OFFLINE_PREVIEW=1；须隔离已有开发 .env，避免启用旧上传流程。当前工作流仍是离线构建。测试已核对请求参数、目录与字图分开加载、拒绝跨来源与错误响应、构建权限配置。未核实真实线上端点，本机检查时 3001 无监听，未部署服务。待补真实 HTTPS 请求证据、支持授权离线下载的资源、联网 APK 权限与安装验证。
