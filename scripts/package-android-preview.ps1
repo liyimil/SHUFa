@@ -22,7 +22,25 @@ try {
     foreach ($file in 'calligraphy-preview.apk','SHA256SUMS','preview-package.txt','preview-permissions.txt','preview-signature.txt') {
         $files += "$source/$file"
     }
-    $files += @(Get-ChildItem $source -File -Filter 'draft-ocr-*.json' | ForEach-Object { "$source/$($_.Name)" })
+    $cases = @{
+        liang2 = @('2023.162.2','永','梁启超《对联书法》')
+        wen = @('1998.169','水','文徵明《赐锦诗》')
+        song = @('1961.421.2','水','宋理宗《王維詩》')
+    }
+    if ([int]$version -ge 114) { $cases['song-white'] = $cases.song }
+    foreach ($case in $cases.Keys) {
+        $path = "$source/draft-ocr-$case.json"
+        $report = Get-Content -LiteralPath $path -Encoding utf8 -Raw | ConvertFrom-Json
+        $id, $char, $work = $cases[$case]
+        if ($report.source -ne $id -or $report.expected -ne $char -or
+            $report.outcome -ne 'correct' -or $report.candidate -ne $char -or
+            $report.method -notin 'shape','ocr' -or
+            $null -eq $report.difference -or $report.difference -lt 0 -or $report.difference -ge 15 -or
+            ($report.method -eq 'shape' -and $report.matchedWork -ne $work)) {
+            throw "Unexpected museum match report: $path"
+        }
+        $files += $path
+    }
     foreach ($name in 'draft-reference-restored.png','draft-review-current.png','draft-review-zoom.png') {
         $files += "$source/$name"
     }
@@ -39,6 +57,22 @@ try {
                 throw "Screenshot differs from build: $path"
             }
             $files += $path
+        }
+    }
+    if ([int]$version -ge 119) {
+        $screens = @(
+            'phrase-water','phrase-return','rare-search','song-square','song-practice',
+            'song-return','lookup-restored','source-restored','wen-tian','camera-denied',
+            'grid-restored','practice-again','review-zoom','version','ocr-water',
+            'matched-song-white','ocr-song-white','water','empty-search','library',
+            'unfavorite-restored','ocr-prompts','measured-water','ocr-liang2',
+            'ocr-song','ocr-wen','matched-song'
+        )
+        $required = @('emulator-home.png') + @($screens | ForEach-Object { "draft-$_.png" })
+        foreach ($name in $required) {
+            if ($files -notcontains "docs/android-$version/$name") {
+                throw "Guide does not link to required screenshot: $name"
+            }
         }
     }
     foreach ($file in $files) {

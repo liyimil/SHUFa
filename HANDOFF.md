@@ -11,12 +11,32 @@
 - [原 PRD](AI辅助书法学习产品需求文档-PRD.md) 的「写一个字，找名家同字」保留在习字页。可通过本机识字或手动纠正，选原帖并排、叠加、再练；首页看帖和查字不用相机。沿用[技术选型](AI辅助书法学习产品-技术选型文档.md)的 React Native、Expo、TypeScript 和现有安卓打包流程，不另建客户端。
 - 内容从[八件馆藏定位表](docs/seed-transcription-index.md)和[来源清单](apps/mobile/assets/SOURCES.md)继续积累。60 个候选字是找字线索，并非已发布原迹。112 版有 17 个原帖视窗；第二轮源码在同一文徵明图档上加「金」「自」，共 19 个视窗、18 个不同字。字形索引、测量基准、临写提示同步更新，旧作品 ID 和保存格式不变。
 - 保留[原架构](AI辅助书法学习产品-系统架构文档.md)中来源可追溯、用户确认、建议有依据的约束。沿用 [App.tsx](apps/mobile/src/App.tsx) 的裁切与草稿流程。旧服务端异体检索、授权审核和[固定清单评测](apps/ai-service/README.md)保留为内容审核与评测工具；离线 APK 不连接这些服务，也不把几何测量或原帖提示计作个性化 AI 点评。旧配置按下方矩阵核对，不把服务端密钥打包到手机。
-- 以 vivo S15 的 112 版实测为升级对照，续接 `fc7e78d` 和 `23fdabe` 的构建。重点复查查字返回滚动位置、短帖标题、深色格线、首屏记练习、短句切换、改字清除旧候选。用同一宋理宗「水」的白边与紧裁做对照；无笔时真实手写质量仍标未测。
+- 以 vivo S15 的 112 版实测为升级对照。真实手写质量待测；同源原帖匹配和印刷字识别不作手写命中率。
+
+### 第二轮构建与回归记录
+
+**交接起点：[119 / ca43fa6](https://github.com/liyimil/SHUFa/actions/runs/52905167929)**。开发机取 `build/MoXi-Android-119.zip`，或按[指南](ANDROID_PREVIEW.md)找独立 APK、摘要和 28 张截图。新机器在产物过期前可下载，过期后请向交接人取 ZIP。重新构建会更换版本号与摘要。
+
+- [x] 复用 112 的本地存储、签名和内容；移动端 111 项通过，包含 19 个视窗逐一重算与匹配、白边与紧裁、空白拒识和导航。构造数据兼容性检查见真机表，不能替代实际升级。
+- [x] Android 35 离线回归：118 的返回跳页已修复，两次返回分别恢复查字滚动位置和原帖选字。短句去重和返回、深底格线、短帖标题、首屏按钮、同字对照、重启、再练、拒绝相机后选图、作品复盘及删除均通过。四份馆藏匹配报告均为 shape，白边「水」改「永」清除旧推荐。
+- [ ] 下一步只在同一台 vivo S15 上按升级表核实旧数据、覆盖更新并复测 B1、中文输入和 B4。不要运行模拟器脚本、卸载、清数据或改变手机设置。真实手写、实拍偏斜和教学建议质量单列。
+
+```powershell
+pwsh -File scripts/package-android-preview.ps1 -RunId 52905167929 -ExpectedCommit ca43fa648d46861d2f1d9bad8de733955861eac4 -CheckOnly
+```
+
+以上需 gh 已登录；去掉 `-CheckOnly` 可在本地无同名 ZIP 时打包。历史版本如下。
+
+读图限制：118 的 Android 35 模拟器使用 1080 × 2400、密度 360。切换米字格和田字格时对角线变化，横线仍有浅色和深色两层；「记一次练习」红色按钮在首屏纵坐标 1362–1469 像素处完整可见。该设备显示比例与 vivo S15 不同，不能替代真机默认字号验收。
+
+- [114 / fc7e78d](https://github.com/liyimil/SHUFa/actions/runs/52883423869) 通过当时的 Android 35 离线脚本。已下载核验 81,023,925 字节的 APK，SHA-256 为 `b3cd0c1f014a2b9c8024fe1b1bf10cef81714ae62b7c8d58f24e5dbe3f1f8612`。四份匹配报告为梁启超「永」、文徵明「水」、宋理宗「水」及其白边对照，均为字形近似。未覆盖下一条的返回场景，不作为导航修复版。
+- [118 / 4459fc4](https://github.com/liyimil/SHUFa/actions/runs/52884870910) 未通过，不交付。Android 35 已跑到：[短句候选](docs/android-118/draft-phrase-water.png) → 选「書」查看释文 → [返回后候选仍在](docs/android-118/draft-phrase-return.png)，[未收录提示](docs/android-118/draft-rare-search.png)、[米字格](docs/android-118/draft-song-practice.png)、[田字格](docs/android-118/draft-song-square.png)、[短帖标题和定位框](docs/android-118/draft-song-return.png)可见。不能把中断后的用例记为通过。
+- 118 复现：从首页开文徵明原帖，查「天」，下滑后点「查看原帖位置」，[原字定位正确](docs/android-118/draft-wen-tian.png)，但系统返回[直接跳到首页](docs/android-118/draft-failure.png)。原因是导航遇到同名原帖页就截断栈。`ca43fa6` 将再次查看位置作为独立页面并按层保存来源。验收时第一次返回应恢复查字按钮的滚动位置（偏差小于 8 像素），第二次应回到原帖的「天」，不能靠补滑动通过。
 
 | 目标    | 当前入口和验证重点                                                                                                                                                                                                                                                              |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A1 首页 | [index.ts](apps/mobile/index.ts) 注册 [Studio.tsx](apps/mobile/src/Studio.tsx)，四页和系统返回在 [navigation.ts](apps/mobile/src/navigation.ts)。App.tsx 仅作为拍字子页。检查首次打开不要求注册或授权。                                                                         |
-| A2 查字 | [原帖来源](apps/mobile/assets/SOURCES.md) 对应三件作品、四张图、17 个范字视窗；[liang.ts](apps/mobile/src/liang.ts) 定义位置和观察提示。两套开源字体共覆盖 6763 字，不是 6763 个原帖字。[collection.ts](apps/mobile/src/collection.ts) 复用旧工程的静态释文索引，不需运行后台。 |
+| A2 查字 | [原帖来源](apps/mobile/assets/SOURCES.md) 对应三件作品、四张图、19 个范字视窗；[liang.ts](apps/mobile/src/liang.ts) 定义位置和观察提示。两套开源字体共覆盖 6763 字，不是 6763 个原帖字。[collection.ts](apps/mobile/src/collection.ts) 复用旧工程的静态释文索引，不需运行后台。 |
 | A3 临写 | [study.ts](apps/mobile/src/study.ts) 校验本机记录。用「水」选宋理宗，切田字格后重启，核对字、书家与格子均保留。                                                                                                                                                                 |
 | A4 复习 | Studio 将当前范字、格子、收藏和记录存入应用私有 study-v1.json。作品副本在 study-photos-v1，草稿与相册原图独立。检查再练、取消收藏、两次同字切换及删除后重启。不要通过卸载或清空用户数据处理升级失败。                                                                           |
 | A5 拍字 | [DraftReference.tsx](apps/mobile/src/DraftReference.tsx) 使用 [本机识字模块](apps/mobile/modules/ink-reader) 给出可纠正候选；[ink.ts](apps/mobile/src/ink.ts) 只算墨迹宽高。原帖提示、几何测量和模型识字分开验收。没有证据证明能诊断笔法或达到教师水平。                        |
