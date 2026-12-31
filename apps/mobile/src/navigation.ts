@@ -8,6 +8,9 @@ export type Page =
   | "查字结果";
 
 export function navigate(stack: Page[], next: Page): Page[] {
+  // A location opened from a result or practice is a new detail, even
+  // when the original route into the result was itself a museum scroll.
+  if (next === "原帖欣赏" && stack.at(-1) !== next) return [...stack, next];
   const index = stack.indexOf(next);
   if (index >= 0) return stack.slice(0, index + 1);
   // Leaving an active result via the library tab should not resurrect it on Back.

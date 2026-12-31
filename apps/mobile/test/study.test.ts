@@ -182,6 +182,40 @@ it("retains the grid on restart without losing earlier notebooks or damaged pref
     assert.deepEqual(restore(JSON.stringify({ ...book, grid })), book);
   }
 });
+it("keeps preview 112 notebook identities, including both museum versions of 水", () => {
+  // Fixed 112 catalog snapshot (27bccbf), not derived from today's works.
+  const legacy = [
+    ...[..."永夜桂影清晨卷霜"].map((char) => ({ char, face: 2 })),
+    ...[..."水文天"].map((char) => ({ char, face: 3 })),
+    ...[..."行到水坐看起"].map((char) => ({ char, face: 4 })),
+  ];
+  const history = legacy.map((sample, i) => ({
+    ...sample,
+    at: 1700000000000 - i,
+    photo: "legacy_" + i + ".png",
+  }));
+  const saved = [
+    ...legacy,
+    ...[...coverage].flatMap((char) => [
+      { char, face: 0 },
+      { char, face: 1 },
+    ]),
+  ];
+  const book = {
+    current: { char: "水", face: 4 },
+    grid: "田字格",
+    saved,
+    history,
+  };
+  const restored = restore(JSON.stringify(book));
+  assert.deepEqual(restored, book);
+  assert.deepEqual(restored.current, { char: "水", face: 4 });
+  const previous = previousPhoto(restored.history, 8);
+  assert.ok(previous?.photo);
+  assert.equal(previous.face, 4);
+  assert.equal(photoName(previous.photo), "study-legacy_13.png");
+});
+
 it("restores independent styles, history and current selection", () => {
   const sample = { char: "永", face: 0 } as const;
   const book = {

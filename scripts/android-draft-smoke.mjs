@@ -527,6 +527,8 @@ async function exerciseDraft() {
     "lost lookup scroll offset",
   );
   capture("lookup-restored");
+  adb("shell", "input", "keyevent", "BACK");
+  await checkInk("source-restored", await control("原帖选字天"));
   restart();
   tap(await control("字库"));
   tap(await control("查山"));

@@ -300,6 +300,9 @@ export default function Studio() {
   const resultOffset = useRef(0);
   const restoreResult = useRef<number | null>(null);
   const [sourceFace, setSourceFace] = useState<MuseumFace>(2);
+  const scrollOrigins = useRef(
+    new Map<number, { face: MuseumFace; char: string }>(),
+  );
   const [failedScroll, setFailedScroll] = useState<MuseumFace>();
   const [viewport, setViewport] = useState(0);
   const [panel, setPanel] = useState<{ top: number; width: number } | null>(
@@ -500,7 +503,13 @@ export default function Studio() {
     }
     commit();
   }
-  function go(next: Page) {
+  function go(next: Page, originChar = focus) {
+    if (page === "原帖欣赏") {
+      scrollOrigins.current.set(stack.length, {
+        face: sourceFace,
+        char: originChar,
+      });
+    }
     restoreResult.current = null;
     if (next === "查字结果") resultOffset.current = 0;
     Keyboard.dismiss();
@@ -514,6 +523,15 @@ export default function Studio() {
   }
   const back = useCallback(() => {
     Keyboard.dismiss();
+    if (stack.at(-2) === "原帖欣赏") {
+      const origin = scrollOrigins.current.get(stack.length - 1);
+      if (origin) {
+        setPanel(null);
+        setFailedScroll(undefined);
+        setSourceFace(origin.face);
+        setFocus(origin.char);
+      }
+    }
     restoreResult.current =
       stack.at(-2) === "查字结果" ? resultOffset.current : null;
     if (stack.at(-2) === "查字结果") setInput(char || options?.value || "");
@@ -534,7 +552,6 @@ export default function Studio() {
   }, [stack.length, back]);
   function search(value: string, from?: MuseumFace, keepChoices = false) {
     setPreferred(from);
-    if (page === "原帖欣赏" && from !== undefined) setFocus(value);
     if (page === "查字结果")
       content.current?.scrollTo({ y: 0, animated: false });
     const result = resolveSearch(value);
@@ -545,7 +562,7 @@ export default function Studio() {
     setInput(result.value);
     setChar(result.kind === "sample" ? result.value : "");
     if (!keepChoices) setOptions(result.kind === "choose" ? result : undefined);
-    go("查字结果");
+    go("查字结果", from !== undefined ? value : focus);
   }
   function start(sample: Sample) {
     if (save({ ...book, current: { char: sample.char, face: sample.face } }))
