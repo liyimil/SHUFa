@@ -4,7 +4,7 @@
 
 ## 当前只交付 Android
 
-当前按 [B1–B4](ANDROID_GOAL.md) 交付，A1–A6 用作回归基线。先看[已核验 APK 与截图](ANDROID_PREVIEW.md)，再看[真机记录](ANDROID_DEVICE.md)。源码提交、GitHub 构建、已下载校验的包与手机实测是四件事；不得把新提交的功能写进旧包说明。不要把下方历史多端任务当作当前待办。
+当前按[第三阶段 C1–C8](ANDROID_PHASE3.md)执行，[119 版 B1–B4 与 A1–A6](ANDROID_GOAL.md) 用作回归基线。先看[已核验 APK 与截图](ANDROID_PREVIEW.md)，再看[真机记录](ANDROID_DEVICE.md)。源码提交、GitHub 构建、已下载校验的包与手机实测是四件事；不得把新提交的功能写进旧包说明。不要把下方历史多端任务当作当前待办。
 
 ### 第二轮如何使用旧成果
 

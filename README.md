@@ -6,7 +6,7 @@
 
 ## AI / 开发者接手入口
 
-1. [安卓第二轮 B1–B4 与 A1–A6 回归基线](ANDROID_GOAL.md) · [旧成果复用与交接](HANDOFF.md#android) · [可安装版本、截图及已验证范围](ANDROID_PREVIEW.md) · [真机验收记录](ANDROID_DEVICE.md)
+1. [第三阶段任务 C1–C8](ANDROID_PHASE3.md) · [119 版回归基线](ANDROID_GOAL.md) · [可安装版本、截图及已验证范围](ANDROID_PREVIEW.md) · [真机验收记录](ANDROID_DEVICE.md)
 2. [安卓开发交接](HANDOFF.md#android) · [离线原帖来源](apps/mobile/assets/SOURCES.md)
 3. [Windows 安卓真机预览](#android-preview)（使用现成 APK 不需要本地 SDK）
 

@@ -1,5 +1,5 @@
 import type { UploadCheckpoint } from "./upload-resume";
-import { validSample, type Sample } from "./study";
+import { pinSample, validSample, type Sample } from "./study";
 
 interface DraftInput {
   reference?: Sample;
@@ -145,6 +145,7 @@ function toMetadata(
 ): ArtworkDraftMetadata {
   return {
     ...draft,
+    ...(draft.reference && { reference: pinSample(draft.reference) }),
     savedAt: new Date().toISOString(),
     status,
     version: 2,

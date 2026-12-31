@@ -127,6 +127,10 @@ describe("mobile artwork draft", () => {
       reference,
     });
     await updateArtworkDraft(store, draft);
+    assert.equal(
+      JSON.parse(store.metadata!).reference.sourceId,
+      "cma:1961.421.2:v1:3",
+    );
     assert.deepEqual((await restoreArtworkDraft(store))?.reference, reference);
     await assert.rejects(
       saveArtworkDraft(store, {

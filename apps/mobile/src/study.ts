@@ -1,5 +1,5 @@
 import { coverage } from "./study-fonts";
-import { museumBox } from "./liang";
+import { museumBox, scrolls } from "./liang";
 
 export const fonts = [
   "马善政体",
@@ -15,7 +15,26 @@ export const families = [
   undefined,
   undefined,
 ] as const;
-export type Sample = { char: string; face: 0 | 1 | 2 | 3 | 4 };
+export type Sample = {
+  char: string;
+  face: 0 | 1 | 2 | 3 | 4;
+  sourceId?: string;
+};
+
+// Versioned 119 assets. Never recycle a face or position for another source.
+// A new crop of the same letter is not a different position in the work.
+export function sourceId({ char, face }: Sample): string {
+  if (face === 0 || face === 1)
+    return `font:${face === 0 ? "ma-shan-zheng" : "long-cang"}:v1:${char}`;
+  const box = museumBox(char, face);
+  if (!box) throw new Error("Unknown museum position");
+  return `cma:${scrolls[box.axis].id}:v1:${box.order}`;
+}
+
+export function pinSample<T extends Sample>(sample: T) {
+  if (!validSample(sample)) throw new Error("Invalid sample source");
+  return { ...sample, sourceId: sourceId(sample) };
+}
 export type Entry = Sample & { at: number; photo?: string };
 export function photoName(id: string) {
   if (
@@ -90,7 +109,8 @@ export function validSample(value: unknown): value is Sample {
     !!s &&
     typeof s.char === "string" &&
     lookup(s.char) === s.char &&
-    (s.face === 0 || s.face === 1 || !!museumBox(s.char, s.face))
+    (s.face === 0 || s.face === 1 || !!museumBox(s.char, s.face)) &&
+    (s.sourceId === undefined || s.sourceId === sourceId(s))
   );
 }
 export function restore(raw: string): Notebook {
@@ -114,4 +134,25 @@ export function restore(raw: string): Notebook {
     photos.add(name);
   }
   return book;
+}
+
+// Pin the source on normal writes only. Do not migrate or repair files on open.
+export function commitNotebook(
+  book: Notebook,
+  pending: {
+    write: (data: string) => void;
+    read: () => string;
+    replace: () => void;
+  },
+) {
+  const data = JSON.stringify({
+    ...book,
+    ...(book.current && { current: pinSample(book.current) }),
+    saved: book.saved.map(pinSample),
+    history: book.history.map(pinSample),
+  });
+  restore(data);
+  pending.write(data);
+  if (pending.read() !== data) throw new Error("Notebook write incomplete");
+  pending.replace();
 }

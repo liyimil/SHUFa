@@ -24,6 +24,7 @@ import { LongCang_400Regular } from "@expo-google-fonts/long-cang";
 import Capture from "./App";
 import {
   families,
+  commitNotebook,
   grids,
   photoName,
   stagedPhotoAction,
@@ -407,9 +408,11 @@ export default function Studio() {
     try {
       if (!initial) throw new Error();
       const pending = new File(Paths.document, "study-v1-pending.json");
-      pending.write(JSON.stringify(next));
-      restore(pending.textSync());
-      pending.moveSync(file, { overwrite: true });
+      commitNotebook(next, {
+        write: (data) => pending.write(data),
+        read: () => pending.textSync(),
+        replace: () => pending.moveSync(file, { overwrite: true }),
+      });
       setBook(next);
       return true;
     } catch {
