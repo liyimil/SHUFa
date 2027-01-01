@@ -180,7 +180,8 @@
     "review": "pending"
   },
   {
-    "id": 40509,
+    "id": "DP-24438-002",
+    "objectId": 40509,
     "accession": "1989.363.30",
     "workId": "1989.363.30",
     "artist": "赵孟頫",
@@ -190,11 +191,11 @@
     "credit": "Bequest of John M. Crawford Jr., 1988",
     "license": "Public Domain",
     "source": "https://www.metmuseum.org/art/collection/search/40509",
-    "url": "https://images.metmuseum.org/CRDImages/as/original/DP-24438-009.jpg",
+    "url": "https://images.metmuseum.org/CRDImages/as/original/DP-24438-002.jpg",
     "width": 4000,
-    "height": 494,
-    "bytes": 345690,
-    "sha256": "305c0fbb186c3da9ba1135c3c12df3c3fd330bbc3d3172e5bdd474e4c7ef9a23",
+    "height": 1424,
+    "bytes": 1790805,
+    "sha256": "dd55ce62de744964f4ba1ab758858d45e4bd71ed1f1a8f7fdbfd3bb0946a566e",
     "review": "pending"
   },
   {

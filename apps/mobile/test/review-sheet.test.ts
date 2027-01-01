@@ -1,4 +1,18 @@
 import { it } from "node:test";
+it("tracks both slopes on a fan and binds Zhao positions to the detail image", () => {
+  const stone = metColumns(49174, 3896, 1827);
+  const shen = metColumns(45684, 2000, 1040);
+  const zhao = metColumns("DP-24438-002", 4000, 1424);
+  assert.deepEqual([stone.length, shen.length, zhao.length], [40, 39, 31]);
+  for (const fan of [stone, shen]) {
+    const right = fan.filter((c) => c.column === 1);
+    const left = fan.filter((c) => c.column === 5);
+    assert.ok(right[0]!.left > right.at(-1)!.left);
+    assert.ok(left[0]!.left < left.at(-1)!.left);
+  }
+  assert.equal(zhao[0]?.reading, "羲");
+  assert.throws(() => metColumns("DP-24438-002", 4000, 494));
+});
 it("binds Chen to the full resolution roll and keeps the Wen title separate", () => {
   const roll = metColumns("163506-full", 16218, 2454);
   assert.equal(roll.length, 40);

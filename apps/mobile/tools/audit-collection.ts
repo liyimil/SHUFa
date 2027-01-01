@@ -79,23 +79,27 @@ async function audit() {
         ...box,
         accession: source.accession,
         review: "pending",
-        ...(source.id === 45780
-          ? {
-              note: "小楷 · 原字像素较少，核查点画、格线与清晰度，不清晰则退回",
-            }
-          : source.id === "163506-full"
-            ? { note: "长卷右段 · 馆方书体描述不一致，核查连笔分界" }
-            : source.id === 64029
-              ? { note: "现代拓片 · 核查磨损、格线及邻字" }
-              : source.id === 39899
-                ? {
-                    note: "十三世纪拓本 · 核查白字连笔、缺损及朱色旁释，勿将旁释计作范字",
-                  }
-                : source.id === 829393
-                  ? {
-                      note: "草书 · 核对牵丝、上下字分界与右上印；不可分割时退回",
-                    }
-                  : {}),
+        ...(source.id === 45684 || source.id === 49174
+          ? { note: "扇面中段 · 列号为局部序号，复核斜列裁边、邻字和金笺斑纹" }
+          : source.id === "DP-24438-002"
+            ? { note: "长卷分段图 · 核对右上印、原字和句读" }
+            : source.id === 45780
+              ? {
+                  note: "小楷 · 原字像素较少，核查点画、格线与清晰度，不清晰则退回",
+                }
+              : source.id === "163506-full"
+                ? { note: "长卷右段 · 馆方书体描述不一致，核查连笔分界" }
+                : source.id === 64029
+                  ? { note: "现代拓片 · 核查磨损、格线及邻字" }
+                  : source.id === 39899
+                    ? {
+                        note: "十三世纪拓本 · 核查白字连笔、缺损及朱色旁释，勿将旁释计作范字",
+                      }
+                    : source.id === 829393
+                      ? {
+                          note: "草书 · 核对牵丝、上下字分界与右上印；不可分割时退回",
+                        }
+                      : {}),
       });
     if (source.workId === "1992.166.2a–ff") {
       for (const box of shiCells(String(source.id), source.width))

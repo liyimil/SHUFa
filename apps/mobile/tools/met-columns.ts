@@ -2,9 +2,95 @@
 type Layout = {
   size: [number, number];
   scale: number;
-  columns: [number, number, number[], string][];
+  origin?: [number, number];
+  columns: [number, number, number[], string, number?][];
 };
 const layouts: Record<string, Layout> = {
+  "DP-24438-002": {
+    size: [4000, 1424],
+    scale: 1,
+    origin: [2800, 90],
+    columns: [
+      [656, 790, [27, 209, 295, 438, 543, 642, 770, 919], "羲之書如未有奇"],
+      [523, 656, [29, 169, 301, 473, 593, 717, 846], "庾翼都惜追其"],
+      [364, 506, [30, 188, 311, 459, 588, 684, 887], "造其極嘗以章"],
+      [238, 361, [22, 185, 329, 472, 586, 735, 913], "庾？以不翼？"],
+      [98, 220, [10, 214, 313, 431, 535, 692, 810], "羲之去云吾昔"],
+    ],
+  },
+  // Fan columns drift horizontally with depth; preserve the unrotated scan.
+  49174: {
+    size: [3896, 1827],
+    scale: 1,
+    origin: [1600, 40],
+    columns: [
+      [
+        617,
+        755,
+        [151, 251, 347, 442, 534, 634, 732, 794, 902],
+        "野樵痕空堂夜？明",
+        -0.146,
+      ],
+      [
+        486,
+        607,
+        [129, 230, 319, 409, 486, 560, 624, 709, 776],
+        "書魂斷梅花冷落村",
+        -0.097,
+      ],
+      [340, 463, [134, 226, 318], "絕粒", -0.04],
+      [
+        207,
+        330,
+        [80, 172, 273, 349, 430, 498, 584, 638, 708, 789, 856, 917],
+        "風雪衝寒沙際天？？別去",
+        0.026,
+      ],
+      [
+        68,
+        188,
+        [102, 182, 272, 357, 436, 520, 590, 674, 746, 810, 878, 949],
+        "然揚鞭笑指梅花屋下馬逢",
+        0.077,
+      ],
+    ],
+  },
+  45684: {
+    size: [2000, 1040],
+    scale: 1,
+    origin: [710, 110],
+    columns: [
+      [480, 555, [70, 135, 209, 277, 359], "？？？？", -0.19],
+      [
+        382,
+        455,
+        [111, 201, 257, 309, 354, 428, 498, 573, 646],
+        "？又久不見過？？",
+        -0.136,
+      ],
+      [
+        294,
+        361,
+        [105, 173, 232, 294, 370, 407, 480, 529, 587, 650],
+        "後百？能一為有？？",
+        -0.059,
+      ],
+      [
+        211,
+        276,
+        [108, 179, 239, 292, 353, 416, 474, 555, 613, 649],
+        "？？？？喜？？？？",
+        0.029,
+      ],
+      [
+        118,
+        185,
+        [117, 184, 235, 299, 352, 424, 471, 527, 590, 672],
+        "？？還共？？？？？",
+        0.112,
+      ],
+    ],
+  },
   // 文赋卷首，坐标为原图像素，仅读取列上段。
   45780: {
     size: [4000, 3000],
@@ -458,14 +544,16 @@ export function metColumns(id: number | string, width: number, height: number) {
   if (width !== layout.size[0] || height !== layout.size[1])
     throw Error("Unexpected Met scan: " + id);
   const px = (v: number) => Math.round(v * layout.scale);
-  return layout.columns.flatMap(([x, end, cuts, text], j) => {
+  const [dx, dy] = layout.origin ?? [0, 0];
+  return layout.columns.flatMap(([x, end, cuts, text, slope = 0], j) => {
     if (cuts.length !== [...text].length + 1)
       throw Error("Unmatched cuts: " + id + " column " + (j + 1));
     return [...text].map((char, i) => {
-      const left = px(x),
-        right = px(end),
-        top = px(cuts[i]!),
-        bottom = px(cuts[i + 1]!);
+      const shift = dx + slope * ((cuts[i]! + cuts[i + 1]!) / 2 - cuts[0]!);
+      const left = px(x + shift),
+        right = px(end + shift),
+        top = px(dy + cuts[i]!),
+        bottom = px(dy + cuts[i + 1]!);
       if (
         left < 0 ||
         right > width ||
