@@ -173,6 +173,37 @@ async function audit() {
       .digest("hex")
       .slice(0, 12);
     const path = dir + "review-" + batch;
+    const editor = readFileSync("tools/review-editor.html", "utf8").replaceAll(
+      "\r\n",
+      "\n",
+    );
+    const script = editor.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+    if (!script) throw Error("Missing offline editor");
+    const payload = JSON.stringify({
+      batch,
+      records,
+      scans: sources.map(
+        ({ id, accession, artist, credit, license, width, height, style }) => ({
+          id,
+          accession,
+          artist,
+          credit,
+          license,
+          width,
+          height,
+          style,
+        }),
+      ),
+    }).replaceAll("<", "\\u003c");
+    writeFileSync(
+      path + ".edit.html",
+      editor
+        .replace(
+          "SCRIPT_DIGEST",
+          createHash("sha256").update(script).digest("base64"),
+        )
+        .replace("BATCH_JSON", () => payload),
+    );
     writeFileSync(path + ".html", html);
     const template = path + ".template.json";
     const data = JSON.stringify(records, null, 2);
