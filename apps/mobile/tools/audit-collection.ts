@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { reviewSheet } from "./review-sheet";
+import { reconcile } from "./reconcile";
 import sharp from "sharp";
 import { museumFaces, works, scriptStyles, scrolls } from "../src/liang";
 import { works as index } from "../src/collection";
@@ -8,7 +9,8 @@ import { fonts } from "../src/study";
 import { sealGrid } from "./seal-grid";
 import { yangReading } from "./yang-readings";
 import { tiebaoCells } from "./tiebao";
-import { sources, matchAuthors } from "./review-sources";
+import { sources, matchAuthors, namedArtist } from "./review-sources";
+import { metColumns } from "./met-columns";
 import { shiCells } from "./shi-chen";
 import { zhengCells } from "./zheng-fu";
 
@@ -41,10 +43,13 @@ async function audit() {
       pending: {
         works: new Set(sources.map((s) => s.workId)).size,
         files: sources.length,
+        namedArtists: new Set(sources.map((s) => s.artist).filter(namedArtist))
+          .size,
       },
     }),
   );
-  const sheet = process.argv.includes("--sheet");
+  const compare = process.argv.indexOf("--compare");
+  const sheet = process.argv.includes("--sheet") || compare !== -1;
   if (!process.argv.includes("--files") && !sheet) return;
   const cells = [];
   for (const source of sources) {
@@ -63,6 +68,8 @@ async function audit() {
       info.height !== source.height
     )
       throw Error("Scan mismatch: " + path);
+    for (const box of metColumns(source.id, source.width, source.height))
+      cells.push({ ...box, accession: source.accession, review: "pending" });
     if (source.workId === "1992.166.2a–ff") {
       for (const box of shiCells(String(source.id), source.width))
         cells.push({ ...box, accession: source.accession, review: "pending" });
@@ -124,6 +131,16 @@ async function audit() {
   if (process.argv.includes("--positions")) console.log(JSON.stringify(cells));
   if (sheet) {
     const { html, records, pairedReadings } = reviewSheet(cells, letters);
+    if (compare !== -1) {
+      const files = process.argv.slice(compare + 1);
+      if (files.length !== 2)
+        throw Error("Expected --compare first.json second.json");
+      const [first, second] = files.map((file) =>
+        JSON.parse(readFileSync(file, "utf8")),
+      );
+      console.log(JSON.stringify(reconcile(records, first, second)));
+      return;
+    }
     console.log(
       JSON.stringify({ pendingGroups: pairedReadings.length, pairedReadings }),
     );

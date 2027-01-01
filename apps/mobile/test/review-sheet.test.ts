@@ -1,4 +1,21 @@
 import { it } from "node:test";
+import { metColumns } from "../tools/met-columns";
+import { sources } from "../tools/review-sources";
+it("keeps attributed works out of named pairs and anchors spaced accessions", () => {
+  const cells = sources
+    .filter((s) => [36122, 40061, 45777].includes(Number(s.id)))
+    .flatMap((s) =>
+      metColumns(s.id, s.width, s.height).map((c) => ({
+        ...c,
+        accession: s.accession,
+      })),
+    );
+  assert.equal(cells.length, 82);
+  assert.throws(() => metColumns(36122, 4000, 1783));
+  const sheet = reviewSheet(cells, new Map());
+  assert.ok(!sheet.pairedReadings.includes("高"));
+  assert.match(sheet.html, /id="p1976.384.2a,_b:1:1"/);
+});
 import assert from "node:assert/strict";
 import { reviewSheet } from "../tools/review-sheet";
 it("groups only distinct named authors and keeps repeat occurrences linked", () => {

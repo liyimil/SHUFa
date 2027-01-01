@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { positionIndex } from "../src/position-index";
-import { sources, matchAuthors } from "./review-sources";
+import { sources, matchAuthors, namedArtist } from "./review-sources";
 
 type Cell = {
   accession: string;
@@ -98,7 +98,7 @@ export function reviewSheet(
   const groups = new Map<string, Map<string, string[]>>();
   for (const char of proposed.characters()) {
     for (const { artist, id } of proposed.find(char)) {
-      if (artist === "佚名") continue;
+      if (!namedArtist(artist)) continue;
       const group = groups.get(char) ?? new Map<string, string[]>();
       const ids = group.get(artist) ?? [];
       ids.push(id);
@@ -110,7 +110,7 @@ export function reviewSheet(
   const links = pairs
     .map(
       ([char, authors]) =>
-        `<li>${escape(char)} · ${[...authors].map(([name, ids]) => escape(name) + " " + ids.map((id) => `<a href="#p${id}">${id}</a>`).join(" ")).join(" / ")}</li>`,
+        `<li>${escape(char)} · ${[...authors].map(([name, ids]) => escape(name) + " " + ids.map((id) => `<a href="#p${id.replaceAll(" ", "_")}">${id}</a>`).join(" ")).join(" / ")}</li>`,
     )
     .join("");
   const sections = sources
@@ -121,7 +121,7 @@ export function reviewSheet(
         .map((r) => {
           const [x, y, w, h] = r.box as [number, number, number, number];
           const pad = Math.round(Math.max(w, h) * 0.22);
-          return `<article id="p${r.id}"><b>${escape(r.proposed ?? "待释")}</b> · ${r.id}
+          return `<article id="p${r.id.replaceAll(" ", "_")}"><b>${escape(r.proposed ?? "待释")}</b> · ${r.id}
    <svg viewBox="${x - pad} ${y - pad} ${w + pad * 2} ${h + pad * 2}">
    <image href="${scan.id}.jpg" width="${scan.width}" height="${scan.height}"/>
    <rect x="${x}" y="${y}" width="${w}" height="${h}" stroke="#ad311e" stroke-width="1" fill="none"/></svg>
