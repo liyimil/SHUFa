@@ -1091,6 +1091,29 @@ async function exerciseCatalog() {
   await control("放大对照原帖");
   await control("关闭大图");
   capture("catalog-offline-fallback");
+  for (const cached of [false, true]) {
+    restart();
+    tap(await control("碑帖"));
+    tap(await control(cached ? "查看本地缓存" : "联网下载 · 517 KB", true));
+    await control("高清原帖 · 拖动看帖，双指缩放");
+    await checkInk(
+      cached ? "catalog-cache-reopen" : "catalog-download",
+      await control("整帖画布"),
+    );
+    tap(await control("关闭"));
+  }
+  tap(await control("我的"));
+  await control("高清原帖缓存 · 517 KB", true);
+  capture("catalog-cache-size");
+  tap(await control("清理原帖缓存", true));
+  tap(await control("清理"));
+  await control("高清原帖缓存 · 0 B", true);
+  assert.ok(!screen().some((row) => row["content-desc"] === "清理原帖缓存"));
+  capture("catalog-cache-clear");
+  tap(await control("碑帖"));
+  tap(await control("查看本地缓存", true));
+  await control("本机没有可用缓存，可联网下载。", true);
+  capture("catalog-cache-miss");
 }
 try {
   if (catalogFixture) await exerciseCatalog();

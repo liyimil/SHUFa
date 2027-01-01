@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { createServer } from "node:https";
 import { createServer as localServer } from "node:http";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -15,6 +16,43 @@ if (mode !== "check") {
   assert.equal(process.env.GITHUB_ACTIONS, "true");
   assert.equal(process.env.PREVIEW_RUNNER, "github-hosted");
   assert.equal(process.env.EXPO_PUBLIC_CATALOG_URL, base);
+}
+const print = readFileSync("apps/mobile/assets/wen.jpg");
+const printPath = "/0000.1/0000.1_print.jpg";
+// Only the disposable emulator checkout receives this synthetic accession.
+const fixture = {
+  accession: "0000.1",
+  bytes: print.length,
+  sha256: createHash("sha256").update(print).digest("hex"),
+  review: "approved",
+  license: "CC0",
+  width: 1009,
+  height: 3400,
+  title: "缓存联调样本",
+  credit: "文徵明 · 1998.169 · 仅供模拟器验证",
+};
+const overrides = [
+  [
+    "scan-storage.ts",
+    "const editions: readonly Edition[] = [];",
+    "const editions: readonly Edition[] = [" + JSON.stringify(fixture) + "];",
+  ],
+  [
+    "scan-cache.ts",
+    "https://openaccess-cdn.clevelandart.org/",
+    new URL("/", base).href,
+  ],
+];
+if (mode === "prepare" || mode === "check") {
+  assert.equal(Math.ceil(print.length / 1024), 517);
+  for (const [name, literal, replacement] of overrides) {
+    const path = "apps/mobile/src/" + name;
+    const source = readFileSync(path, "utf8");
+    assert.equal(source.split(literal).length, 2);
+    if (mode === "prepare") {
+      writeFileSync(path, source.replace(literal, replacement));
+    }
+  }
 }
 if (mode === "prepare") {
   const file = root + "AndroidManifest.xml";
@@ -92,6 +130,15 @@ server.on("request", async (req, res) => {
   for await (const chunk of req) assert.equal(chunk.length, 0);
   requests.push(req.url);
   console.log("Anonymous GET", req.url);
+  if (req.url === printPath) {
+    res.writeHead(200, {
+      "Content-Type": "image/jpeg",
+      "Content-Length": print.length,
+      "Cache-Control": "public, max-age=0",
+    });
+    res.end(print);
+    return;
+  }
   if (req.url === second && ++rightLoads === 2) {
     res.writeHead(410, { "Cache-Control": "no-store" });
     res.end();
@@ -140,6 +187,8 @@ try {
     await once(server, "request");
     assert.equal((await get(query)).status, 503);
     assert.equal((await slow).status, 200);
+    const scan = await get(printPath);
+    assert.deepEqual(Buffer.from(await scan.arrayBuffer()), print);
   } else {
     const child = spawn(
       process.execPath,
@@ -159,9 +208,10 @@ try {
     second,
     query,
     query,
+    printPath,
   ]);
   console.log(
-    "PASS: single, pair, withdrawal, delayed result and unavailable retry",
+    "PASS: single, pair, withdrawal, delayed result, unavailable retry and one print download",
   );
 } finally {
   server.close();

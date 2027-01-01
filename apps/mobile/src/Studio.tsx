@@ -1407,6 +1407,12 @@ export default function Studio() {
             })}
           </>
         )}
+        {gallery &&
+          publicCatalog !== "" &&
+          !filter.author &&
+          !filter.period &&
+          !filter.style &&
+          !filter.originalsOnly && <ScanDownloads />}
         {!!visibleOnline.length && (
           <>
             {heading("释文索引 · 原图需联网")}
@@ -1454,12 +1460,6 @@ export default function Studio() {
             }
           />
         )}
-        {gallery &&
-          publicCatalog !== "" &&
-          !filter.author &&
-          !filter.period &&
-          !filter.style &&
-          !filter.originalsOnly && <ScanDownloads />}
       </>
     ) : page === "习字" ? (
       <>
