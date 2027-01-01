@@ -36,7 +36,6 @@ import {
   photoName,
   stagedPhotoAction,
   removeStudyPhoto,
-  previousPhoto,
   type Entry,
   fonts,
   lessons,
@@ -58,7 +57,8 @@ import { OnlineLookup, publicCatalog } from "./OnlineLookup";
 import { PracticeCalendar } from "./PracticeCalendar";
 import { addToList, editList, listPosition, practiceAt } from "./practice-list";
 import {
-  localDay,
+  historyView,
+  type HistoryView,
   recommendPractice,
   toggleReview,
   withoutEntry,
@@ -536,8 +536,19 @@ export default function Studio() {
   }
   const grid = book.grid ?? grids[0];
   const [notice, setNotice] = useState("");
-  const [profile, setProfile] = useState<"all" | "photos" | "calendar">("all");
+  const [profile, setProfile] = useState<HistoryView>("all");
+  const [historyQuery, setHistoryQuery] = useState("");
+  const [historyLimit, setHistoryLimit] = useState(12);
+  function selectProfile(next: HistoryView) {
+    setProfile(next);
+    setHistoryQuery("");
+    setHistoryLimit(12);
+  }
   const [selectedDay, setSelectedDay] = useState(() => new Date());
+  const records = useMemo(
+    () => historyView(book.history, profile, selectedDay, historyQuery),
+    [book.history, profile, selectedDay, historyQuery],
+  );
   const photosOnly = profile === "photos";
   const [date, setDate] = useState(() => new Date());
   useEffect(() => {
@@ -685,7 +696,11 @@ export default function Studio() {
     }
   }
   function removeEntry(item: Entry) {
-    const commit = () => save(withoutEntry(book, item));
+    const commit = () => {
+      const saved = save(withoutEntry(book, item));
+      if (saved && records.total === 1) setHistoryQuery("");
+      return saved;
+    };
     if (item.photo) {
       try {
         const image = photoFile(item.photo);
@@ -1612,18 +1627,18 @@ export default function Studio() {
           <Button
             label="全部记录"
             soft={profile !== "all"}
-            press={() => setProfile("all")}
+            press={() => selectProfile("all")}
           />
           <Button
             label="我的作品"
             soft={!photosOnly}
-            press={() => setProfile("photos")}
+            press={() => selectProfile("photos")}
           />
           <Button
             label="练习日历"
             soft={profile !== "calendar"}
             press={() => {
-              setProfile("calendar");
+              selectProfile("calendar");
               setSelectedDay(new Date());
             }}
           />
@@ -1633,7 +1648,10 @@ export default function Studio() {
             history={book.history}
             today={date}
             selected={selectedDay}
-            choose={setSelectedDay}
+            choose={(day) => {
+              setSelectedDay(day);
+              selectProfile("calendar");
+            }}
           />
         )}
         {profile === "all" && (
@@ -1659,66 +1677,110 @@ export default function Studio() {
             )}
           </>
         )}
-        {photosOnly && !book.history.some((row) => row.photo) && (
+        {photosOnly && !records.total && (
           <Text style={s.body}>
             选好范字，在「习字 → 拍字对比」裁切后，点保存即可在这里复盘。
           </Text>
         )}
-        {book.history.map((item, i) => {
-          if (photosOnly && !item.photo) return null;
-          if (
-            profile === "calendar" &&
-            localDay(new Date(item.at)) !== localDay(selectedDay)
-          )
-            return null;
-          const previous = previousPhoto(book.history, i);
-          const marked = book.reviewIds?.includes(sourceId(item));
-          return (
-            <View key={item.photo ?? item.at + ":" + i} style={s.card}>
-              <RecordHeading sample={item} at={item.at} />
-              {item.photo && (
-                <View style={s.row}>
-                  {previous && (
-                    <Photo
-                      key={previous.photo}
-                      item={previous}
-                      label="上一次"
-                    />
-                  )}
-                  <Photo item={item} label="本次作品" />
-                </View>
+        {(records.total > 1 || (!!historyQuery && records.total > 0)) && (
+          <>
+            <View style={s.row}>
+              <TextInput
+                accessibilityLabel="按字筛选练习记录"
+                placeholder="按字回看，可输入多个字"
+                placeholderTextColor="#796e62"
+                style={s.input}
+                value={historyQuery}
+                onChangeText={(text) => {
+                  setHistoryLimit(12);
+                  setHistoryQuery(text);
+                }}
+                returnKeyType="done"
+              />
+              {!!historyQuery && (
+                <Button
+                  soft
+                  label="清除筛选"
+                  press={() => {
+                    Keyboard.dismiss();
+                    setHistoryQuery("");
+                    setHistoryLimit(12);
+                  }}
+                />
               )}
-              <View style={s.row}>
-                {item.photo && <Review item={item} previous={previous} />}
-                <Button label="再练" press={() => start(item)} />
-                <Button
-                  soft
-                  label={marked ? "取消重点复习" : "标为重点复习"}
-                  press={() => save(toggleReview(book, item))}
-                />
-                <Button
-                  soft
-                  label="删除记录"
-                  press={() =>
-                    Alert.alert(
-                      "删除这次练习？",
-                      item.photo
-                        ? "同时删除这份本机作品，保留独立草稿和相册原图。"
-                        : "不会删除收藏。",
-                      [
-                        { text: "取消" },
-                        {
-                          text: "删除",
-                          onPress: () => removeEntry(item),
-                        },
-                      ],
-                    )
-                  }
-                />
-              </View>
             </View>
-          );
-        })}
+            {!!historyQuery.trim() && (
+              <Text accessibilityLiveRegion="polite" style={s.body}>
+                {records.invalid
+                  ? "请输入汉字。"
+                  : records.rows.length
+                    ? "匹配记录 · " + records.rows.length
+                    : "当前范围没有这些字的记录。"}
+              </Text>
+            )}
+          </>
+        )}
+        {records.rows
+          .slice(0, historyLimit)
+          .map(({ item, previous, index: i }) => {
+            const marked = book.reviewIds?.includes(sourceId(item));
+            return (
+              <View key={item.photo ?? item.at + ":" + i} style={s.card}>
+                <RecordHeading sample={item} at={item.at} />
+                {item.photo && (
+                  <View style={s.row}>
+                    {previous && (
+                      <Photo
+                        key={previous.photo}
+                        item={previous}
+                        label="上一次"
+                      />
+                    )}
+                    <Photo item={item} label="本次作品" />
+                  </View>
+                )}
+                <View style={s.row}>
+                  {item.photo && <Review item={item} previous={previous} />}
+                  <Button label="再练" press={() => start(item)} />
+                  <Button
+                    soft
+                    label={marked ? "取消重点复习" : "标为重点复习"}
+                    press={() => save(toggleReview(book, item))}
+                  />
+                  <Button
+                    soft
+                    label="删除记录"
+                    press={() =>
+                      Alert.alert(
+                        "删除这次练习？",
+                        item.photo
+                          ? "同时删除这份本机作品，保留独立草稿和相册原图。"
+                          : "不会删除收藏。",
+                        [
+                          { text: "取消" },
+                          {
+                            text: "删除",
+                            onPress: () => removeEntry(item),
+                          },
+                        ],
+                      )
+                    }
+                  />
+                </View>
+              </View>
+            );
+          })}
+        {records.rows.length > historyLimit && (
+          <Button
+            soft
+            label={
+              "查看更多记录 · 还有 " +
+              (records.rows.length - historyLimit) +
+              " 条"
+            }
+            press={() => setHistoryLimit((n) => n + 12)}
+          />
+        )}
         <Button soft label="字体来源与许可" press={() => go("字体许可")} />
         <ScanStorage />
         {process.env.EXPO_PUBLIC_ANDROID_PREVIEW_NUMBER && (

@@ -1,6 +1,7 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  historyView,
   localDay,
   monthSummary,
   recommendPractice,
@@ -15,6 +16,56 @@ const a = { ...wen, at: new Date(2024, 1, 29, 23, 59).getTime() };
 const b = { ...song, at: new Date(2024, 1, 29, 8).getTime() };
 const c = { ...wen, at: new Date(2024, 2, 1).getTime() };
 const history: Entry[] = [a, b, c];
+
+it("finds older photos across months, calligraphers and batches, then relinks on deletion", () => {
+  const newest = { ...c, photo: "new.jpg" };
+  const old = { ...b, photo: "old.jpg" };
+  const oldest = { ...a, photo: "oldest.jpg" };
+  const entries: Entry[] = [
+    newest,
+    ...Array.from({ length: 20 }, () => ({ ...a })),
+    { ...a, char: "山", face: 0, photo: "mountain.jpg" },
+    old,
+    oldest,
+  ];
+  const today = new Date(c.at);
+  const result = historyView(entries, "calendar", today, "水");
+  assert.equal(result.total, 1);
+  assert.equal(result.rows[0]?.item, newest);
+  assert.equal(result.rows[0]?.previous, old);
+  const album = historyView(entries, "photos", today, "水");
+  assert.equal(album.total, 4);
+  assert.deepEqual(
+    album.rows.map((r) => r.index),
+    [0, 22, 23],
+  );
+  const next = withoutEntry(
+    { saved: [], history: entries },
+    album.rows[1]!.item,
+  );
+  assert.equal(
+    historyView(next.history, "photos", today, "").rows[0]?.previous,
+    oldest,
+  );
+  assert.equal(entries.length, 24);
+});
+
+it("matches any typed Han character once, preserving notebook order and counts", () => {
+  const date = new Date(c.at);
+  const entries: Entry[] = [c, { ...a, char: "山", face: 0 }, b];
+  const read = (query: string) => historyView(entries, "all", date, query);
+  assert.deepEqual(
+    read(" 山，水山 ").rows.map((r) => r.item),
+    entries,
+  );
+  assert.equal(read(" 水 ").rows.length, 2);
+  assert.equal(read("字").rows.length, 0);
+  assert.equal(read("字").total, 3);
+  assert.equal(read("123").invalid, true);
+  assert.equal(read("123").rows.length, 0);
+  assert.equal(read("  ").rows.length, 3);
+  assert.equal(read("水").rows[0]?.previous, undefined);
+});
 
 it("counts local dates, distinct characters and attempts separately across leap day", () => {
   const feb = monthSummary(history, new Date(a.at));

@@ -393,7 +393,7 @@ async function checkMuseumReading(findThumbnail) {
   }
 }
 
-async function pasteFixture(rare = false) {
+async function pasteFixture(rare = false, history = false) {
   adb(
     "shell",
     "am",
@@ -414,7 +414,7 @@ async function pasteFixture(rare = false) {
   adb("shell", "input", "keyevent", "KEYCODE_PASTE");
   // Some UIAutomator versions replace surrogate pairs in the XML dump.
   if (!rare) await control("山，水 山 書");
-  tap(await control("查字"));
+  if (!history) tap(await control("查字"));
 }
 
 async function checkStudyNavigation() {
@@ -869,6 +869,12 @@ async function exerciseDraft() {
   restart();
   tap(await control("我的"));
   tap(await control("我的作品"));
+  await pasteFixture(true, true);
+  await control("当前范围没有这些字的记录。");
+  tap(await control("清除筛选"));
+  await pasteFixture(false, true);
+  await control("匹配记录 · 2");
+  tap(await control("清除筛选"));
   await control("本次作品：山", true);
   await control("上一次：山");
   capture("album");

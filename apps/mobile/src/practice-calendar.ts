@@ -1,5 +1,42 @@
 import { sourceId, type Entry, type Notebook } from "./study";
 
+export type HistoryView = "all" | "photos" | "calendar";
+
+// Link older photos before filtering: the previous work can be on another day
+// or outside the visible batch. Keep original objects for deletion by identity.
+export function historyView(
+  history: readonly Entry[],
+  view: HistoryView,
+  date: Date,
+  query: string,
+) {
+  const day = localDay(date);
+  const letters = new Set(
+    Array.from(query.normalize("NFC")).filter((c) =>
+      /^\p{Script=Han}$/u.test(c),
+    ),
+  );
+  const older = new Map<string, Entry>();
+  const rows: { item: Entry; previous: Entry | undefined; index: number }[] =
+    [];
+  let total = 0;
+  for (let index = history.length - 1; index >= 0; index--) {
+    const item = history[index]!;
+    const previous = item.photo ? older.get(item.char) : undefined;
+    if (item.photo) older.set(item.char, item);
+    if (view === "photos" && !item.photo) continue;
+    if (view === "calendar" && localDay(new Date(item.at)) !== day) continue;
+    total++;
+    if (!query.trim() || letters.has(item.char))
+      rows.push({ item, previous, index });
+  }
+  return {
+    total,
+    rows: rows.reverse(),
+    invalid: !!query.trim() && !letters.size,
+  };
+}
+
 // Use the device's civil day. UTC here is only an ordinal for day differences.
 export function localDay(date: Date) {
   return (

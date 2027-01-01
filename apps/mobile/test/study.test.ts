@@ -5,12 +5,12 @@ import {
   restore,
   same,
   lessons,
-  previousPhoto,
   photoName,
   stagedPhotoAction,
   removeStudyPhoto,
 } from "../src/study";
 import { coverage } from "../src/study-fonts";
+import { historyView } from "../src/practice-calendar";
 import {
   works,
   museumFaces,
@@ -137,11 +137,15 @@ it("pairs photos across styles only for the same character, skipping paper-only 
       ],
     }),
   );
-  assert.equal(previousPhoto(book.history, 0)?.photo, "old.webp");
-  assert.equal(previousPhoto(book.history, 1), undefined);
-  assert.equal(previousPhoto(book.history, 2), undefined);
+  const { rows } = historyView(book.history, "all", new Date(), "");
+  assert.equal(rows[0]?.previous?.photo, "old.webp");
+  assert.equal(rows[1]?.previous, undefined);
+  assert.equal(rows[2]?.previous, undefined);
   book.history.pop();
-  assert.equal(previousPhoto(book.history, 0), undefined);
+  assert.equal(
+    historyView(book.history, "all", new Date(), "").rows[0]?.previous,
+    undefined,
+  );
 });
 it("rejects shared image ownership and untrusted file locations", () => {
   assert.equal(photoName("abc_123-x.jpg"), "study-abc_123-x.jpg");
@@ -212,7 +216,8 @@ it("keeps preview 112 notebook identities, including both museum versions of 水
   const restored = restore(JSON.stringify(book));
   assert.deepEqual(restored, book);
   assert.deepEqual(restored.current, { char: "水", face: 4 });
-  const previous = previousPhoto(restored.history, 8);
+  const previous = historyView(restored.history, "all", new Date(), "").rows[8]
+    ?.previous;
   assert.ok(previous?.photo);
   assert.equal(previous.face, 4);
   assert.equal(photoName(previous.photo), "study-legacy_13.png");

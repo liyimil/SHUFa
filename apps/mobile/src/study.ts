@@ -56,14 +56,6 @@ export function photoName(id: string) {
   return "study-" + id;
 }
 
-export function previousPhoto(history: Entry[], index: number) {
-  const target = history[index];
-  if (!target?.photo) return;
-  return history
-    .slice(index + 1)
-    .find((row) => row.photo && row.char === target.char);
-}
-
 // Only files staged by a confirmed deletion can be recovered or purged.
 export function stagedPhotoAction(name: string, history: Entry[]) {
   const id = /^deleting-study-([a-zA-Z0-9_-]{1,200}\.(?:jpg|png|webp))$/.exec(
