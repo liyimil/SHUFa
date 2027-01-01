@@ -1,4 +1,23 @@
 import { it } from "node:test";
+it("preserves the blank opening of the second rubbing column", () => {
+  const positions = metColumns(64029, 3280, 5176);
+  assert.equal(positions.length, 97);
+  assert.equal(positions.find((p) => p.column === 2)?.row, 9);
+  assert.equal(positions.find((p) => p.column === 2)?.reading, "弟");
+  assert.equal(
+    positions.find((p) => p.column === 5 && p.row === 9)?.reading,
+    "封",
+  );
+});
+it("keeps letter positions tied to their own scan and retains unknown readings", () => {
+  const wang = metColumns(45812, 3757, 2848);
+  const shen = metColumns(45660, 3869, 2840);
+  assert.equal(wang.length, 55);
+  assert.equal(shen.length, 79);
+  assert.equal(wang.filter((c) => c.reading).length, 42);
+  assert.equal(shen.filter((c) => c.reading).length, 60);
+  assert.throws(() => metColumns(45660, 3757, 2848));
+});
 import { metColumns } from "../tools/met-columns";
 import { sources } from "../tools/review-sources";
 it("keeps attributed works out of named pairs and anchors spaced accessions", () => {

@@ -69,7 +69,14 @@ async function audit() {
     )
       throw Error("Scan mismatch: " + path);
     for (const box of metColumns(source.id, source.width, source.height))
-      cells.push({ ...box, accession: source.accession, review: "pending" });
+      cells.push({
+        ...box,
+        accession: source.accession,
+        review: "pending",
+        ...(source.id === 64029
+          ? { note: "现代拓片 · 核查磨损、格线及邻字" }
+          : {}),
+      });
     if (source.workId === "1992.166.2a–ff") {
       for (const box of shiCells(String(source.id), source.width))
         cells.push({ ...box, accession: source.accession, review: "pending" });
@@ -104,9 +111,25 @@ async function audit() {
   const readings = new Set(
     cells.flatMap((c) => ("reading" in c && c.reading ? [c.reading] : [])),
   );
+  const positioned = new Set(cells.map((c) => c.accession));
+  const scans = sources.filter((s) => positioned.has(s.accession));
+  const worksWithPositions = new Set(scans.map((s) => s.workId));
   console.log(
     JSON.stringify({
       checked: sources.length,
+      pendingWithPositions: {
+        works: worksWithPositions.size,
+        namedArtists: new Set(scans.map((s) => s.artist).filter(namedArtist))
+          .size,
+        scans: scans.length,
+        unpositionedWorks: [
+          ...new Set(
+            sources
+              .map((s) => s.workId)
+              .filter((id) => !worksWithPositions.has(id)),
+          ),
+        ],
+      },
       proposedDistinct: readings.size,
       possibleMatches: [
         ...new Set(
