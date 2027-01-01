@@ -6,6 +6,13 @@
 
 当前按[第三阶段 C1–C8](ANDROID_PHASE3.md)执行，[119 版 B1–B4 与 A1–A6](ANDROID_GOAL.md) 用作回归基线。先看[已核验 APK 与截图](ANDROID_PREVIEW.md)，再看[真机记录](ANDROID_DEVICE.md)。源码提交、GitHub 构建、已下载校验的包与手机实测是四件事；不得把新提交的功能写进旧包说明。不要把下方历史多端任务当作当前待办。
 
+### 第三阶段接手顺序
+
+1. 当前可复查的是[126 离线体验包与 39 张模拟器截图](ANDROID_PREVIEW_126.md)，开发机 `build/MoXi-Android-126.zip`。真机基线仍为 119。先检查本人草稿和签名；仅覆盖、不卸载、不清数据。项目内 ADB 可传 `-Sdk build/android-adb` 给 check-android-device.ps1。
+2. 126 后源码增加首次引导、窄屏大字模拟器检查、同字多个位置分别定位。核对 Actions 的 head SHA 后再归档，不要直接用最高版本号。移动端测试 `pnpm --filter @calligraphy/mobile test` 和 `pnpm --filter @calligraphy/mobile typecheck`。
+3. [内容复核](docs/phase3-collection.md)：批号 e6fbe552f5e0，29 图 790 处全部待审，原图及两份独立意见不要提交。需指定两位复核人，再按导入手册核对。APK 内置仍为 3 件 19 处，不能按候选数字宣传。
+4. 未提供可信服务地址。联网预览需另配 Actions 变量 ANDROID_CATALOG_URL 并手动启用 catalog；默认离线。验证服务契约、授权、缓存和隐私后再考虑上线。不要为解决测试自动部署、付费或启用用户上传。
+
 ### 第二轮如何使用旧成果
 
 - [原 PRD](AI辅助书法学习产品需求文档-PRD.md) 的「写一个字，找名家同字」保留在习字页。可通过本机识字或手动纠正，选原帖并排、叠加、再练；首页看帖和查字不用相机。沿用[技术选型](AI辅助书法学习产品-技术选型文档.md)的 React Native、Expo、TypeScript 和现有安卓打包流程，不另建客户端。
