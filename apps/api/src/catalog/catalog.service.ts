@@ -15,6 +15,7 @@ import type {
   PublishedGlyphDetail,
 } from "./catalog.types.js";
 
+import { isCatalogStyle } from "./catalog.types.js";
 const singleHanCharacterPattern = /^\p{Script=Han}$/u;
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -69,10 +70,10 @@ export class CatalogService {
       }
     }
     if (raw.scriptStyle !== undefined && raw.scriptStyle !== "") {
-      if (raw.scriptStyle !== "REGULAR") {
+      if (!isCatalogStyle(raw.scriptStyle)) {
         throw new BadRequestException({ code: "INVALID_CATALOG_FILTER" });
       }
-      filters.scriptStyle = "REGULAR";
+      filters.scriptStyle = raw.scriptStyle;
     }
     return filters;
   }

@@ -6,6 +6,7 @@ import type { CatalogRepository } from "./catalog.repository.js";
 import { hasCopyCredit } from "./copy-credit.js";
 import type {
   CatalogFacets,
+  CatalogStyle,
   CatalogFilters,
   CharacterGlyphResult,
   GlyphImage,
@@ -456,7 +457,7 @@ export class PrismaCatalogRepository implements CatalogRepository {
 
   private buildFacets(
     rows: Array<{
-      scriptStyle: "REGULAR";
+      scriptStyle: CatalogStyle;
       sourceAsset: {
         edition: {
           work: {
@@ -476,7 +477,7 @@ export class PrismaCatalogRepository implements CatalogRepository {
       string,
       { calligrapherId: string; id: string; title: string }
     >();
-    const scriptStyles = new Set<"REGULAR">();
+    const scriptStyles = new Set<CatalogStyle>();
     for (const row of rows) {
       const work = row.sourceAsset.edition.work;
       calligraphers.set(work.calligrapher.id, work.calligrapher);

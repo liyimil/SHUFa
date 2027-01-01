@@ -55,7 +55,14 @@ const rows = Array.from({ length: 6 }, (_, i) => {
   const id = "00000000-0000-4000-8000-00000000000" + i;
   return {
     id,
-    scriptStyle: "REGULAR",
+    scriptStyle: [
+      "REGULAR",
+      "RUNNING",
+      "CURSIVE",
+      "CLERICAL",
+      "SEAL",
+      "RUNNING",
+    ][i],
     contentStatus: "PUBLISHED",
     authenticityGrade: "A_ORIGINAL",
     imageQuality: 90,
@@ -158,9 +165,21 @@ try {
   const signal = AbortSignal.timeout(10000);
   const result = await readPublicCatalog(base, "水", signal, fetch);
   assert.equal(result.items.length, 6);
+  assert.deepEqual(
+    result.items.map((item) => item.style),
+    ["楷书", "行书", "草书", "隶书", "篆书", "行书"],
+  );
   const first = catalogPage(result.items, 0),
     last = catalogPage(result.items, 1);
   assert.equal(first.hasNext, true);
+  const running = catalogPage(result.items, 0, "行书");
+  assert.equal(running.choices.length, 5);
+  assert.equal(running.count, 2);
+  assert.equal(running.hasNext, false);
+  assert.deepEqual(
+    running.rows.map((row) => row.id),
+    [rows[1].id, rows[5].id],
+  );
   assert.equal(last.hasNext, false);
   assert.deepEqual(
     [...first.rows, ...last.rows].map((x) => x.id),

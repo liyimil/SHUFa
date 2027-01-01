@@ -981,11 +981,22 @@
           "isActive": {
             "type": "boolean"
           },
+          "scriptStyle": {
+            "enum": [
+              "REGULAR",
+              "RUNNING",
+              "CURSIVE",
+              "CLERICAL",
+              "SEAL"
+            ],
+            "type": "string"
+          },
           "title": {
             "type": "string"
           }
         },
         "required": [
+          "scriptStyle",
           "calligrapher",
           "description",
           "dynasty",
@@ -1292,7 +1303,11 @@
           "scriptStyles": {
             "items": {
               "enum": [
-                "REGULAR"
+                "REGULAR",
+                "RUNNING",
+                "CURSIVE",
+                "CLERICAL",
+                "SEAL"
               ],
               "type": "string"
             },
@@ -1320,7 +1335,11 @@
           },
           "scriptStyle": {
             "enum": [
-              "REGULAR"
+              "REGULAR",
+              "RUNNING",
+              "CURSIVE",
+              "CLERICAL",
+              "SEAL"
             ],
             "type": "string"
           },
@@ -1963,6 +1982,17 @@
           "dynasty": {
             "maxLength": 64,
             "minLength": 1,
+            "type": "string"
+          },
+          "scriptStyle": {
+            "description": "旧客户端省略时按楷书处理",
+            "enum": [
+              "REGULAR",
+              "RUNNING",
+              "CURSIVE",
+              "CLERICAL",
+              "SEAL"
+            ],
             "type": "string"
           },
           "title": {
@@ -2930,7 +2960,11 @@
           },
           "scriptStyle": {
             "enum": [
-              "REGULAR"
+              "REGULAR",
+              "RUNNING",
+              "CURSIVE",
+              "CLERICAL",
+              "SEAL"
             ],
             "type": "string"
           },
@@ -5800,7 +5834,11 @@
             "name": "scriptStyle",
             "schema": {
               "enum": [
-                "REGULAR"
+                "REGULAR",
+                "RUNNING",
+                "CURSIVE",
+                "CLERICAL",
+                "SEAL"
               ],
               "type": "string"
             }

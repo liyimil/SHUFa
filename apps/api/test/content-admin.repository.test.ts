@@ -144,7 +144,11 @@ describe("PrismaContentAdminRepository lifecycle", () => {
           Promise.resolve({
             edition: {
               isActive: true,
-              work: { calligrapher: { isActive: true }, isActive: true },
+              work: {
+                scriptStyle: "SEAL",
+                calligrapher: { isActive: true },
+                isActive: true,
+              },
             },
             height: 1200,
             mimeType: "image/jpeg",
@@ -208,7 +212,7 @@ describe("PrismaContentAdminRepository lifecycle", () => {
         imageQuality: 75,
         labelCandidates: ["𠮷", "吉"],
         observedCharacter: "𠮷",
-        scriptStyle: "REGULAR",
+        scriptStyle: "SEAL",
         sourceAssetId: "source-id",
         transcription: "永和九年",
       },
@@ -385,7 +389,11 @@ describe("PrismaContentAdminRepository lifecycle", () => {
             {
               edition: {
                 isActive: true,
-                work: { calligrapher: { isActive: true }, isActive: true },
+                work: {
+                  scriptStyle: "CLERICAL",
+                  calligrapher: { isActive: true },
+                  isActive: true,
+                },
               },
               height: 1200,
               id: "source-id",
@@ -411,6 +419,7 @@ describe("PrismaContentAdminRepository lifecycle", () => {
 
     assert.equal(transactionCount, 1);
     assert.equal(glyphCreateData.length, 1);
+    assert.equal(glyphCreateData[0]?.scriptStyle, "CLERICAL");
     assert.equal(glyphCreateData[0]?.contentStatus, "PROCESSING");
     assert.notEqual(glyphCreateData[0]?.contentStatus, "PUBLISHED");
     assert.equal(glyphCreateData[0]?.id, "target-glyph-id");

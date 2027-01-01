@@ -92,6 +92,13 @@ function GlyphLabels({ glyph }: { glyph?: AdminGlyph }) {
 }
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
+const workStyles: Record<AdminWork["scriptStyle"], string> = {
+  REGULAR: "楷书",
+  RUNNING: "行书",
+  CURSIVE: "草书",
+  CLERICAL: "隶书",
+  SEAL: "篆书",
+};
 
 type AnnotationTarget = {
   candidate: AdminSegmentationJob["candidates"][number];
@@ -1010,7 +1017,14 @@ export default function AdminHomePage() {
                 >
                   <label>
                     书家
-                    <input disabled value={item.calligrapher.name} />
+                    <input
+                      disabled
+                      value={
+                        item.calligrapher.name +
+                        " · " +
+                        (workStyles[item.scriptStyle] ?? "书体未标")
+                      }
+                    />
                   </label>
                   <label>
                     名称
@@ -1728,6 +1742,17 @@ export default function AdminHomePage() {
             <input name="title" required />
           </label>
           <label>
+            作品书体（单字和批量导入均继承）
+            <select name="scriptStyle" required>
+              <option value="">请选择</option>
+              {Object.entries(workStyles).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
             作品朝代
             <input name="dynasty" required />
           </label>
@@ -1753,7 +1778,8 @@ export default function AdminHomePage() {
                 .filter((item) => item.isActive && item.calligrapher.isActive)
                 .map((item) => (
                   <option key={item.id} value={item.id}>
-                    {item.calligrapher.name} · {item.title}
+                    {item.calligrapher.name} · {item.title} ·{" "}
+                    {workStyles[item.scriptStyle] ?? "书体未标"}
                   </option>
                 ))}
             </select>

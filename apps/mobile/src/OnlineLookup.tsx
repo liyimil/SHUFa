@@ -27,13 +27,15 @@ export function OnlineLookup({ char }: { char: string }) {
   const [error, setError] = useState("");
   const [photo, setPhoto] = useState<{ id: string; uri: string }>();
   const [page, setPage] = useState(0);
-  const current = catalogPage(result?.items ?? [], page);
+  const [style, setStyle] = useState("");
+  const current = catalogPage(result?.items ?? [], page, style);
   useEffect(() => () => request.cancel(), [request]);
   function clear() {
     request.cancel();
     setBusy(false);
     setPhoto(undefined);
     setResult(undefined);
+    setStyle("");
     setPage(0);
     setError("");
   }
@@ -83,7 +85,7 @@ export function OnlineLookup({ char }: { char: string }) {
             <Text style={styles.body}>在线目录暂无可展示的范字。</Text>
           ) : (
             <Text style={styles.title}>
-              在线楷书 · {result.items.length} 项
+              在线范字 · {style || "全部书体"} · {current.count} 项
               {current.total > 1
                 ? " · 第 " + (page + 1) + " / " + current.total + " 页"
                 : ""}
@@ -92,10 +94,42 @@ export function OnlineLookup({ char }: { char: string }) {
                 : ""}
             </Text>
           )}
+          {current.choices.length > 1 && !busy && (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              {["", ...current.choices].map((value) => (
+                <Pressable
+                  key={value || "all"}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: style === value }}
+                  onPress={() => {
+                    setPage(0);
+                    setPhoto(undefined);
+                    setError("");
+                    setStyle(value);
+                  }}
+                  style={[
+                    styles.action,
+                    {
+                      backgroundColor: value === style ? "#203e36" : "#eee7da",
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.title,
+                      { color: value === style ? "#fffdf8" : "#203e36" },
+                    ]}
+                  >
+                    {value || "全部"}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
           {current.rows.map((item) => (
             <View key={item.id} style={{ gap: 6 }}>
               <Text style={styles.title}>
-                {item.author} · {item.work}
+                {item.author} · {item.work} · {item.style}
               </Text>
               <Text style={styles.body}>
                 {[

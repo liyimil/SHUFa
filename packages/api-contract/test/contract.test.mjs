@@ -126,7 +126,13 @@ describe("generated OpenAPI contract", () => {
     );
     assert.equal(parameters.character.schema.type, "string");
     assert.equal(parameters.calligrapherId.schema.format, "uuid");
-    assert.deepEqual(parameters.scriptStyle.schema.enum, ["REGULAR"]);
+    assert.deepEqual(parameters.scriptStyle.schema.enum, [
+      "REGULAR",
+      "RUNNING",
+      "CURSIVE",
+      "CLERICAL",
+      "SEAL",
+    ]);
   });
 
   it("types authenticated upload, analysis, and privacy request bodies", () => {

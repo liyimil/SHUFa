@@ -62,7 +62,9 @@
 
 安卓接入：[缓存目录](apps/mobile/src/scan-storage.ts) 使用 Paths.cache/museum-prints-v1，按摘要命名，与 Paths.document 个人作品及笔记隔离。[下载与管理](apps/mobile/src/ScanDownloads.tsx) 在「我的」显示缓存容量，有缓存时确认清理；联网目录版「碑帖」未筛选时列出获准增量原图。editions 当前为空，不向用户展示待审清单或提供重复下载。待验证真机 Expo 流式响应、非空缓存、异常中断与系统回收；模拟器新增空缓存检查。Metro 导出成功，@noble/hashes 的 crypto.js 有文件解析回退警告，需在 APK 检查运行时。
 
-首轮开发：新增 [只读目录请求](apps/mobile/src/public-catalog.ts) 和 [在线结果面板](apps/mobile/src/OnlineLookup.tsx)，沿用 fetchCatalog 与 CatalogRequest。用户点查询才发单字 GET，点加载才请求对应范字图片，关闭、换字或超时取消请求。以服务端 canonicalCharacter 标出关联字，分开展示原作、拓本与现代临本。现有接口仅支持 REGULAR，按每页 5 条在客户端分页；非服务端分页。现有 GlyphImageController 明确返回 private, no-store，不作为持久离线资源。
+首轮开发：新增 [只读目录请求](apps/mobile/src/public-catalog.ts) 和 [在线结果面板](apps/mobile/src/OnlineLookup.tsx)，沿用 fetchCatalog 与 CatalogRequest。用户点查询才发单字 GET，点加载才请求对应范字图片，关闭、换字或超时取消请求。以服务端 canonicalCharacter 标出关联字，分开展示原作、拓本与现代临本。129 版接口仅支持 REGULAR，按每页 5 条在客户端分页；非服务端分页。现有 GlyphImageController 明确返回 private, no-store，不作为持久离线资源。
+
+129 后源码：作品新增书体字段选择，单字及批量导入从原帖继承，公开目录支持楷行草隶篆。安卓端按返回书体本地筛选后分页，不增加查询次数。已用混合书体测试数据联调，尚无五体正式内容；上线前需执行 [026 增量迁移](apps/api/prisma/migrations/202607180026_catalog_script_styles/migration.sql)，核对旧客户端兼容后再发布非楷书记录。
 
 配置与验证：只读构建使用 EXPO_PUBLIC_CATALOG_URL（可信 HTTPS 地址，以 /api/v1 结尾），不能同时提供 EXPO_PUBLIC_API_BASE_URL 或 ANDROID_OFFLINE_PREVIEW=1；须隔离已有开发 .env，避免启用旧上传流程。PR 与默认构建仍为离线版。测试已核对请求参数、目录与字图分开加载、拒绝跨来源与错误响应、构建权限配置。未核实真实线上端点，本机检查时 3001 无监听，未部署服务。待补真实 HTTPS 请求证据、支持授权离线下载的资源、联网 APK 权限与安装验证。
 

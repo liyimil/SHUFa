@@ -1,4 +1,4 @@
-import { fetchCatalog, type CatalogGlyph } from "./api";
+import { fetchCatalog, type CatalogGlyph, type CatalogStyle } from "./api";
 import { fromByteArray } from "base64-js";
 
 // This endpoint is supplied by the build, never by a search result.
@@ -26,6 +26,13 @@ function request(signal: AbortSignal) {
     headers: { "Cache-Control": "no-store" },
   } as const;
 }
+const styles: Record<CatalogStyle, string> = {
+  REGULAR: "楷书",
+  RUNNING: "行书",
+  CURSIVE: "草书",
+  CLERICAL: "隶书",
+  SEAL: "篆书",
+};
 const grades = {
   A_ORIGINAL: "原作",
   B_RUBBING_OR_AUTHORIZED_EDITION: "拓本或授权版本",
@@ -47,12 +54,14 @@ function caption(value: unknown) {
 function publicItem(base: string, row: CatalogGlyph) {
   if (
     !Object.prototype.hasOwnProperty.call(grades, row.authenticityGrade) ||
-    row.scriptStyle !== "REGULAR"
+    typeof row.scriptStyle !== "string" ||
+    !Object.prototype.hasOwnProperty.call(styles, row.scriptStyle)
   )
     throw Error("Unsupported edition");
   return {
     id: row.id,
     grade: grades[row.authenticityGrade],
+    style: styles[row.scriptStyle],
     author: caption(row.calligrapher.name),
     work: caption(row.work.title),
     edition: caption(row.edition.name),
@@ -65,12 +74,16 @@ function publicItem(base: string, row: CatalogGlyph) {
   };
 }
 export type PublicItem = ReturnType<typeof publicItem>;
-export function catalogPage(items: PublicItem[], page: number) {
+export function catalogPage(items: PublicItem[], page: number, style = "") {
+  const choices = [...new Set(items.map((item) => item.style))];
+  const filtered = style ? items.filter((item) => item.style === style) : items;
   const start = page * 5;
   return {
-    rows: items.slice(start, start + 5),
-    hasNext: start + 5 < items.length,
-    total: Math.ceil(items.length / 5),
+    choices,
+    count: filtered.length,
+    rows: filtered.slice(start, start + 5),
+    hasNext: start + 5 < filtered.length,
+    total: Math.ceil(filtered.length / 5),
   };
 }
 export async function readPublicCatalog(

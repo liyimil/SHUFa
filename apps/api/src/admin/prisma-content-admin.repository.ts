@@ -288,6 +288,7 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
               isActive: true,
               work: {
                 select: {
+                  scriptStyle: true,
                   calligrapher: { select: { isActive: true } },
                   isActive: true,
                 },
@@ -383,7 +384,8 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
           imageQuality: input.imageQuality,
           labelCandidates: input.labelCandidates,
           observedCharacter: input.observedCharacter,
-          scriptStyle: "REGULAR" as const,
+          scriptStyle: sourcesById.get(input.sourceAssetId)!.edition.work
+            .scriptStyle,
           sourceAssetId: input.sourceAssetId,
           transcription: input.transcription,
         })),
@@ -484,6 +486,7 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
     return this.prisma.work.findMany({
       orderBy: [{ dynasty: "asc" }, { title: "asc" }],
       select: {
+        scriptStyle: true,
         calligrapher: { select: { id: true, isActive: true, name: true } },
         description: true,
         dynasty: true,
@@ -1090,6 +1093,7 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
               isActive: true,
               work: {
                 select: {
+                  scriptStyle: true,
                   calligrapher: { select: { isActive: true } },
                   isActive: true,
                 },
@@ -1155,7 +1159,7 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
           imageQuality: input.imageQuality,
           labelCandidates: input.labelCandidates,
           observedCharacter: input.observedCharacter,
-          scriptStyle: "REGULAR",
+          scriptStyle: source.edition.work.scriptStyle,
           sourceAssetId: input.sourceAssetId,
           transcription: input.transcription,
         },
@@ -1757,6 +1761,7 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
       const before = await transaction.work.findUnique({
         where: { id },
         select: {
+          scriptStyle: true,
           calligrapher: { select: { id: true, isActive: true, name: true } },
           description: true,
           dynasty: true,
@@ -1784,6 +1789,7 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
         data: input,
         where: { id },
         select: {
+          scriptStyle: true,
           calligrapher: { select: { id: true, isActive: true, name: true } },
           description: true,
           dynasty: true,
@@ -1983,8 +1989,16 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
       });
       if (!calligrapher) return null;
       const created = await transaction.work.create({
-        data: { ...input, scriptStyle: "REGULAR" },
-        select: { id: true },
+        data: input,
+        select: {
+          id: true,
+          scriptStyle: true,
+          description: true,
+          dynasty: true,
+          title: true,
+          isActive: true,
+          calligrapher: { select: { id: true, isActive: true, name: true } },
+        },
       });
       await transaction.contentAudit.create({
         data: {

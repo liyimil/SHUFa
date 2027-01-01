@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import sharp from "sharp";
+import { isCatalogStyle } from "../catalog/catalog.types.js";
 
 import {
   BadRequestException,
@@ -1360,7 +1361,15 @@ export class ContentAdminService {
   }
 
   async createWork(actorKey: string, raw: Record<string, unknown>) {
+    const scriptStyle =
+      raw.scriptStyle === undefined ? "REGULAR" : raw.scriptStyle;
+    if (!isCatalogStyle(scriptStyle))
+      throw new BadRequestException({
+        code: "INVALID_SCRIPT_STYLE",
+        message: "请选择楷、行、草、隶、篆中的一种书体。",
+      });
     const created = await this.repository.createWork(actorKey, {
+      scriptStyle,
       calligrapherId: requiredUuid(raw.calligrapherId, "书家"),
       description: optionalText(raw.description, 10_000),
       dynasty: requiredText(raw.dynasty, "作品朝代", 64),

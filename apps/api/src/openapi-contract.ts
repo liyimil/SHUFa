@@ -1,4 +1,5 @@
 import type { OpenAPIObject } from "@nestjs/swagger";
+import { catalogStyles } from "./catalog/catalog.types.js";
 
 import {
   adminContractSchemas,
@@ -138,7 +139,7 @@ const schemas: Record<string, SchemaObject> = {
   CatalogFilters: {
     properties: {
       calligrapherId: { format: "uuid", type: "string" },
-      scriptStyle: { enum: ["REGULAR"], type: "string" },
+      scriptStyle: { enum: [...catalogStyles], type: "string" },
       workId: { format: "uuid", type: "string" },
     },
     type: "object",
@@ -164,7 +165,7 @@ const schemas: Record<string, SchemaObject> = {
         type: "array",
       },
       scriptStyles: {
-        items: { enum: ["REGULAR"], type: "string" },
+        items: { enum: [...catalogStyles], type: "string" },
         type: "array",
       },
       works: {
@@ -454,7 +455,7 @@ const schemas: Record<string, SchemaObject> = {
       },
       imageQuality: { type: "number" },
       rights: { $ref: "#/components/schemas/PublishedRights" },
-      scriptStyle: { enum: ["REGULAR"], type: "string" },
+      scriptStyle: { enum: [...catalogStyles], type: "string" },
       work: { $ref: "#/components/schemas/PublishedWork" },
     },
     required: [
@@ -1277,7 +1278,7 @@ export function enhanceOpenApiDocument(document: OpenAPIObject): OpenAPIObject {
     {
       in: "query",
       name: "scriptStyle",
-      schema: { enum: ["REGULAR"], type: "string" },
+      schema: { enum: [...catalogStyles], type: "string" },
     },
   ];
   setJsonResponse(catalog, 200, "CatalogGlyphResult", "已审核的公开范字结果。");

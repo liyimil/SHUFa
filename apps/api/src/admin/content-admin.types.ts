@@ -1,3 +1,5 @@
+import type { CatalogStyle } from "../catalog/catalog.types.js";
+
 export interface AdminCalligrapher {
   biography: string | null;
   dynasty: string;
@@ -7,6 +9,7 @@ export interface AdminCalligrapher {
 }
 
 export interface AdminWork {
+  scriptStyle: CatalogStyle;
   calligrapher: { id: string; isActive: boolean; name: string };
   dynasty: string;
   description: string | null;
@@ -293,6 +296,7 @@ export interface CreateCalligrapherInput {
 }
 
 export interface CreateWorkInput {
+  scriptStyle: CatalogStyle;
   calligrapherId: string;
   description: string | null;
   dynasty: string;

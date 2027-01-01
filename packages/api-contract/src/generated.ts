@@ -1461,6 +1461,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             isActive: boolean;
+            /** @enum {string} */
+            scriptStyle: "REGULAR" | "RUNNING" | "CURSIVE" | "CLERICAL" | "SEAL";
             title: string;
         };
         AdviceReview: {
@@ -1538,14 +1540,14 @@ export interface components {
         };
         CatalogFacets: {
             calligraphers: components["schemas"]["CalligrapherSummary"][];
-            scriptStyles: "REGULAR"[];
+            scriptStyles: ("REGULAR" | "RUNNING" | "CURSIVE" | "CLERICAL" | "SEAL")[];
             works: components["schemas"]["WorkSummary"][];
         };
         CatalogFilters: {
             /** Format: uuid */
             calligrapherId?: string;
             /** @enum {string} */
-            scriptStyle?: "REGULAR";
+            scriptStyle?: "REGULAR" | "RUNNING" | "CURSIVE" | "CLERICAL" | "SEAL";
             /** Format: uuid */
             workId?: string;
         };
@@ -1721,6 +1723,11 @@ export interface components {
             calligrapherId: string;
             description?: string | null;
             dynasty: string;
+            /**
+             * @description 旧客户端省略时按楷书处理
+             * @enum {string}
+             */
+            scriptStyle?: "REGULAR" | "RUNNING" | "CURSIVE" | "CLERICAL" | "SEAL";
             title: string;
         };
         CsvDocument: string;
@@ -1991,7 +1998,7 @@ export interface components {
             imageQuality: number;
             rights: components["schemas"]["PublishedRights"];
             /** @enum {string} */
-            scriptStyle: "REGULAR";
+            scriptStyle: "REGULAR" | "RUNNING" | "CURSIVE" | "CLERICAL" | "SEAL";
             work: components["schemas"]["PublishedWork"];
         };
         PublishedRights: {
@@ -3286,7 +3293,7 @@ export interface operations {
         parameters: {
             query?: {
                 calligrapherId?: string;
-                scriptStyle?: "REGULAR";
+                scriptStyle?: "REGULAR" | "RUNNING" | "CURSIVE" | "CLERICAL" | "SEAL";
                 workId?: string;
             };
             header?: never;

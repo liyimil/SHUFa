@@ -117,7 +117,9 @@ class MemoryContentAdminRepository implements ContentAdminRepository {
     return Promise.resolve(this.sourceUploadResult);
   }
 
-  createWork() {
+  createdStyle?: string;
+  createWork(_actor: string, input: { scriptStyle: string }) {
+    this.createdStyle = input.scriptStyle;
     return Promise.resolve({ id: "work-id" });
   }
 
@@ -330,6 +332,29 @@ class MemoryContentQueue implements ContentProcessingQueue {
 }
 
 describe("ContentAdminService", () => {
+  it("preserves a work's script, defaults only omitted legacy fields and rejects unknown styles", async () => {
+    const repository = new MemoryContentAdminRepository();
+    const service = new ContentAdminService(
+      repository,
+      objectStorage,
+      new MemoryContentQueue(),
+      new MemoryCatalogInvalidator(),
+    );
+    const work = {
+      calligrapherId: "3fe537fd-6601-43f0-a31d-781bd5bde945",
+      title: "测试帖",
+      dynasty: "清",
+    };
+    await service.createWork("editor", work);
+    assert.equal(repository.createdStyle, "REGULAR");
+    await service.createWork("editor", { ...work, scriptStyle: "RUNNING" });
+    assert.equal(repository.createdStyle, "RUNNING");
+    for (const scriptStyle of ["", null, "unknown", ["SEAL"]])
+      await assert.rejects(
+        service.createWork("editor", { ...work, scriptStyle }),
+        BadRequestException,
+      );
+  });
   it("normalizes required calligrapher fields", async () => {
     const service = new ContentAdminService(
       new MemoryContentAdminRepository(),

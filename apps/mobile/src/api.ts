@@ -1,4 +1,7 @@
 import { readApiClientError, type operations } from "@calligraphy/api-contract";
+import type { components } from "@calligraphy/api-contract";
+export type CatalogStyle =
+  components["schemas"]["PublishedGlyph"]["scriptStyle"];
 
 export { ApiClientError as ApiRequestError } from "@calligraphy/api-contract";
 
@@ -43,13 +46,13 @@ export interface CatalogGlyph {
     sourceName: string;
     sourceUrl: string | null;
   };
-  scriptStyle: "REGULAR";
+  scriptStyle: CatalogStyle;
   work: { id: string; title: string };
 }
 
 export interface CatalogFilters {
   calligrapherId?: string;
-  scriptStyle?: "REGULAR";
+  scriptStyle?: CatalogStyle;
   workId?: string;
 }
 
@@ -57,7 +60,7 @@ export interface CatalogResult {
   canonicalCharacter: string | null;
   facets: {
     calligraphers: Array<{ dynasty: string; id: string; name: string }>;
-    scriptStyles: Array<"REGULAR">;
+    scriptStyles: CatalogStyle[];
     works: Array<{ calligrapherId: string; id: string; title: string }>;
   };
   filters: CatalogFilters;

@@ -1,3 +1,4 @@
+import { catalogStyles } from "./catalog/catalog.types.js";
 type ContractSchema = Record<string, unknown>;
 
 const uuid = { format: "uuid", type: "string" };
@@ -72,6 +73,7 @@ const calligrapherProperties = {
 };
 
 const workProperties = {
+  scriptStyle: { type: "string", enum: [...catalogStyles] },
   calligrapher: object({
     id: uuid,
     isActive: { type: "boolean" },
@@ -166,6 +168,11 @@ export const adminContractSchemas: Record<string, ContractSchema> = {
   CreateWorkRequest: object(
     {
       calligrapherId: uuid,
+      scriptStyle: {
+        type: "string",
+        enum: [...catalogStyles],
+        description: "旧客户端省略时按楷书处理",
+      },
       description: nullableString,
       dynasty: { maxLength: 64, minLength: 1, type: "string" },
       title: { maxLength: 200, minLength: 1, type: "string" },
