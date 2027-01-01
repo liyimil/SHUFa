@@ -62,6 +62,8 @@
 
 ### C6 · 按需联网，离线可用
 
+[首轮 Android 35 联网模拟器](https://github.com/liyimil/SHUFa/actions/runs/53141810441)（5e60a28）通过。日志为 1 次查水和 3 次 WebP 匿名 GET。核对[结果](docs/android-catalog-1/draft-catalog-results.png)、[全屏单图](docs/android-catalog-1/draft-catalog-single.png)、[米字格放大](docs/android-catalog-1/draft-catalog-grid.png)、[双图](docs/android-catalog-1/draft-catalog-pair-left.png)、[同步放大](docs/android-catalog-1/draft-catalog-pair-zoom.png)与[出处](docs/android-catalog-1/draft-catalog-credits.png)。截图中的作品名和书体为模拟字段，不是馆藏依据；仅证明 Expo 在隔离的 HTTPS 下实际加载、显示和操作。未验证生产服务、真机或故障回退。
+
 联网故障回退（134 后源码）：加载图片不再隐藏前面各条的操作区，所选范字旁可以直接取消加载、查看错误。Android catalog check 第 2 轮起扩为八次 GET：首查、单图、正常双图、右图撤下的双图、慢查询取消、重查 503。检查不展示半组、迟到响应不覆盖错误，仍可打开内置「水」并排放大。开发机可用 `node scripts/android-catalog-fixture.mjs check` 验证模拟服务响应顺序（仅本地 HTTP 随机端口，不跑 App）；实际 Android HTTPS 测试以工作流日志与截图为准。
 
 [133 离线版](ANDROID_PREVIEW_133.md) 已通过 Android 35 回归、权限签名与截图打包检查。[CI 155](https://github.com/liyimil/SHUFa/actions/runs/53120148556) 通过 11 次匿名请求的 Node 联调。独立 Android catalog check 工作流在临时 x86_64 构建中只信任单次生成的证书，通过 adb reverse 连接 127.0.0.1:18443 的 HTTPS 测试服务。复用文徵明、宋理宗「水」局部，目录字段为模拟数据；预期一次查询及三次字图 GET。检查单图、双图可见笔画、放大、格线和署名，仅归档测试截图，不交付此包。与真实目录、真机及正式内容验收分开记录。
