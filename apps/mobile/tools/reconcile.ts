@@ -1,6 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
 import type { reviewSheet } from "./review-sheet";
-import { requiredGrade } from "./review-sources";
+import {
+  namedArtist,
+  pendingStyles,
+  requiredGrade,
+  sources,
+} from "./review-sources";
 
 type Batch = ReturnType<typeof reviewSheet>["records"];
 const fields = [
@@ -95,6 +100,89 @@ function read(batch: Batch, input: unknown) {
   }
   return { reviewer, result };
 }
+// Planning only. Agreement is not proof of provenance or permission to ship.
+function coverage(batch: Batch, aligned: string[], first: unknown) {
+  const selected = new Set(aligned);
+  const assessments = new Map(
+    (first as Record<string, string>[]).map((row) => [row.id, row]),
+  );
+  const byScan = new Map(sources.map((scan) => [scan.accession, scan]));
+  const scans = new Set<string>();
+  const works = new Map<string, number>();
+  const artists = new Set<string>();
+  const readings = new Map<string, Map<string, string[]>>();
+  const canonical = new Set<string>();
+  const variants: {
+    id: string;
+    observed: string;
+    canonical: string;
+    relation: string;
+  }[] = [];
+  const grades = new Map<string, number>();
+  const boxes = new Set<string>();
+  const duplicates: string[] = [];
+  const modernCopies: string[] = [];
+  for (const { id, accession, sha256, box } of batch) {
+    if (!selected.has(id)) continue;
+    const row = assessments.get(id)!;
+    const scan = byScan.get(accession)!;
+    const grade = row.authenticity_grade!;
+    if (grade === "C_MODERN_COPY") {
+      modernCopies.push(id);
+      continue;
+    }
+    const crop = sha256 + ":" + box.join(",");
+    if (boxes.has(crop)) {
+      duplicates.push(id);
+      continue;
+    }
+    boxes.add(crop);
+    grades.set(grade, (grades.get(grade) ?? 0) + 1);
+    scans.add(accession);
+    works.set(scan.workId, (works.get(scan.workId) ?? 0) + 1);
+    const observed = row.observed_character!;
+    const key = row.canonical_character!;
+    canonical.add(key);
+    if (observed !== key)
+      variants.push({
+        id,
+        observed,
+        canonical: key,
+        relation: row.variant_type!,
+      });
+    const group = readings.get(observed) ?? new Map<string, string[]>();
+    readings.set(observed, group);
+    if (!namedArtist(scan.artist)) continue;
+    artists.add(scan.artist);
+    const ids = group.get(scan.artist) ?? [];
+    ids.push(id);
+    group.set(scan.artist, ids);
+  }
+  const pairs = [...readings].filter(([, group]) => group.size >= 2);
+  return {
+    positions: boxes.size,
+    works: works.size,
+    namedArtists: artists.size,
+    observedDistinct: readings.size,
+    canonicalDistinct: canonical.size,
+    comparisonGroups: pairs.length,
+    shortfall: {
+      positions: Math.max(0, 500 - boxes.size),
+      works: Math.max(0, 20 - works.size),
+      namedArtists: Math.max(0, 10 - artists.size),
+      comparisonGroups: Math.max(0, 50 - pairs.length),
+    },
+    styles: pendingStyles(scans),
+    byGrade: Object.fromEntries(grades),
+    byWork: Object.fromEntries(works),
+    comparisons: Object.fromEntries(
+      pairs.map(([char, group]) => [char, Object.fromEntries(group)]),
+    ),
+    variants,
+    duplicates,
+    modernCopies,
+  };
+}
 export function reconcile(batch: Batch, first: unknown, second: unknown) {
   const a = read(batch, first),
     b = read(batch, second);
@@ -115,5 +203,12 @@ export function reconcile(batch: Batch, first: unknown, second: unknown) {
     else if (isDeepStrictEqual(x, y)) report.alignedForManualCheck.push(id);
     else report.disputed.push(id);
   }
-  return report;
+  return {
+    ...report,
+    alignedOnlyNotPublished: coverage(
+      batch,
+      report.alignedForManualCheck,
+      first,
+    ),
+  };
 }

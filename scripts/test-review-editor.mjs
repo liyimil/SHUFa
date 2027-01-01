@@ -23,10 +23,54 @@ try {
   await page.goto(pathToFileURL(base + ".edit.html").href);
   await page.waitForSelector("#accept:enabled");
   assert.equal(await page.inputValue("#observed_character"), "");
+  const payload = JSON.parse(await page.textContent("#data"));
+  const priority = new Set(payload.priority);
+  const selected = original.filter((r) => priority.has(r.id));
+  assert.equal(selected.length, priority.size);
+  assert.ok(priority.size >= Math.min(original.length, 600));
+  assert.equal(
+    new Set(selected.map((r) => r.accession)).size,
+    new Set(original.map((r) => r.accession)).size,
+  );
+  const groups = (rows) => {
+    const result = new Map();
+    for (const row of rows) {
+      const artist = payload.scans.find(
+        (s) => s.accession === row.accession,
+      ).artist;
+      if (
+        !row.proposed ||
+        !artist ||
+        artist === "佚名" ||
+        artist.startsWith("传")
+      )
+        continue;
+      const names = result.get(row.proposed) ?? new Set();
+      names.add(artist);
+      result.set(row.proposed, names);
+    }
+    return [...result.values()].filter((names) => names.size >= 2).length;
+  };
+  assert.equal(groups(selected), groups(original));
+  console.log(
+    "Priority:",
+    priority.size,
+    "positions,",
+    groups(selected),
+    "provisional comparison groups",
+  );
+  await page.click("#priority");
+  assert.equal(await page.getAttribute("#priority", "aria-pressed"), "true");
+  await page.click("#pending");
+  assert.ok((await page.innerText("#identity")).includes(selected[1].id));
+  await page.click("#priority");
+  await page.selectOption("#jump", "0");
   await page.fill("#reviewer", "fixture");
   await page.click("#reject");
   assert.match(await page.innerText("#message"), /退回原因/);
   await page.fill("#note", "test");
+  await page.click("#priority");
+  assert.equal(await page.getAttribute("#priority", "aria-pressed"), "false");
   await page.click("#next");
   assert.match(await page.innerText("#message"), /尚未记录/);
   await page.click("#reject");

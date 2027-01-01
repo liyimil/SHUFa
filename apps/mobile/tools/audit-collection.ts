@@ -190,7 +190,10 @@ async function audit() {
   );
   if (process.argv.includes("--positions")) console.log(JSON.stringify(cells));
   if (sheet) {
-    const { html, records, pairedReadings } = reviewSheet(cells, letters);
+    const { html, records, pairedReadings, priority } = reviewSheet(
+      cells,
+      letters,
+    );
     if (compare !== -1) {
       const files = process.argv.slice(
         compare + 1,
@@ -247,6 +250,7 @@ async function audit() {
     const payload = JSON.stringify({
       batch,
       records,
+      priority,
       scans: sources.map((scan) => ({
         id: scan.id,
         accession: scan.accession,

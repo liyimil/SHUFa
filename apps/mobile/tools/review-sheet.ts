@@ -139,5 +139,32 @@ export function reviewSheet(
  <h1>墨习 · ${records.length} 个待核字位</h1><p>编号为馆藏号 : 右起列 : 上起行。红框外保留相邻笔画。拟读不是定名。坐标为原图左、上、宽、高。</p>
  <h2>本批同字线索 · ${pairs.length} 组（待核）</h2><ul>${links}</ul>
  ${sections}</html>`;
-  return { html, records, pairedReadings: pairs.map(([char]) => char) };
+  // Keep the original sheet order and IDs. Only schedule work, never answers.
+  const priority = new Set<string>();
+  const queues = new Map<string, string[]>();
+  for (const row of records) {
+    const queue = queues.get(row.accession) ?? [];
+    queue.push(row.id);
+    queues.set(row.accession, queue);
+    if (row.flags.some((flag) => flag.startsWith("同字候选")))
+      priority.add(row.id);
+  }
+  for (const queue of queues.values()) priority.add(queue[0]!);
+  for (const [, authors] of pairs) {
+    for (const ids of [...authors.values()].slice(0, 2)) priority.add(ids[0]!);
+  }
+  // Leave room for rejects. Rotate across sheets rather than filling from page one.
+  const target = Math.min(600, records.length);
+  for (let i = 0; priority.size < target; i++) {
+    for (const queue of queues.values()) {
+      if (queue[i]) priority.add(queue[i]!);
+      if (priority.size >= target) break;
+    }
+  }
+  return {
+    html,
+    records,
+    priority: [...priority],
+    pairedReadings: pairs.map(([char]) => char),
+  };
 }

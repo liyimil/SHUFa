@@ -155,6 +155,75 @@ it("accounts for every position without publishing matches", () => {
     a.id,
   ]);
 });
+it("counts only agreed physical samples, grouping exact observed characters by named artist", () => {
+  const cells = [
+    "1999.174.1",
+    "1999.174.2",
+    "2001.42",
+    "2004.65",
+    "2019.420.16",
+    "1999.174.1",
+    "1992.166.2a–ff",
+  ].map((accession, i) => ({
+    accession,
+    column: 1,
+    row: i + 1,
+    left: 5,
+    top: 5,
+    width: 80,
+    height: 80,
+    reading: "永",
+  }));
+  const rows = reviewSheet(cells, new Map()).records;
+  const votes = (reviewer: string) =>
+    rows.map((row, i) => ({
+      ...a,
+      ...row,
+      reviewer,
+      reviewedAt: a.reviewedAt,
+      decision: "accept",
+      observed_character: i === 3 ? "書" : "书",
+      canonical_character: "书",
+      variant_type: i === 3 ? "TRADITIONAL" : null,
+      authenticity_grade:
+        requiredGrade(row.accession) ??
+        (i === 4 ? "C_MODERN_COPY" : "A_ORIGINAL"),
+      image_quality: 80,
+      beginner_weight: 60,
+    }));
+  const left = votes("A"),
+    right = votes("B");
+  const report = reconcile(rows, left, right.reverse()).alignedOnlyNotPublished;
+  assert.equal(report.positions, 5);
+  assert.equal(report.works, 4);
+  assert.equal(report.namedArtists, 3);
+  assert.equal(report.observedDistinct, 2);
+  assert.equal(report.canonicalDistinct, 1);
+  assert.equal(report.comparisonGroups, 1);
+  assert.deepEqual(report.comparisons, {
+    书: { 杨沂孙: [rows[0]!.id, rows[1]!.id], 铁保: [rows[2]!.id] },
+  });
+  assert.deepEqual(report.duplicates, [rows[5]!.id]);
+  assert.deepEqual(report.modernCopies, [rows[4]!.id]);
+  assert.equal(report.variants[0]?.relation, "TRADITIONAL");
+  assert.equal(report.byGrade.B_RUBBING_OR_AUTHORIZED_EDITION, 1);
+  assert.equal(report.styles.bySourceLabel["待核"], 1);
+  assert.deepEqual(report.shortfall, {
+    positions: 495,
+    works: 16,
+    namedArtists: 7,
+    comparisonGroups: 49,
+  });
+  left[2]!.image_quality = 79;
+  assert.equal(
+    reconcile(rows, left, right).alignedOnlyNotPublished.comparisonGroups,
+    0,
+  );
+  assert.equal(
+    reconcile(rows, rows, rows).alignedOnlyNotPublished.positions,
+    0,
+  );
+});
 it("rejects stale, forged, incomplete or malformed entries", () => {
   for (const patch of [
     { box: [0, 0, 1, 1] },
