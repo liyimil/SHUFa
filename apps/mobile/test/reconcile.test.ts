@@ -52,6 +52,7 @@ it("exports only an explicit matching manual selection in admin template order",
   assert.equal(row.transcription, transcription);
   assert.equal(row.observed_character, "山");
   assert.equal(row.source_asset_id, pick.source_asset_id);
+  assert.equal(row.source_sha256, a.sha256);
   assert.deepEqual(
     [row.bbox_x, row.bbox_y, row.bbox_width, row.bbox_height].map(Number),
     a.box,

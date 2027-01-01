@@ -245,89 +245,130 @@ describe("PrismaContentAdminRepository lifecycle", () => {
     ]);
   });
 
-  it("persists an invalid import report without writing glyph content", async () => {
-    let glyphMutationCount = 0;
-    let storedBatchData: Record<string, unknown> | null = null;
-    const transaction = {
-      contentAudit: { create: () => Promise.resolve({}) },
-      contentImportBatch: {
-        create: ({ data }: { data: Record<string, unknown> }) => {
-          storedBatchData = data;
-          const rows = (data.rows as { create: Array<Record<string, unknown>> })
-            .create;
-          return Promise.resolve({
-            actorKey: data.actorKey,
-            checksumSha256: data.checksumSha256,
-            committedAt: null,
-            createdAt: new Date("2026-07-18T00:00:00.000Z"),
-            fileName: data.fileName,
-            id: "batch-id",
-            invalidRows: data.invalidRows,
-            rows,
-            status: data.status,
-            totalRows: data.totalRows,
-            validRows: data.validRows,
-          });
-        },
-      },
-      glyph: {
-        createMany: () => {
-          glyphMutationCount += 1;
-          return Promise.resolve({ count: 1 });
-        },
-      },
-    };
-    const prisma = {
-      $transaction: (callback: (client: typeof transaction) => unknown) =>
-        callback(transaction),
-      glyph: { findMany: () => Promise.resolve([]) },
-      sourceAsset: { findMany: () => Promise.resolve([]) },
-    };
-    const repository = new PrismaContentAdminRepository(prisma as never);
-    const result = await repository.createContentImportBatch(
-      "editor@example.com",
-      {
-        checksumSha256: "a".repeat(64),
-        fileName: "seed.csv",
-        rows: [
-          {
-            errors: [],
-            input: {
-              authenticityGrade: "B_RUBBING_OR_AUTHORIZED_EDITION",
-              bboxHeight: 120,
-              bboxWidth: 100,
-              bboxX: 20,
-              bboxY: 30,
-              beginnerWeight: 60,
-              character: "永",
-              imageQuality: 75,
-              labelCandidates: ["永"],
-              observedCharacter: "永",
-              segmentationCandidateId: null,
-              sourceAssetId: "missing-source-id",
-              transcription: null,
-              unicodeCodePoint: "U+6C38",
-              variantType: null,
-            },
-            rawData: { source_asset_id: "missing-source-id" },
-            rowNumber: 2,
-            targetGlyphId: "target-glyph-id",
+  for (const scenario of [
+    "missing",
+    "mismatch",
+    "legacy",
+    "verified",
+  ] as const) {
+    it(`preflights ${scenario} source without writing glyph content`, async () => {
+      const assetId =
+        scenario === "missing" ? "missing-source-id" : "existing-source-id";
+      let glyphMutationCount = 0;
+      let storedBatchData: Record<string, unknown> | null = null;
+      const transaction = {
+        contentAudit: { create: () => Promise.resolve({}) },
+        contentImportBatch: {
+          create: ({ data }: { data: Record<string, unknown> }) => {
+            storedBatchData = data;
+            const rows = (
+              data.rows as { create: Array<Record<string, unknown>> }
+            ).create;
+            return Promise.resolve({
+              actorKey: data.actorKey,
+              checksumSha256: data.checksumSha256,
+              committedAt: null,
+              createdAt: new Date("2026-07-18T00:00:00.000Z"),
+              fileName: data.fileName,
+              id: "batch-id",
+              invalidRows: data.invalidRows,
+              rows,
+              status: data.status,
+              totalRows: data.totalRows,
+              validRows: data.validRows,
+            });
           },
-        ],
-      },
-    );
+        },
+        glyph: {
+          createMany: () => {
+            glyphMutationCount += 1;
+            return Promise.resolve({ count: 1 });
+          },
+        },
+      };
+      const prisma = {
+        $transaction: (callback: (client: typeof transaction) => unknown) =>
+          callback(transaction),
+        glyph: { findMany: () => Promise.resolve([]) },
+        sourceAsset: {
+          findMany: () =>
+            Promise.resolve([
+              {
+                id: "existing-source-id",
+                checksumSha256: "b".repeat(64),
+                height: 1200,
+                width: 1000,
+                edition: {
+                  isActive: true,
+                  work: { isActive: true, calligrapher: { isActive: true } },
+                },
+              },
+            ]),
+        },
+      };
+      const repository = new PrismaContentAdminRepository(prisma as never);
+      const result = await repository.createContentImportBatch(
+        "editor@example.com",
+        {
+          checksumSha256: "a".repeat(64),
+          fileName: "seed.csv",
+          rows: [
+            {
+              errors: [],
+              input: {
+                authenticityGrade: "B_RUBBING_OR_AUTHORIZED_EDITION",
+                bboxHeight: 120,
+                bboxWidth: 100,
+                bboxX: 20,
+                bboxY: 30,
+                beginnerWeight: 60,
+                character: "永",
+                imageQuality: 75,
+                labelCandidates: ["永"],
+                observedCharacter: "永",
+                segmentationCandidateId: null,
+                sourceAssetId: assetId,
+                transcription: null,
+                unicodeCodePoint: "U+6C38",
+                variantType: null,
+              },
+              rawData: {
+                source_asset_id: assetId,
+                ...(scenario === "legacy"
+                  ? {}
+                  : {
+                      source_sha256: (scenario === "mismatch"
+                        ? "c"
+                        : "b"
+                      ).repeat(64),
+                    }),
+              },
+              rowNumber: 2,
+              targetGlyphId: "target-glyph-id",
+            },
+          ],
+        },
+      );
 
-    assert.equal(result.status, "INVALID");
-    assert.equal(result.invalidRows, 1);
-    assert.match(result.rows[0]?.errors[0] ?? "", /来源资产/);
-    assert.equal(glyphMutationCount, 0);
-    assert.equal(
-      (storedBatchData as { status?: string } | null)?.status,
-      "INVALID",
-    );
-  });
+      const invalid = scenario === "missing" || scenario === "mismatch";
+      const status = invalid ? "INVALID" : "READY";
+      assert.equal(result.status, status);
+      assert.equal(result.invalidRows, Number(invalid));
+      if (invalid)
+        assert.match(
+          result.rows[0]?.errors[0] ?? "",
+          scenario === "missing" ? /不存在/ : /SHA-256/,
+        );
+      assert.equal(glyphMutationCount, 0);
+      assert.equal(
+        (storedBatchData as { status?: string } | null)?.status,
+        status,
+      );
+    });
+  }
 
   it("commits every validated import row as processing in one transaction", async () => {
+    let expected = "c".repeat(64);
     let transactionCount = 0;
     let glyphCreateData: Array<Record<string, unknown>> = [];
     let batchUpdate: Record<string, unknown> | null = null;
@@ -366,6 +407,7 @@ describe("PrismaContentAdminRepository lifecycle", () => {
             rows: [
               {
                 normalizedData,
+                rawData: { source_sha256: expected },
                 targetGlyphId: "target-glyph-id",
               },
             ],
@@ -397,6 +439,7 @@ describe("PrismaContentAdminRepository lifecycle", () => {
               },
               height: 1200,
               id: "source-id",
+              checksumSha256: "b".repeat(64),
               mimeType: "image/jpeg",
               objectKey: "content/sources/source.jpg",
               width: 1000,
@@ -411,13 +454,24 @@ describe("PrismaContentAdminRepository lifecycle", () => {
       },
     };
     const repository = new PrismaContentAdminRepository(prisma as never);
+    assert.equal(
+      await repository.commitContentImportBatch(
+        "editor@example.com",
+        "batch-id",
+        new Date(),
+      ),
+      null,
+    );
+    assert.equal(glyphCreateData.length, 0);
+    assert.equal(batchUpdate, null);
+    expected = "b".repeat(64);
     const result = await repository.commitContentImportBatch(
       "editor@example.com",
       "batch-id",
       new Date("2026-07-18T01:00:00.000Z"),
     );
 
-    assert.equal(transactionCount, 1);
+    assert.equal(transactionCount, 2);
     assert.equal(glyphCreateData.length, 1);
     assert.equal(glyphCreateData[0]?.scriptStyle, "CLERICAL");
     assert.equal(glyphCreateData[0]?.contentStatus, "PROCESSING");

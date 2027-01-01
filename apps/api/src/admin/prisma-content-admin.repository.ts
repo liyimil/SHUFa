@@ -102,6 +102,7 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
       this.prisma.sourceAsset.findMany({
         where: { id: { in: sourceIds } },
         select: {
+          checksumSha256: true,
           edition: {
             select: {
               isActive: true,
@@ -161,6 +162,11 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
           !source.edition.work.calligrapher.isActive
         ) {
           errors.push("来源资产不存在或其书家、作品、版本已停用。");
+        } else if (
+          row.rawData.source_sha256 !== undefined &&
+          row.rawData.source_sha256 !== source.checksumSha256
+        ) {
+          errors.push("来源资产与复核原图 SHA-256 不一致，请核对来源资产 ID。");
         } else if (
           row.input.bboxX + row.input.bboxWidth > source.width ||
           row.input.bboxY + row.input.bboxHeight > source.height
@@ -245,6 +251,8 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
       }
       const rows = batch.rows.map((row) => ({
         glyphId: row.targetGlyphId,
+        expectedDigest: (row.rawData as Record<string, unknown> | null)
+          ?.source_sha256,
         input: row.normalizedData as unknown as CreateGlyphInput,
       }));
       if (rows.some((row) => !row.glyphId || !row.input)) return null;
@@ -283,6 +291,7 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
       const sources = await transaction.sourceAsset.findMany({
         where: { id: { in: sourceIds } },
         select: {
+          checksumSha256: true,
           edition: {
             select: {
               isActive: true,
@@ -304,10 +313,12 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
       });
       const sourcesById = new Map(sources.map((source) => [source.id, source]));
       if (
-        rows.some(({ input }) => {
+        rows.some(({ input, expectedDigest }) => {
           const source = sourcesById.get(input.sourceAssetId);
           return (
             !source ||
+            (expectedDigest !== undefined &&
+              source.checksumSha256 !== expectedDigest) ||
             !source.edition.isActive ||
             !source.edition.work.isActive ||
             !source.edition.work.calligrapher.isActive ||

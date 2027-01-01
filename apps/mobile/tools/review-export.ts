@@ -1,5 +1,5 @@
 import {
-  contentImportTemplate,
+  reviewedImportTemplate,
   parseContentImportCsv,
 } from "../../api/src/admin/content-import.csv";
 import { reconcile } from "./reconcile";
@@ -68,6 +68,7 @@ export function previewCsv(
         ...box,
         r.image_quality,
         r.beginner_weight,
+        sha256,
       ]
         .map((v) => '"' + String(v ?? "").replaceAll('"', '""') + '"')
         .join(",") + "\r\n";
@@ -77,7 +78,7 @@ export function previewCsv(
       part.ids.length === 200 ||
       part.csv.length + row.length > 80000
     ) {
-      part = { csv: contentImportTemplate, ids: [] };
+      part = { csv: reviewedImportTemplate, ids: [] };
       parts.push(part);
     }
     part.csv += row;
