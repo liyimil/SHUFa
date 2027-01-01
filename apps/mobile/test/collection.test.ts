@@ -21,6 +21,17 @@ it("routes typed characters and offers ordered, distinct choices for pasted text
   }
 });
 
+it("offers uncatalogued characters from phrases only when online lookup is configured", () => {
+  const phrase = resolveSearch("書，𠮷A𠮷水", true);
+  assert.equal(phrase.kind, "choose");
+  assert.deepEqual(phrase.choices, ["書", "𠮷", "水"]);
+  const rare = resolveSearch("𠮷", true);
+  assert.equal(rare.kind, "choose");
+  assert.deepEqual(rare.choices, []);
+  assert.match(rare.hint, /联网/);
+  assert.equal(resolveSearch("書", true).kind, "transcription");
+});
+
 it("filters museum transcriptions by exact character and author", () => {
   assert.equal(works.length, 8);
   for (const work of works) {

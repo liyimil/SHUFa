@@ -785,7 +785,7 @@ export default function Studio() {
     setPreferred(from);
     if (page === "查字结果")
       content.current?.scrollTo({ y: 0, animated: false });
-    const result = resolveSearch(value);
+    const result = resolveSearch(value, !!publicCatalog);
     if (result.kind === "transcription") {
       browse(result.value);
       return;
@@ -1383,6 +1383,9 @@ export default function Studio() {
     ) : gallery || page === "碑帖导览" ? (
       <>
         {heading(needle ? "收录「" + needle + "」的作品" : "按书家看帖")}
+        {!!publicCatalog && /^\p{Script=Han}$/u.test(needle) && (
+          <OnlineLookup key={needle} char={needle} />
+        )}
         {!!needle && (
           <Button label="查看全部碑帖" soft press={() => browse()} />
         )}
