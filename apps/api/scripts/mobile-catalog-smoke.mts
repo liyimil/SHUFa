@@ -14,6 +14,7 @@ import { CATALOG_REPOSITORY } from "../src/catalog/catalog.repository.js";
 import { PrismaCatalogRepository } from "../src/catalog/prisma-catalog.repository.js";
 import { GlyphImageController } from "../src/catalog/glyph-image.controller.js";
 import { PrismaService } from "../src/database/prisma.service.js";
+import { PrismaContentAdminRepository } from "../src/admin/prisma-content-admin.repository.js";
 import { OBJECT_STORAGE } from "../src/upload/object-storage.js";
 import {
   catalogPage,
@@ -112,26 +113,125 @@ const release = Promise.withResolvers<void>();
 const db = {
   character: {
     findFirst: async ({ where }) => {
-      if (where.value === "雨") {
-        arrival.resolve();
-        await release.promise;
-      }
       return where.value === "水" ? { value: "水", id: "water" } : null;
     },
     findMany: async () => [],
   },
   glyph: {
-    findMany: async () => rows,
+    findMany: async ({ where }) =>
+      rows.filter(
+        (row) =>
+          row.contentStatus === "PUBLISHED" &&
+          (!where.scriptStyle || where.scriptStyle === row.scriptStyle),
+      ),
     findUnique: async ({ where }) => rows.find((r) => r.id === where.id),
   },
   $transaction: async (jobs) => Promise.all(jobs),
 };
+async function seedDisposableCatalog() {
+  if (
+    process.env.GITHUB_ACTIONS !== "true" ||
+    process.env.DATABASE_URL !==
+      "postgresql://calligraphy:calligraphy@127.0.0.1:15432/android_catalog_test"
+  )
+    throw Error("Only the disposable CI catalog may receive test fixtures");
+  const client = new PrismaService();
+  try {
+    assert.equal(await client.work.count(), 0);
+    const repo = new PrismaContentAdminRepository(client);
+    const rights = await client.rightsRecord.create({
+      data: {
+        sourceName: "Test only",
+        licenseName: "Fixture",
+        status: "CLEARED_PUBLIC",
+        allowCommercial: false,
+        maxPublicWidth: 32,
+      },
+    });
+    for (const [index, row] of rows.entries()) {
+      const author = await client.calligrapher.create({
+        data: { dynasty: "Test", name: "Fixture " + index },
+      });
+      const work = await repo.createWork("fixture", {
+        title: "Test " + index,
+        dynasty: "Test",
+        description: null,
+        calligrapherId: author.id,
+        scriptStyle: row.scriptStyle,
+      });
+      assert.ok(work);
+      const edition = await client.workEdition.create({
+        data: { workId: work.id, name: "Test" },
+      });
+      const source = await client.sourceAsset.create({
+        data: {
+          editionId: edition.id,
+          rightsRecordId: rights.id,
+          height: 32,
+          width: 32,
+          mimeType: "image/jpeg",
+          objectKey: "test/" + index + ".jpg",
+          checksumSha256: createHash("sha256").update(row.id).digest("hex"),
+        },
+      });
+      const job = await repo.createGlyph("fixture", {
+        sourceAssetId: source.id,
+        character: "水",
+        observedCharacter: "水",
+        unicodeCodePoint: "U+6C34",
+        variantType: null,
+        labelCandidates: ["水"],
+        segmentationCandidateId: null,
+        transcription: null,
+        authenticityGrade: "A_ORIGINAL",
+        bboxX: 0,
+        bboxY: 0,
+        bboxWidth: 32,
+        bboxHeight: 32,
+        beginnerWeight: 90 - index,
+        imageQuality: 90,
+      });
+      assert.ok(job);
+      const glyph = await client.glyph.findUniqueOrThrow({
+        where: { id: job.glyphId },
+      });
+      assert.equal(glyph.scriptStyle, row.scriptStyle);
+      assert.equal(glyph.contentStatus, "PROCESSING");
+      row.id = job.glyphId;
+      const key = "content/glyphs/" + row.id + "/glyph.webp";
+      row.assets[0].objectKey = key;
+      await client.glyphAsset.create({
+        data: {
+          glyphId: row.id,
+          checksum,
+          height: 32,
+          width: 32,
+          kind: "GLYPH_CROP",
+          mimeType: "image/webp",
+          objectKey: key,
+        },
+      });
+      // Synthetic published rows exist only in this disposable database.
+      await client.glyph.update({
+        where: { id: row.id },
+        data: { contentStatus: "PUBLISHED", publishedAt: new Date() },
+      });
+    }
+    return client;
+  } catch (error) {
+    await client.$disconnect();
+    throw error;
+  }
+}
+const postgres = process.argv.includes("--postgres")
+  ? await seedDisposableCatalog()
+  : null;
 const mod = await Test.createTestingModule({
   controllers: [CatalogController, GlyphImageController],
   providers: [
     CatalogService,
     { provide: CATALOG_REPOSITORY, useClass: PrismaCatalogRepository },
-    { provide: PrismaService, useValue: db },
+    { provide: PrismaService, useValue: postgres ?? db },
     {
       provide: OBJECT_STORAGE,
       useValue: {
@@ -154,7 +254,10 @@ app.use((req, res, next) => {
     req.headers["content-length"],
     req.headers["transfer-encoding"],
   ]);
-  next();
+  if (req.url === "/api/v1/characters/%E9%9B%A8/glyphs") {
+    arrival.resolve();
+    void release.promise.then(() => next());
+  } else next();
 });
 app.setGlobalPrefix("api/v1");
 try {
@@ -189,12 +292,28 @@ try {
   const item = last.rows[0];
   const uri = await readPublicImage(base, item, signal, fetch);
   assert.equal(uri, "data:image/webp;base64," + data.toString("base64"));
-  rows[5].contentStatus = "WITHDRAWN";
+  if (postgres)
+    await postgres.glyph.update({
+      where: { id: item.id },
+      data: { contentStatus: "ARCHIVED" },
+    });
+  else rows[5].contentStatus = "ARCHIVED";
   await assert.rejects(
     readPublicImage(base, item, signal, fetch),
     /Image unavailable/,
   );
   assert.equal(reads, 1);
+  const filtered = await fetch(
+    base + "/characters/%E6%B0%B4/glyphs?scriptStyle=RUNNING",
+    { signal },
+  );
+  assert.equal(filtered.status, 200);
+  const snapshot = await filtered.json();
+  assert.deepEqual(
+    snapshot.glyphs.map((row) => row.id),
+    [rows[1].id],
+  );
+  assert.equal(snapshot.facets.scriptStyles.length, 5);
   assert.deepEqual(
     (await readPublicCatalog(base, "山", signal, fetch)).items,
     [],
@@ -228,13 +347,15 @@ try {
       "/api/v1/characters/%E6%B0%B4/glyphs",
       path,
       path,
+      "/api/v1/characters/%E6%B0%B4/glyphs?scriptStyle=RUNNING",
       "/api/v1/characters/%E5%B1%B1/glyphs",
       "/api/v1/characters/%E9%9B%A8/glyphs",
       "/api/v1/characters/%E6%B0%B4/glyphs",
     ].map((p) => ["GET", p, undefined, undefined, undefined, undefined]),
   );
   console.log(
-    "PASS: local TLS / Nest + mobile; 6 entries, 2 pages, WebP, withdrawal, empty result, slow query cancellation, 6 anonymous GETs",
+    "PASS: local TLS / Nest + mobile; 5 scripts, 6 entries, 2 pages, WebP, withdrawal, server filter, empty result, slow query cancellation, 7 anonymous GETs",
+    postgres ? "PostgreSQL" : "memory",
   );
 } finally {
   release.resolve();

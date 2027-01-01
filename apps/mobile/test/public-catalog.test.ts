@@ -2,6 +2,7 @@ import { it } from "node:test";
 import assert from "node:assert/strict";
 import sharp from "sharp";
 import {
+  catalogPage,
   readPublicCatalog,
   readPublicImage,
   type PublicFetch,
@@ -26,6 +27,45 @@ const item = {
 };
 const catalog = { query: "水", canonicalCharacter: "水", glyphs: [item] };
 const signal = new AbortController().signal;
+
+it("filters all five scripts before paging, without issuing extra requests", async () => {
+  const styles = [
+    "REGULAR",
+    "RUNNING",
+    "CURSIVE",
+    "CLERICAL",
+    "SEAL",
+    "RUNNING",
+  ];
+  const glyphs = styles.map((scriptStyle, index) => ({
+    ...item,
+    scriptStyle,
+    id: id.slice(0, -1) + index,
+    image: null,
+  }));
+  let sent = 0;
+  const result = await readPublicCatalog(base, "水", signal, async () => {
+    sent++;
+    return Response.json({ ...catalog, glyphs });
+  });
+  const page = catalogPage(result.items, 0, "行书");
+  assert.deepEqual(page.choices, ["楷书", "行书", "草书", "隶书", "篆书"]);
+  assert.deepEqual(
+    page.rows.map((row) => row.id),
+    [glyphs[1]!.id, glyphs[5]!.id],
+  );
+  assert.equal(page.hasNext, false);
+  assert.equal(catalogPage(result.items, 1).rows[0]?.style, "行书");
+  assert.equal(sent, 1);
+  for (const scriptStyle of ["UNKNOWN", "constructor", ["SEAL"]]) {
+    await assert.rejects(
+      readPublicCatalog(base, "水", signal, async () =>
+        Response.json({ ...catalog, glyphs: [{ ...item, scriptStyle }] }),
+      ),
+      /Unsupported edition/,
+    );
+  }
+});
 
 it("sends only an explicit anonymous single-character GET, and loads image separately", async () => {
   const calls: string[] = [];

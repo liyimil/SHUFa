@@ -38,7 +38,7 @@ export interface CatalogResult {
   canonicalCharacter: string | null;
   facets: {
     calligraphers: Array<{ dynasty: string; id: string; name: string }>;
-    scriptStyles: Array<"REGULAR">;
+    scriptStyles: ContractCatalogResult["facets"]["scriptStyles"];
     works: Array<{ calligrapherId: string; id: string; title: string }>;
   };
   filters: CatalogFilters;
@@ -46,11 +46,7 @@ export interface CatalogResult {
   query: string;
 }
 
-export interface CatalogFilters {
-  calligrapherId?: string;
-  scriptStyle?: "REGULAR";
-  workId?: string;
-}
+export type CatalogFilters = ContractCatalogResult["filters"];
 
 export interface GlyphDetail extends CatalogGlyph {
   character: string;
