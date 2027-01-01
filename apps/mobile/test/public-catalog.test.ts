@@ -28,6 +28,33 @@ const item = {
 };
 const catalog = { query: "水", canonicalCharacter: "水", glyphs: [item] };
 const signal = new AbortController().signal;
+it("stops a chunked image at the limit without waiting for the complete body", async () => {
+  const { items } = await readPublicCatalog(base, "水", signal, async () =>
+    Response.json(catalog),
+  );
+  let cancelled = false;
+  const chunk = new Uint8Array(1024 * 1024);
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (let i = 0; i < 12; i++) controller.enqueue(chunk);
+      controller.close();
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  await assert.rejects(
+    readPublicImage(
+      base,
+      items[0]!,
+      signal,
+      async () =>
+        new Response(stream, { headers: { "content-type": "image/webp" } }),
+    ),
+    /too large/,
+  );
+  assert.ok(cancelled);
+});
 it("requires two current image references and stops before the second load on cancellation", async () => {
   const second = id.slice(0, -1) + "2";
   const { items } = await readPublicCatalog(base, "水", signal, async () =>

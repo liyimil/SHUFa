@@ -149,14 +149,41 @@ export async function readPublicImage(
   const response = await send(url, request(signal));
   const limit = 10 * 1024 * 1024;
   if (
-    !response.ok ||
+    response.status !== 200 ||
+    response.redirected ||
+    !response.body ||
     response.headers.get("content-type")?.split(";")[0] !== "image/webp" ||
     Number(response.headers.get("content-length")) > limit
-  )
+  ) {
+    await response.body?.cancel().catch(() => {});
     throw Error("Image unavailable");
-  const bytes = new Uint8Array(await response.arrayBuffer());
+  }
+  // A chunked response may omit Content-Length. Bound memory before decoding.
+  const reader = response.body.getReader();
+  let buffer = new Uint8Array(0);
+  let length = 0;
+  try {
+    while (!signal.aborted) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const end = length + value.length;
+      if (end > limit) throw Error("Image too large");
+      if (end > buffer.length) {
+        const next = new Uint8Array(
+          Math.min(limit, Math.max(end, buffer.length * 2, 4096)),
+        );
+        next.set(buffer);
+        buffer = next;
+      }
+      buffer.set(value, length);
+      length = end;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  if (signal.aborted) throw Error("Cancelled");
+  const bytes = buffer.subarray(0, length);
   if (
-    bytes.length > limit ||
     bytes.length < 16 ||
     String.fromCharCode(...bytes.slice(0, 4)) !== "RIFF" ||
     String.fromCharCode(...bytes.slice(8, 12)) !== "WEBP"
