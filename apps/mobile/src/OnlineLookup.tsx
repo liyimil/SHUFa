@@ -4,6 +4,7 @@ import { fetch as send } from "expo/fetch";
 import { CatalogRequest } from "./catalog-request";
 import {
   readPublicCatalog,
+  catalogPage,
   readPublicImage,
   type PublicItem,
 } from "./public-catalog";
@@ -26,6 +27,7 @@ export function OnlineLookup({ char }: { char: string }) {
   const [error, setError] = useState("");
   const [photo, setPhoto] = useState<{ id: string; uri: string }>();
   const [page, setPage] = useState(0);
+  const current = catalogPage(result?.items ?? [], page);
   useEffect(() => () => request.cancel(), [request]);
   function clear() {
     request.cancel();
@@ -59,7 +61,8 @@ export function OnlineLookup({ char }: { char: string }) {
   return (
     <View style={styles.card}>
       <Text style={styles.body}>
-        点查询只发送「{char}」至公开目录，不上传照片或练习记录。
+        查询只发送「{char}
+        」至公开目录，点加载时另请求该字图。不上传照片或练习记录。
       </Text>
       {busy ? (
         <Action title="取消加载" press={clear} />
@@ -81,12 +84,15 @@ export function OnlineLookup({ char }: { char: string }) {
           ) : (
             <Text style={styles.title}>
               在线楷书 · {result.items.length} 项
+              {current.total > 1
+                ? " · 第 " + (page + 1) + " / " + current.total + " 页"
+                : ""}
               {result.canonical !== char
                 ? " · 关联字「" + result.canonical + "」"
                 : ""}
             </Text>
           )}
-          {result.items.slice(page * 5, page * 5 + 5).map((item) => (
+          {current.rows.map((item) => (
             <View key={item.id} style={{ gap: 6 }}>
               <Text style={styles.title}>
                 {item.author} · {item.work}
@@ -125,15 +131,17 @@ export function OnlineLookup({ char }: { char: string }) {
               title="上一页"
               press={() => {
                 setPhoto(undefined);
+                setError("");
                 setPage(page - 1);
               }}
             />
           )}
-          {!busy && (page + 1) * 5 < result.items.length && (
+          {!busy && current.hasNext && (
             <Action
               title="下一页"
               press={() => {
                 setPhoto(undefined);
+                setError("");
                 setPage(page + 1);
               }}
             />

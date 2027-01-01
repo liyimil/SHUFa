@@ -65,6 +65,14 @@ function publicItem(base: string, row: CatalogGlyph) {
   };
 }
 export type PublicItem = ReturnType<typeof publicItem>;
+export function catalogPage(items: PublicItem[], page: number) {
+  const start = page * 5;
+  return {
+    rows: items.slice(start, start + 5),
+    hasNext: start + 5 < items.length,
+    total: Math.ceil(items.length / 5),
+  };
+}
 export async function readPublicCatalog(
   base: string,
   char: string,
@@ -76,7 +84,7 @@ export async function readPublicCatalog(
     send(String(url), request(signal)),
   );
   if (
-    result.query !== char ||
+    result.query !== char.trim().normalize("NFC") ||
     !Array.isArray(result.glyphs) ||
     result.glyphs.length > 500
   )

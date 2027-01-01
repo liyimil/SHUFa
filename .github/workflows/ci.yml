@@ -43,6 +43,9 @@ jobs:
       - run: pnpm lint
       - run: pnpm contract:check
       - run: pnpm typecheck
+      - name: Android catalog over loopback HTTPS
+        timeout-minutes: 2
+        run: pnpm --filter @calligraphy/api exec tsx scripts/mobile-catalog-smoke.mts
       - run: pnpm test
         env:
           VERIFICATION_TEST_REDIS_URL: redis://127.0.0.1:16380
