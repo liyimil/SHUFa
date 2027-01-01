@@ -838,7 +838,7 @@ export default function Studio() {
     <View style={s.row}>
       <TextInput
         accessibilityLabel="输入一个汉字"
-        placeholder="输入一个汉字，或粘贴短句"
+        placeholder={compact ? "单字或短句" : "输入一个汉字，或粘贴短句"}
         placeholderTextColor="#796e62"
         style={s.input}
         value={input}

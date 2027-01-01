@@ -15,7 +15,7 @@ try {
     $package = Get-Content "$source/preview-package.txt" -Raw
     if ($package -notmatch "versionCode='(\d+)'") { throw 'Missing version' }
     $version = $Matches[1]
-    $guidePath = if ($version -eq '126') { 'ANDROID_PREVIEW_126.md' } else { 'ANDROID_PREVIEW.md' }
+    $guidePath = if ([int]$version -ge 126) { "ANDROID_PREVIEW_$version.md" } else { 'ANDROID_PREVIEW.md' }
     $guide = Get-Content $guidePath -Encoding utf8 -Raw
     $hash = (Get-FileHash "$source/calligraphy-preview.apk").Hash
     if (!$guide.Contains("$source/calligraphy-preview.apk") -or
@@ -79,6 +79,9 @@ try {
             'unfavorite-restored','ocr-prompts','measured-water','ocr-liang2',
             'ocr-song','ocr-wen','matched-song'
         )
+        if ([int]$version -ge 129) {
+            $screens += @('compact-home','compact-water','scroll-restored')
+        }
         if ([int]$version -ge 126) {
             $screens += @('calendar','daily-restored','gallery','gallery-filtered','lookup-before','practice-list','resume-home','scroll-focus','scroll-zoom','water-pair-zoom','album')
         }
