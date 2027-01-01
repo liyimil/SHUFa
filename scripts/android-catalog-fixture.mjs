@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:https";
+import { createServer as localServer } from "node:http";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
 import { works } from "../apps/mobile/src/liang.ts";
 
 const base = "https://127.0.0.1:18443/api/v1";
@@ -71,45 +73,96 @@ const payload = JSON.stringify({
   canonicalCharacter: "水",
   glyphs,
 });
-if (mode === "check") {
-  console.log(payload);
-  process.exit(0);
-}
-assert.equal(mode, "run");
+assert.ok(mode === "run" || mode === "check");
 const requests = [];
-const server = createServer(
-  {
-    key: readFileSync(process.env.RUNNER_TEMP + "/catalog.key"),
-    cert: readFileSync(root + "res/raw/catalog_cert.pem"),
-  },
-  async (req, res) => {
-    assert.equal(req.method, "GET");
-    assert.ok(!req.headers.authorization && !req.headers.cookie);
-    for await (const chunk of req) assert.equal(chunk.length, 0);
-    requests.push(req.url);
-    console.log("Anonymous GET", req.url);
-    const data = req.url === query ? Buffer.from(payload) : images.get(req.url);
-    assert.ok(data);
-    res.writeHead(200, {
-      "Content-Type": req.url === query ? "application/json" : "image/webp",
-      "Content-Length": data.length,
-      "Cache-Control": "private, no-store",
-    });
-    res.end(data);
-  },
-);
-server.listen(18443, "127.0.0.1");
+const [first, second] = images.keys();
+let queries = 0;
+let rightLoads = 0;
+let delayed = false;
+const server =
+  mode === "check"
+    ? localServer()
+    : createServer({
+        key: readFileSync(process.env.RUNNER_TEMP + "/catalog.key"),
+        cert: readFileSync(root + "res/raw/catalog_cert.pem"),
+      });
+server.on("request", async (req, res) => {
+  assert.equal(req.method, "GET");
+  assert.ok(!req.headers.authorization && !req.headers.cookie);
+  for await (const chunk of req) assert.equal(chunk.length, 0);
+  requests.push(req.url);
+  console.log("Anonymous GET", req.url);
+  if (req.url === second && ++rightLoads === 2) {
+    res.writeHead(410, { "Cache-Control": "no-store" });
+    res.end();
+    return;
+  }
+  if (req.url === query) {
+    queries++;
+    if (queries === 2) {
+      // A late result must not replace the offline view or a newer error.
+      await delay(mode === "check" ? 250 : 10000);
+      delayed = true;
+      if (res.destroyed) return;
+    } else if (queries === 3) {
+      res.writeHead(503, { "Cache-Control": "no-store" });
+      res.end();
+      return;
+    }
+  }
+  const data = req.url === query ? Buffer.from(payload) : images.get(req.url);
+  assert.ok(data);
+  res.writeHead(200, {
+    "Content-Type": req.url === query ? "application/json" : "image/webp",
+    "Content-Length": data.length,
+    "Cache-Control": "private, no-store",
+  });
+  res.end(data);
+});
+server.listen(mode === "check" ? 0 : 18443, "127.0.0.1");
 await once(server, "listening");
 try {
-  const child = spawn(
-    process.execPath,
-    ["scripts/android-draft-smoke.mjs", "catalog-fixture"],
-    { stdio: "inherit" },
+  if (mode === "check") {
+    const get = (path) =>
+      fetch("http://127.0.0.1:" + server.address().port + path);
+    const result = await (await get(query)).json();
+    assert.equal(result.glyphs.length, 2);
+    for (const path of [first, first, second, first]) {
+      const response = await get(path);
+      assert.equal(response.status, 200);
+      assert.deepEqual(
+        Buffer.from(await response.arrayBuffer()),
+        images.get(path),
+      );
+    }
+    assert.equal((await get(second)).status, 410);
+    const slow = get(query);
+    await once(server, "request");
+    assert.equal((await get(query)).status, 503);
+    assert.equal((await slow).status, 200);
+  } else {
+    const child = spawn(
+      process.execPath,
+      ["scripts/android-draft-smoke.mjs", "catalog-fixture"],
+      { stdio: "inherit" },
+    );
+    const [code] = await once(child, "exit");
+    assert.equal(code, 0);
+  }
+  assert.equal(delayed, true);
+  assert.deepEqual(requests, [
+    query,
+    first,
+    first,
+    second,
+    first,
+    second,
+    query,
+    query,
+  ]);
+  console.log(
+    "PASS: single, pair, withdrawal, delayed result and unavailable retry",
   );
-  const [code] = await once(child, "exit");
-  assert.equal(code, 0);
-  const [first, second] = images.keys();
-  assert.deepEqual(requests, [query, first, first, second]);
 } finally {
   server.close();
   server.closeAllConnections();

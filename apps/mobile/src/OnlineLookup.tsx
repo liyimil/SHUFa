@@ -14,9 +14,22 @@ import {
 
 export const publicCatalog = process.env.EXPO_PUBLIC_CATALOG_URL?.trim() ?? "";
 
-function Action({ title, press }: { title: string; press: () => void }) {
+function Action({
+  title,
+  press,
+  disabled = false,
+}: {
+  title: string;
+  press: () => void;
+  disabled?: boolean;
+}) {
   return (
-    <Pressable accessibilityRole="button" onPress={press} style={styles.action}>
+    <Pressable
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={press}
+      style={[styles.action, disabled && { opacity: 0.5 }]}
+    >
       <Text style={styles.title}>{title}</Text>
     </Pressable>
   );
@@ -27,6 +40,7 @@ export function OnlineLookup({ char }: { char: string }) {
   const [result, setResult] =
     useState<Awaited<ReturnType<typeof readPublicCatalog>>>();
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState<{ id: string; pair: boolean }>();
   const [error, setError] = useState("");
   const [page, setPage] = useState(0);
   const [style, setStyle] = useState("");
@@ -50,6 +64,7 @@ export function OnlineLookup({ char }: { char: string }) {
   function clear() {
     request.cancel();
     setBusy(false);
+    setLoading(undefined);
     setResult(undefined);
     setAnchor(undefined);
     setPreview(undefined);
@@ -68,6 +83,7 @@ export function OnlineLookup({ char }: { char: string }) {
     );
   }
   function view(item: PublicItem) {
+    setLoading({ id: item.id, pair: false });
     setPreview(undefined);
     setError("");
     setBusy(true);
@@ -80,6 +96,7 @@ export function OnlineLookup({ char }: { char: string }) {
   }
   function compare(item: PublicItem) {
     if (!result || !anchor) return;
+    setLoading({ id: item.id, pair: true });
     setPreview(undefined);
     setBusy(true);
     setError("");
@@ -97,6 +114,20 @@ export function OnlineLookup({ char }: { char: string }) {
       () => setBusy(false),
     );
   }
+  const cancel = (
+    <Action
+      title="取消加载"
+      press={() => {
+        request.cancel();
+        setBusy(false);
+      }}
+    />
+  );
+  const notice = error ? (
+    <Text accessibilityLiveRegion="polite" style={styles.body}>
+      {error}
+    </Text>
+  ) : null;
   return (
     <View style={styles.card}>
       <Text style={styles.body}>
@@ -104,24 +135,14 @@ export function OnlineLookup({ char }: { char: string }) {
         」至公开目录。全屏临写加载一张图，联网并排重新加载两张图。仅供对照，不保存字图或记录练习。
       </Text>
       {busy ? (
-        <Action
-          title="取消加载"
-          press={() => {
-            request.cancel();
-            setBusy(false);
-          }}
-        />
+        cancel
       ) : (
         <Action
           title={result ? "收起在线结果" : "联网查「" + char + "」"}
           press={result ? clear : search}
         />
       )}
-      {!!error && (
-        <Text accessibilityLiveRegion="polite" style={styles.body}>
-          {error}
-        </Text>
-      )}
+      {!result && notice}
       {result && (
         <>
           {!result.items.length ? (
@@ -137,11 +158,12 @@ export function OnlineLookup({ char }: { char: string }) {
                 : ""}
             </Text>
           )}
-          {current.choices.length > 1 && !busy && (
+          {current.choices.length > 1 && (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
               {["", ...current.choices].map((value) => (
                 <Pressable
                   key={value || "all"}
+                  disabled={busy}
                   accessibilityRole="button"
                   accessibilityState={{ selected: style === value }}
                   onPress={() => {
@@ -184,12 +206,14 @@ export function OnlineLookup({ char }: { char: string }) {
                   .filter(Boolean)
                   .join(" · ")}
               </Text>
-              {!busy && (
-                <Action
-                  title="取消左图选择"
-                  press={() => setAnchor(undefined)}
-                />
-              )}
+              <Action
+                disabled={busy}
+                title="取消左图选择"
+                press={() => {
+                  setError("");
+                  setAnchor(undefined);
+                }}
+              />
             </View>
           )}
           {preview && (
@@ -215,22 +239,38 @@ export function OnlineLookup({ char }: { char: string }) {
                   .filter(Boolean)
                   .join(" · ")}
               </Text>
-              {item.image && !busy ? (
-                <Action title="加载字图 · 全屏临写" press={() => view(item)} />
-              ) : !item.image ? (
+              {loading?.id === item.id && notice}
+              {item.image ? (
+                busy && loading?.id === item.id && !loading.pair ? (
+                  cancel
+                ) : (
+                  <Action
+                    disabled={busy}
+                    title="加载字图 · 全屏临写"
+                    press={() => view(item)}
+                  />
+                )
+              ) : (
                 <Text style={styles.body}>仅有出处，暂无图片</Text>
-              ) : null}
-              {!busy &&
-                item.image &&
+              )}
+              {item.image &&
                 item.id !== anchor?.id &&
                 result.items.some(
                   (other) => other.id !== item.id && other.image,
-                ) && (
+                ) &&
+                (busy && loading?.id === item.id && loading.pair ? (
+                  cancel
+                ) : (
                   <Action
+                    disabled={busy}
                     title={anchor ? "联网并排 · 以此为右图" : "选作对照左图"}
-                    press={() => (anchor ? compare(item) : setAnchor(item))}
+                    press={() => {
+                      setError("");
+                      if (anchor) compare(item);
+                      else setAnchor(item);
+                    }}
                   />
-                )}
+                ))}
             </View>
           ))}
           {!busy && page > 0 && (

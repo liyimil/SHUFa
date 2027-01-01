@@ -1072,6 +1072,25 @@ async function exerciseCatalog() {
   tap(await control("关闭大图"));
   adb("shell", "input", "swipe", "48", "750", "48", "2000", "250");
   await control("取消左图选择", true);
+  tap(await control("联网并排 · 以此为右图", true));
+  await control("未能加载两张字图，可重试或重新查询目录。", true);
+  assert.ok(!screen().some((row) => row["content-desc"]?.endsWith("对照画布")));
+  capture("catalog-withdrawn");
+  adb("shell", "input", "swipe", "48", "650", "48", "2100", "200");
+  tap(await control("收起在线结果"));
+  tap(await control("联网查「水」"));
+  tap(await control("取消加载"));
+  tap(await control("联网查「水」"));
+  const unavailable = "目录暂不可用，请重试或继续使用离线字库。";
+  await control(unavailable);
+  await delay(10500);
+  await control(unavailable);
+  assert.ok(!screen().some((row) => row["content-desc"] === "收起在线结果"));
+  capture("catalog-retry");
+  tap(await control("并排放大", true));
+  await control("放大对照原帖");
+  await control("关闭大图");
+  capture("catalog-offline-fallback");
 }
 try {
   if (catalogFixture) await exerciseCatalog();
