@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { reviewSheet } from "./review-sheet";
 import { reconcile } from "./reconcile";
+import { previewCsv } from "./review-export";
+import { mkdtempSync } from "node:fs";
 import sharp from "sharp";
 import { museumFaces, works, scriptStyles, scrolls } from "../src/liang";
 import { works as index } from "../src/collection";
@@ -55,6 +57,16 @@ async function audit() {
     }),
   );
   const compare = process.argv.indexOf("--compare");
+  const prepare = process.argv.indexOf("--preview-csv");
+  if (
+    prepare !== -1 &&
+    (compare === -1 ||
+      prepare !== compare + 3 ||
+      process.argv.length !== prepare + 2)
+  )
+    throw Error(
+      "Expected --compare first.json second.json --preview-csv selection.json",
+    );
   const sheet = process.argv.includes("--sheet") || compare !== -1;
   if (!process.argv.includes("--files") && !sheet) return;
   const cells = [];
@@ -180,13 +192,41 @@ async function audit() {
   if (sheet) {
     const { html, records, pairedReadings } = reviewSheet(cells, letters);
     if (compare !== -1) {
-      const files = process.argv.slice(compare + 1);
+      const files = process.argv.slice(
+        compare + 1,
+        prepare === -1 ? undefined : prepare,
+      );
       if (files.length !== 2)
         throw Error("Expected --compare first.json second.json");
       const [first, second] = files.map((file) =>
         JSON.parse(readFileSync(file, "utf8")),
       );
-      console.log(JSON.stringify(reconcile(records, first, second)));
+      if (prepare !== -1) {
+        const selection = JSON.parse(
+          readFileSync(process.argv[prepare + 1]!, "utf8"),
+        );
+        const parts = previewCsv(records, first, second, selection);
+        const dir = mkdtempSync("../../build/phase3-cma/preflight-");
+        const report = parts.map(({ csv, ids }, i) => {
+          const file = "preflight-" + (i + 1) + ".csv";
+          writeFileSync(dir + "/" + file, csv, { flag: "wx" });
+          return {
+            file,
+            sha256: createHash("sha256").update(csv).digest("hex"),
+            ids,
+          };
+        });
+        writeFileSync(dir + "/manifest.json", JSON.stringify(report, null, 2), {
+          flag: "wx",
+        });
+        console.log(
+          JSON.stringify({
+            preflightOnly: dir,
+            files: parts.length,
+            positions: selection.length,
+          }),
+        );
+      } else console.log(JSON.stringify(reconcile(records, first, second)));
       return;
     }
     console.log(

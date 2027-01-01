@@ -1,6 +1,8 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import { reconcile } from "../tools/reconcile";
+import { previewCsv } from "../tools/review-export";
+import { parseContentImportCsv } from "../../api/src/admin/content-import.csv";
 import { reviewSheet } from "../tools/review-sheet";
 import { metColumns } from "../tools/met-columns";
 import { requiredGrade, sources, pendingStyles } from "../tools/review-sources";
@@ -32,6 +34,66 @@ const a = {
   authenticity_grade: "A_ORIGINAL",
 };
 const b = { ...a, reviewer: "B" };
+const pick = {
+  id: a.id,
+  revision: a.revision,
+  sha256: a.sha256,
+  source_asset_id: "00000000-0000-4000-8000-000000000001",
+};
+it("exports only an explicit matching manual selection in admin template order", () => {
+  const transcription = '山,"水"\n日';
+  const [part] = previewCsv(
+    batch,
+    [{ ...a, transcription }],
+    [{ ...b, transcription }],
+    [pick],
+  );
+  const row = parseContentImportCsv(part!.csv)[0]!.rawData;
+  assert.equal(row.transcription, transcription);
+  assert.equal(row.observed_character, "山");
+  assert.equal(row.source_asset_id, pick.source_asset_id);
+  assert.deepEqual(
+    [row.bbox_x, row.bbox_y, row.bbox_width, row.bbox_height].map(Number),
+    a.box,
+  );
+  for (const selection of [
+    [],
+    [pick, pick],
+    [{ ...pick, sha256: "wrong" }],
+    [{ ...pick, revision: "wrong" }],
+    [{ ...pick, source_asset_id: "wrong" }],
+  ])
+    assert.throws(() => previewCsv(batch, [a], [b], selection));
+  for (const other of [
+    a,
+    batch[0],
+    { ...b, image_quality: 44 },
+    { ...b, decision: "reject", note: "裁边" },
+  ])
+    assert.throws(() => previewCsv(batch, [a], [other], [pick]));
+});
+it("splits at both import limits and refuses conflicting assets or spreadsheet formulas", () => {
+  const many = Array.from({ length: 201 }, (_, i) => ({
+    ...batch[0]!,
+    id: "test-" + i,
+    box: [i, 0, 100, 100],
+  }));
+  const selection = many.map(({ id }) => ({ ...pick, id }));
+  const run = (transcription: string) => {
+    const assessments = (reviewer: string) =>
+      many.map(({ id, box }) => ({ ...a, id, box, reviewer, transcription }));
+    return previewCsv(many, assessments("A"), assessments("B"), selection);
+  };
+  assert.deepEqual(
+    run("").map((p) => p.ids.length),
+    [200, 1],
+  );
+  const long = run("山".repeat(1000));
+  assert.ok(long.length >= 3 && long.every((p) => p.csv.length <= 80000));
+  assert.throws(() => run("  =1+1"), /transcription/);
+  selection[1]!.source_asset_id = "00000000-0000-4000-8000-000000000002";
+  assert.throws(() => run(""), /mapping/);
+});
 it("rejects unanimous misclassification across all known rubbing leaves", () => {
   const rubbings = sources.filter((s) => "title" in s && /拓/.test(s.title));
   assert.equal(rubbings.length, 9);

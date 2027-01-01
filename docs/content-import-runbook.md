@@ -19,6 +19,22 @@
 
 ## 字段约束
 
+### 从安卓离线复核表生成预检文件（可选）
+
+先完成来源、书体、授权和上传登记，确认审核者身份与独立性。按照[复核手册](phase3-collection.md)执行同批 --compare。负责人逐条核实 alignedForManualCheck 中的裁框、版本及释文，检查后台资产确实对应上传的同一份 JPEG。不要把拟读当作确认结果。
+
+在 build/phase3-cma/selection.json 建立 JSON 数组，每项只含四个字段：从同批模板原样复制选定字位的 `id`、`revision`、`sha256`，填入该图片在后台的 `source_asset_id`（UUID）。一个字位一项。严禁猜测编号。工具核对图档摘要、位置版本和映射一致性，不联网核实 UUID 的实际归属或书体，仍须手工核对。
+
+从根目录运行：
+
+```powershell
+pnpm --filter @calligraphy/mobile audit:collection --compare ../../build/phase3-cma/a.json ../../build/phase3-cma/b.json --preview-csv ../../build/phase3-cma/selection.json
+```
+
+成功后在新建的 preflight-* 目录中按 manifest.json 核对 CSV 摘要和行序（按数据记录而非文本换行计）。未生成清单时不要使用任何部分文件。每份最多 200 行、80,000 字符；不合格选择整次拒绝。产物仅用于第 4 步「只预检」，不写数据库，不代替后台权限及双人审核。个人复核表和导出目录不入库。
+
+### CSV 列
+
 - `source_asset_id`：后台显示的 UUID，不使用作品名或页码代替。
 - `observed_character`：原帖实际字形，一个汉字。
 - `canonical_character`：最终规范字，一个汉字。
