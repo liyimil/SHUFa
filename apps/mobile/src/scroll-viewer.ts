@@ -8,12 +8,18 @@ import {
 import { scrolls, originalPositions, type Axis, type WindowBox } from "./liang";
 
 export type Canvas = { width: number; height: number; axis: Axis };
+export type PrintCanvas = {
+  width: number;
+  height: number;
+  scan: { width: number; height: number };
+};
+type Surface = Canvas | PrintCanvas;
 export const fullView = defaultComparisonTransform;
 export const maxZoom = 6;
 
 // Coordinates are relative to the centre of the visible area, in dp.
-export function imageFrame(canvas: Canvas, pose: ComparisonTransform) {
-  const scan = scrolls[canvas.axis];
+export function imageFrame(canvas: Surface, pose: ComparisonTransform) {
+  const scan = "scan" in canvas ? canvas.scan : scrolls[canvas.axis];
   const k =
     Math.min(canvas.width / scan.width, canvas.height / scan.height) *
     pose.scale;
@@ -28,7 +34,7 @@ export function imageFrame(canvas: Canvas, pose: ComparisonTransform) {
   };
 }
 
-function bounded(canvas: Canvas, scale: number, x: number, y: number) {
+function bounded(canvas: Surface, scale: number, x: number, y: number) {
   const frame = imageFrame(canvas, { ...fullView, scale });
   const clamp = (value: number, extra: number) =>
     Math.sign(value) * Math.min(Math.abs(value), Math.max(0, extra / 2)) || 0;
@@ -60,7 +66,7 @@ export function focusLetter(canvas: Canvas, box: WindowBox) {
 }
 
 export function scrollGesture(
-  canvas: Canvas,
+  canvas: Surface,
   start: GestureSnapshot,
   points: TouchPoint[],
 ) {

@@ -507,7 +507,41 @@ async function exerciseDraft() {
   await control("取消收藏");
   tap(await control("加入字单"));
   await control("查看字单");
-  capture("scroll-focus");
+  const focusPixels = async (name) => {
+    await delay(900);
+    const frame = sharp(capture(name));
+    const { width, height } = await frame.metadata();
+    return frame
+      .extract({
+        left: Math.floor(width * 0.2),
+        top: Math.floor(height * 0.25),
+        width: Math.floor(width * 0.6),
+        height: Math.floor(height * 0.3),
+      })
+      .greyscale()
+      .resize(96, 96)
+      .raw()
+      .toBuffer();
+  };
+  const beforeBackground = await focusPixels("scroll-focus");
+  assert.ok(
+    Math.max(...beforeBackground) - Math.min(...beforeBackground) > 75,
+    "Blank focused view",
+  );
+  adb("shell", "input", "keyevent", "HOME");
+  await delay(900);
+  adb("shell", "am", "start", "-W", "-n", app + "/.MainActivity");
+  await control("查「永」");
+  await control("查看字单");
+  const afterBackground = await focusPixels("scroll-restored");
+  const difference = beforeBackground.reduce(
+    (sum, v, i) => sum + Math.abs(v - afterBackground[i]),
+    0,
+  );
+  assert.ok(
+    difference / beforeBackground.length < 5,
+    "Focused print changed after background",
+  );
   tap(await control("取消收藏"));
   await control("收藏");
   tap(await control("查看字单"));

@@ -9,6 +9,31 @@ it("keeps partial readings on their own axis and does not invent missing glyphs"
   assert.equal(readingLine(4).join(""), "行到水窮處坐看雲起時");
 });
 import { beginComparisonGesture } from "../src/comparison-transform";
+it("fits cached prints from their own pixel dimensions without using a built-in axis", () => {
+  for (const scan of [
+    { width: 4000, height: 500 },
+    { width: 700, height: 3600 },
+  ]) {
+    const area = { width: 320, height: 480, scan };
+    const fit = imageFrame(area, fullView);
+    assert.equal(fit.width / fit.height, scan.width / scan.height);
+    assert.ok(fit.left >= 0 && fit.top >= 0);
+    const start = beginComparisonGesture(fullView, [
+      { x: -1, y: 0 },
+      { x: 1, y: 0 },
+    ])!;
+    const zoom = scrollGesture(area, start, [
+      { x: -10, y: 0 },
+      { x: 10, y: 0 },
+    ])!;
+    assert.equal(zoom.scale, 6);
+    const drag = beginComparisonGesture(zoom, [{ x: 0, y: 0 }])!;
+    const pose = scrollGesture(area, drag, [{ x: 9999, y: 9999 }])!;
+    const frame = imageFrame(area, pose);
+    assert.equal(frame.left, Math.max(0, (area.width - frame.width) / 2));
+    assert.equal(frame.top, Math.max(0, (area.height - frame.height) / 2));
+  }
+});
 import {
   fullView,
   scrollLetters,

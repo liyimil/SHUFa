@@ -1,6 +1,8 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Image,
+  ActivityIndicator,
+  AppState,
   Modal,
   Pressable,
   ScrollView,
@@ -25,6 +27,7 @@ import {
   scrollLetters,
   positionAt,
   type Canvas,
+  type PrintCanvas,
 } from "./scroll-viewer";
 
 function Action({
@@ -64,12 +67,20 @@ type Props = {
   actions: (char: string, id: string) => ReactNode;
 };
 
-export function ScrollViewer(props: Props) {
-  const { face, focus, close } = props;
-  const [axis, setAxis] = useState<Axis>(
-    museumBox(focus, face, props.focusId)?.axis ?? face,
-  );
+type PrintProps = {
+  scan: { uri: string; title: string; width: number; height: number };
+  close: () => void;
+  onFailure: () => void;
+};
+export function ScrollViewer(props: Props | PrintProps) {
+  const { close } = props;
+  const face = "face" in props ? props.face : undefined;
   const [size, setSize] = useState({ width: 0, height: 0 });
+  const [axis, setAxis] = useState<Axis | undefined>(() =>
+    "scan" in props
+      ? undefined
+      : (museumBox(props.focus, props.face, props.focusId)?.axis ?? props.face),
+  );
   return (
     <Modal visible animationType="fade" onRequestClose={close}>
       <SafeAreaProvider>
@@ -84,7 +95,7 @@ export function ScrollViewer(props: Props) {
           >
             <Action label="关闭" press={close} />
             <Text style={{ flex: 1, color: "#f8f5ee", fontSize: 16 }}>
-              {fonts[face]}
+              {"scan" in props ? props.scan.title : fonts[props.face]}
             </Text>
             {face === 2 && (
               <Action
@@ -99,13 +110,23 @@ export function ScrollViewer(props: Props) {
               setSize({ width: layout.width, height: layout.height })
             }
           >
-            {size.width > 0 && size.height > 0 && (
-              <Panel
-                key={axis + ":" + size.width + ":" + size.height}
-                {...props}
-                area={{ ...size, axis }}
-              />
-            )}
+            {size.width > 0 &&
+              size.height > 0 &&
+              ("scan" in props ? (
+                <Panel
+                  key={props.scan.uri + ":" + size.width + ":" + size.height}
+                  {...props}
+                  area={{ ...size, scan: props.scan }}
+                />
+              ) : (
+                axis && (
+                  <Panel
+                    key={axis + ":" + size.width + ":" + size.height}
+                    {...props}
+                    area={{ ...size, axis }}
+                  />
+                )
+              ))}
           </View>
         </SafeAreaView>
       </SafeAreaProvider>
@@ -113,21 +134,36 @@ export function ScrollViewer(props: Props) {
   );
 }
 
-function Panel({
-  face,
-  focus,
-  focusId,
-  select,
-  actions,
-  area,
-}: Props & { area: Canvas }) {
-  const { axis } = area;
-  const letters = scrollLetters(axis);
-  const box = museumBox(focus, face, focusId);
+function Panel(
+  props: (Props & { area: Canvas }) | (PrintProps & { area: PrintCanvas }),
+) {
+  const { area } = props;
+  const axis = "axis" in area ? area.axis : undefined;
+  const letters = axis ? scrollLetters(axis) : [];
+  const box =
+    "scan" in props
+      ? undefined
+      : museumBox(props.focus, props.face, props.focusId);
   const [selected, setSelected] = useState(letters.find(([, b]) => b === box));
-  const [show, setShow] = useState(true);
+  const [show, setShow] = useState(!!axis);
   const [failed, setFailed] = useState(false);
-  const [viewport, setViewport] = useState<Canvas>({ ...area, height: 0 });
+  const [visible, setVisible] = useState(
+    AppState.currentState !== "background",
+  );
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "background") {
+        setVisible(false);
+        setReady(false);
+      } else if (state === "active") setVisible(true);
+    });
+    return () => subscription.remove();
+  }, []);
+  const [viewport, setViewport] = useState<Canvas | PrintCanvas>({
+    ...area,
+    height: 0,
+  });
   const [pose, setPose] = useState(fullView);
   const live = useRef(pose);
   const start = useRef<GestureSnapshot | null>(null);
@@ -175,9 +211,18 @@ function Panel({
         style={{ flex: 1, overflow: "hidden" }}
         accessibilityLabel="整帖画布"
         onLayout={({ nativeEvent: { layout } }) => {
-          const canvas = { axis, width: layout.width, height: layout.height };
+          const canvas = {
+            ...area,
+            width: layout.width,
+            height: layout.height,
+          };
           setViewport(canvas);
-          if (!viewport.height && box?.axis === axis)
+          if (
+            !viewport.height &&
+            "axis" in canvas &&
+            box &&
+            box.axis === canvas.axis
+          )
             change(focusLetter(canvas, box));
         }}
         onStartShouldSetResponder={() => !failed}
@@ -192,7 +237,7 @@ function Panel({
         }}
         onResponderRelease={() => {
           const p = tap.current;
-          if (p && show) {
+          if (p && show && "axis" in viewport) {
             const c = positionAt(
               viewport,
               live.current,
@@ -208,6 +253,7 @@ function Panel({
         {failed ? (
           <Action label="原图加载失败，重试" press={() => setFailed(false)} />
         ) : (
+          visible &&
           viewport.height > 0 && (
             <View
               pointerEvents="none"
@@ -220,12 +266,21 @@ function Panel({
               }}
             >
               <Image
-                source={images[axis]}
+                source={
+                  "scan" in props
+                    ? { uri: props.scan.uri }
+                    : images[props.area.axis]
+                }
                 style={{ width: "100%", height: "100%" }}
                 resizeMode="stretch"
-                onError={() => setFailed(true)}
+                resizeMethod="resize"
+                onLoad={() => setReady(true)}
+                onError={() =>
+                  "scan" in props ? props.onFailure() : setFailed(true)
+                }
               />
-              {show &&
+              {ready &&
+                show &&
                 letters.map(([, b, id]) => (
                   <View
                     key={id}
@@ -244,10 +299,22 @@ function Panel({
             </View>
           )
         )}
+        {visible && !failed && !ready && (
+          <ActivityIndicator
+            pointerEvents="none"
+            accessibilityLabel="正在打开原帖"
+            color="#eedfc9"
+            style={{ position: "absolute", inset: 0 }}
+          />
+        )}
       </View>
       <View style={{ gap: 6, padding: 8 }}>
         <View style={{ minHeight: show ? 48 : 0, justifyContent: "center" }}>
-          {show && selected ? (
+          {"scan" in props ? (
+            <Text style={{ color: "#eedfc9" }}>
+              高清原帖 · 拖动看帖，双指缩放
+            </Text>
+          ) : show && selected ? (
             <ScrollView
               horizontal
               style={{ flexGrow: 0 }}
@@ -256,18 +323,18 @@ function Panel({
               <Action
                 label={"查「" + selected[0] + "」"}
                 active
-                press={() => select(selected[0], selected[2])}
+                press={() => props.select(selected[0], selected[2])}
               />
-              {actions(selected[0], selected[2])}
+              {props.actions(selected[0], selected[2])}
             </ScrollView>
           ) : (
             <Text style={{ color: "#eedfc9" }}>
-              {scrolls[axis].side} ·{" "}
+              {scrolls[props.area.axis].side} ·{" "}
               {show ? "点选字定位，双指缩放" : "拖动看帖，双指缩放"}
             </Text>
           )}
         </View>
-        {show && (
+        {show && axis && (
           <Text style={{ color: "#fffaf0", fontSize: 16 }}>
             {axis === 4 ? "释文：" : "节选（· 未录）："}
             {readingLine(axis).map((char, i) => (
@@ -297,7 +364,7 @@ function Panel({
                 active={selected?.[2] === id}
                 press={() => {
                   setSelected([char, b, id]);
-                  change(focusLetter(viewport, b));
+                  if ("axis" in viewport) change(focusLetter(viewport, b));
                 }}
               />
             ))}
@@ -314,10 +381,12 @@ function Panel({
             label={Math.round(pose.scale * 100) + "% · 复位"}
             press={() => change(fullView)}
           />
-          <Action
-            label={show ? "隐藏选字" : "显示选字"}
-            press={() => setShow(!show)}
-          />
+          {axis && (
+            <Action
+              label={show ? "隐藏选字" : "显示选字"}
+              press={() => setShow(!show)}
+            />
+          )}
         </ScrollView>
       </View>
     </>

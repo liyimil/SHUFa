@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
-import { Alert, Text, Image, Pressable, View } from "react-native";
+import { Alert, Text, Pressable, View } from "react-native";
+import { ScrollViewer } from "./ScrollViewer";
 import { fetch as send } from "expo/fetch";
 import { CatalogRequest } from "./catalog-request";
 import { downloads, scanUsage, scanUri } from "./scan-storage";
@@ -113,14 +114,17 @@ export function ScanDownloads() {
           </Text>
           <Text>{item.credit}</Text>
           {preview?.id === item.accession && (
-            <Image
-              accessibilityLabel={item.title}
-              source={{ uri: preview.uri }}
-              resizeMode="contain"
-              style={{ width: "100%", aspectRatio: item.width / item.height }}
-              onError={() => {
+            <ScrollViewer
+              scan={{
+                uri: preview.uri,
+                title: item.title,
+                width: item.width,
+                height: item.height,
+              }}
+              close={() => setPreview(undefined)}
+              onFailure={() => {
                 setPreview(undefined);
-                setError("图片显示失败，请重试。");
+                setError("原图无法显示，请重新查看缓存或联网下载。");
               }}
             />
           )}
