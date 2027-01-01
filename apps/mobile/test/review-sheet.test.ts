@@ -1,4 +1,14 @@
 import { it } from "node:test";
+it("keeps the rubbing separate from the letter and skips the first mixed column", () => {
+  const rubbing = metColumns(39899, 3552, 3000);
+  const letter = metColumns(45775, 3764, 2807);
+  assert.equal(rubbing.length, 57);
+  assert.equal(rubbing[0]?.column, 2);
+  assert.equal(rubbing.filter((c) => c.reading).length, 53);
+  assert.equal(letter.length, 109);
+  assert.equal(letter.filter((c) => c.reading).length, 91);
+  assert.throws(() => metColumns(39899, 3764, 2807));
+});
 it("preserves the blank opening of the second rubbing column", () => {
   const positions = metColumns(64029, 3280, 5176);
   assert.equal(positions.length, 97);

@@ -75,7 +75,11 @@ async function audit() {
         review: "pending",
         ...(source.id === 64029
           ? { note: "现代拓片 · 核查磨损、格线及邻字" }
-          : {}),
+          : source.id === 39899
+            ? {
+                note: "十三世纪拓本 · 核查白字连笔、缺损及朱色旁释，勿将旁释计作范字",
+              }
+            : {}),
       });
     if (source.workId === "1992.166.2a–ff") {
       for (const box of shiCells(String(source.id), source.width))
