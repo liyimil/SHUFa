@@ -59,9 +59,39 @@ try {
   await page.locator("#progress").filter({ hasText: "已记录 2 /" }).waitFor();
   assert.ok((await page.innerText("#identity")).includes(original[2].id));
   assert.equal(await page.inputValue("#reviewer"), "fixture");
+  const rubbing = original.findIndex((row) => row.accession === "1991.380");
+  assert.ok(rubbing > 1);
+  await page.selectOption("#jump", String(rubbing));
+  assert.match(await page.innerText("#source"), /十七帖/);
+  const disabled = (value) =>
+    page
+      .locator('#authenticity_grade option[value="' + value + '"]')
+      .evaluate((option) => option.disabled);
+  assert.equal(await disabled("A_ORIGINAL"), true);
+  assert.equal(await disabled("C_MODERN_COPY"), true);
+  assert.equal(await disabled("B_RUBBING_OR_AUTHORIZED_EDITION"), false);
+  await page.selectOption("#jump", "0");
+  assert.equal(await disabled("A_ORIGINAL"), false);
+  const invalid = structuredClone(rows);
+  for (const key of [
+    "decision",
+    "reviewer",
+    "reviewedAt",
+    "authenticity_grade",
+    "observed_character",
+    "canonical_character",
+    "image_quality",
+    "beginner_weight",
+  ])
+    invalid[rubbing][key] = rows[1][key];
+  await load(invalid);
+  await page
+    .locator("#message")
+    .filter({ hasText: "馆藏拓本不能标为原作" })
+    .waitFor({ timeout: 3000 });
   assert.deepEqual(errors, []);
   console.log(
-    "PASS offline editor: blank start, navigation guard, reject, accept, export, source mismatch, resume; " +
+    "PASS offline editor: blank start, navigation guard, reject, accept, export, source mismatch, resume, rubbing restrictions; " +
       rows.length +
       " rows",
   );

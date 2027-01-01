@@ -3,6 +3,14 @@ import assert from "node:assert/strict";
 import { reconcile } from "../tools/reconcile";
 import { reviewSheet } from "../tools/review-sheet";
 import { metColumns } from "../tools/met-columns";
+import { requiredGrade, sources, pendingStyles } from "../tools/review-sources";
+it("does not double-count leaves or infer cursive from mixed hands", () => {
+  const report = pendingStyles(
+    new Set(["1999.174.1", "1999.174.2", "1989.363.85"]),
+  );
+  assert.deepEqual(report.bySourceLabel, { 篆书: 1, 行草: 1 });
+  assert.deepEqual(report.missingExactLabels, ["楷书", "行书", "草书", "隶书"]);
+});
 
 const { records } = reviewSheet(
   metColumns(48926, 3837, 2640).map((c) => ({
@@ -24,6 +32,49 @@ const a = {
   authenticity_grade: "A_ORIGINAL",
 };
 const b = { ...a, reviewer: "B" };
+it("rejects unanimous misclassification across all known rubbing leaves", () => {
+  const rubbings = sources.filter((s) => "title" in s && /拓/.test(s.title));
+  assert.equal(rubbings.length, 9);
+  for (const scan of rubbings) {
+    const grade = requiredGrade(scan.accession);
+    assert.equal(grade, "B_RUBBING_OR_AUTHORIZED_EDITION");
+    const [row] = reviewSheet(
+      [
+        {
+          accession: scan.accession,
+          column: 1,
+          row: 1,
+          left: 10,
+          top: 10,
+          width: 100,
+          height: 100,
+        },
+      ],
+      new Map(),
+    ).records;
+    const accept = (reviewer: string, authenticity_grade: string) => ({
+      ...row,
+      reviewer,
+      authenticity_grade,
+      decision: "accept",
+      reviewedAt: a.reviewedAt,
+      observed_character: "山",
+      canonical_character: "山",
+      image_quality: 80,
+      beginner_weight: 75,
+    });
+    for (const invalid of ["A_ORIGINAL", "C_MODERN_COPY"])
+      assert.throws(
+        () => reconcile([row!], [accept("a", invalid)], [accept("b", invalid)]),
+        /rubbing grade/,
+      );
+    assert.equal(
+      reconcile([row!], [accept("a", grade)], [accept("b", grade)])
+        .alignedForManualCheck.length,
+      1,
+    );
+  }
+});
 it("accounts for every position without publishing matches", () => {
   assert.equal(records.length, 135);
   assert.equal(reconcile(batch, batch, [b]).pending, 1);
@@ -48,6 +99,7 @@ it("rejects stale, forged, incomplete or malformed entries", () => {
     { revision: "x" },
     { reviewedAt: "" },
     { canonical_character: "水" },
+    { variant_type: "TRADITIONAL" },
     { observed_character: "?" },
     { image_quality: 101 },
     { decision: "reject" },

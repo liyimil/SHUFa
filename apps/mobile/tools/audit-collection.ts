@@ -9,7 +9,13 @@ import { fonts } from "../src/study";
 import { sealGrid } from "./seal-grid";
 import { yangReading } from "./yang-readings";
 import { tiebaoCells } from "./tiebao";
-import { sources, matchAuthors, namedArtist } from "./review-sources";
+import {
+  sources,
+  matchAuthors,
+  namedArtist,
+  requiredGrade,
+  pendingStyles,
+} from "./review-sources";
 import { metColumns } from "./met-columns";
 import { shiCells } from "./shi-chen";
 import { zhengCells } from "./zheng-fu";
@@ -126,6 +132,7 @@ async function audit() {
         namedArtists: new Set(scans.map((s) => s.artist).filter(namedArtist))
           .size,
         scans: scans.length,
+        styles: pendingStyles(positioned),
         unpositionedWorks: [
           ...new Set(
             sources
@@ -186,18 +193,19 @@ async function audit() {
     const payload = JSON.stringify({
       batch,
       records,
-      scans: sources.map(
-        ({ id, accession, artist, credit, license, width, height, style }) => ({
-          id,
-          accession,
-          artist,
-          credit,
-          license,
-          width,
-          height,
-          style,
-        }),
-      ),
+      scans: sources.map((scan) => ({
+        id: scan.id,
+        accession: scan.accession,
+        artist: scan.artist,
+        credit: scan.credit,
+        license: scan.license,
+        width: scan.width,
+        height: scan.height,
+        style: scan.style,
+        title: "title" in scan ? scan.title : null,
+        date: scan.date,
+        requiredGrade: requiredGrade(scan.accession),
+      })),
     }).replaceAll("<", "\\u003c");
     writeFileSync(
       path + ".edit.html",

@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { reviewSheet } from "./review-sheet";
+import { requiredGrade } from "./review-sources";
 
 type Batch = ReturnType<typeof reviewSheet>["records"];
 const fields = [
@@ -67,12 +68,16 @@ function read(batch: Batch, input: unknown) {
         throw Error("Invalid reviewer or UTC date: " + id);
       reviewer = name;
       if (decision === "accept") {
+        const required = requiredGrade(original.accession);
+        if (required && row.authenticity_grade !== required)
+          throw Error("Incorrect rubbing grade: " + id);
         if (
           !han(observed_character) ||
           !han(canonical_character) ||
           (variant_type === null
             ? observed_character !== canonical_character
-            : !variants.includes(variant_type)) ||
+            : observed_character === canonical_character ||
+              !variants.includes(variant_type)) ||
           !grades.includes(row.authenticity_grade) ||
           !score(row.image_quality) ||
           !score(row.beginner_weight) ||

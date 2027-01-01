@@ -242,8 +242,21 @@
         rows.filter((x) => x.decision !== "pending").length +
         " / " +
         rows.length;
-      $("source").textContent =
-        s.artist + " · " + (s.style || "书体待核") + " · " + status[r.decision];
+      $("source").textContent = [
+        s.artist,
+        s.title,
+        s.date,
+        s.style || "书体待核",
+        status[r.decision],
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      for (const option of $("authenticity_grade").options)
+        option.disabled = !!(
+          option.value &&
+          s.requiredGrade &&
+          option.value !== s.requiredGrade
+        );
       $("identity").textContent =
         index +
         1 +
@@ -320,6 +333,11 @@
         return;
       }
       if (r.decision !== "accept") throw Error("无法识别的判定。");
+      const required = scans.find(
+        (s) => s.accession === r.accession,
+      ).requiredGrade;
+      if (required && r.authenticity_grade !== required)
+        throw Error("馆藏拓本不能标为原作或现代临本。");
       for (const field of ["observed_character", "canonical_character"])
         if (typeof r[field] !== "string" || !/^\p{Script=Han}$/u.test(r[field]))
           throw Error("原帖字与规范字各填一个汉字。");
