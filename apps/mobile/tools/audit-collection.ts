@@ -6,6 +6,7 @@ import { museumFaces, works, scriptStyles, scrolls } from "../src/liang";
 import { works as index } from "../src/collection";
 import { fonts } from "../src/study";
 import { sealGrid } from "./seal-grid";
+import { yangReading } from "./yang-readings";
 import { tiebaoCells } from "./tiebao";
 import { sources, matchAuthors } from "./review-sources";
 import { shiCells } from "./shi-chen";
@@ -85,6 +86,7 @@ async function audit() {
       for (const box of sealGrid(rgb, source.width, source.height, panel)) {
         cells.push({
           ...box,
+          ...yangReading(box),
           accession: source.accession,
           review: "pending",
           inspectStamp: panel >= 2 && box.column === 1 && box.row === 12,
@@ -121,7 +123,10 @@ async function audit() {
   );
   if (process.argv.includes("--positions")) console.log(JSON.stringify(cells));
   if (sheet) {
-    const { html, records } = reviewSheet(cells, letters);
+    const { html, records, pairedReadings } = reviewSheet(cells, letters);
+    console.log(
+      JSON.stringify({ pendingGroups: pairedReadings.length, pairedReadings }),
+    );
     const dir = "../../build/phase3-cma/";
     const batch = createHash("sha256")
       .update(JSON.stringify(records))

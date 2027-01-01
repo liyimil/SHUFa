@@ -1,6 +1,26 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import { reviewSheet } from "../tools/review-sheet";
+it("groups only distinct named authors and keeps repeat occurrences linked", () => {
+  const base = {
+    accession: "1999.174.1",
+    column: 2,
+    row: 1,
+    left: 20,
+    top: 20,
+    width: 100,
+    height: 130,
+    reading: "天",
+  };
+  const cells = [base, { ...base, row: 2, top: 150 }];
+  assert.deepEqual(reviewSheet(cells, new Map()).pairedReadings, []);
+  const sheet = reviewSheet(
+    [...cells, { ...base, accession: "2001.42" }],
+    new Map(),
+  );
+  assert.deepEqual(sheet.pairedReadings, ["天"]);
+  assert.match(sheet.html, /href="#p1999.174.1:2:2"/);
+});
 import { zhengCells } from "../tools/zheng-fu";
 it("keeps Met credit distinct and the uncertain opening unlabelled", () => {
   const { records, html } = reviewSheet(

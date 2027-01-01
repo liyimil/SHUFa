@@ -10,6 +10,7 @@ type Cell = {
   width: number;
   height: number;
   reading?: string;
+  note?: string;
   inspectStamp?: boolean;
   inspectRubbing?: boolean;
   inspectEdge?: boolean;
@@ -51,6 +52,7 @@ export function reviewSheet(
       .digest("hex");
     const authors = matchAuthors(existing, scan.artist, reading);
     const flags = [
+      cell.note ?? "",
       cell.inspectRubbing ? "清拓 · 核查残损与邻字" : "",
       cell.inspectStamp ? "疑似印章" : "",
       cell.inspectEdge ? "检查裁边" : "",
@@ -77,6 +79,24 @@ export function reviewSheet(
       note: "",
     };
   });
+  const groups = new Map<string, Map<string, string[]>>();
+  for (const r of records) {
+    if (!r.proposed) continue;
+    const artist = sources.find((s) => s.accession === r.accession)!.artist;
+    if (artist === "佚名") continue;
+    const group = groups.get(r.proposed) ?? new Map<string, string[]>();
+    const ids = group.get(artist) ?? [];
+    ids.push(r.id);
+    group.set(artist, ids);
+    groups.set(r.proposed, group);
+  }
+  const pairs = [...groups].filter(([, authors]) => authors.size > 1);
+  const links = pairs
+    .map(
+      ([char, authors]) =>
+        `<li>${escape(char)} · ${[...authors].map(([name, ids]) => escape(name) + " " + ids.map((id) => `<a href="#p${id}">${id}</a>`).join(" ")).join(" / ")}</li>`,
+    )
+    .join("");
   const sections = sources
     .map((scan) => {
       const rows = records.filter((r) => r.accession === scan.accession);
@@ -101,6 +121,7 @@ export function reviewSheet(
  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'">
  <title>墨习 · 待核原帖字位</title><style>body{margin:3%;background:#faf7ef;color:#24332e}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}article{padding:10px;background:white;break-inside:avoid}svg{display:block;width:100%;height:240px}b{font-size:22px}div{color:#a23624}article:target{outline:3px solid #a23624}</style>
  <h1>墨习 · ${records.length} 个待核字位</h1><p>编号为馆藏号 : 右起列 : 上起行。红框外保留相邻笔画。拟读不是定名。坐标为原图左、上、宽、高。</p>
+ <h2>本批同字线索 · ${pairs.length} 组（待核）</h2><ul>${links}</ul>
  ${sections}</html>`;
-  return { html, records };
+  return { html, records, pairedReadings: pairs.map(([char]) => char) };
 }

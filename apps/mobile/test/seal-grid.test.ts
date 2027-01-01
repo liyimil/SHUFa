@@ -1,6 +1,7 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import { sealGrid } from "../tools/seal-grid";
+import { yangReading } from "../tools/yang-readings";
 import sources from "../tools/cma-review.json";
 
 it("counts the six panels once and excludes the heading and signature", () => {
@@ -19,6 +20,16 @@ it("counts the six panels once and excludes the heading and signature", () => {
     for (let x = 100; x <= 730; x++) draw(x, y);
   const cells = panels.flatMap((_, i) => sealGrid(rgb, width, height, i + 1));
   assert.equal(cells.length, 205);
+  const readings = cells.map(yangReading);
+  assert.equal(readings[0]?.reading, "使");
+  assert.equal(readings[5]?.reading, "美");
+  assert.equal(readings[6]?.reading, undefined);
+  assert.equal(readings[7]?.reading, "背");
+  assert.equal(readings[142]?.reading, "錯");
+  assert.equal(readings[143]?.reading, "綜");
+  assert.equal(readings.at(-1)?.reading, "哉");
+  assert.throws(() => yangReading({ panel: 1, column: 1, row: 1 }));
+  assert.throws(() => yangReading({ panel: 6, column: 2, row: 11 }));
   assert.deepEqual(cells[0], {
     panel: 1,
     column: 2,
