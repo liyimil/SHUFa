@@ -75,6 +75,23 @@ function publicItem(base: string, row: CatalogGlyph) {
 }
 export type PublicItem = ReturnType<typeof publicItem>;
 export type OnlineGlyph = { uri: string; label: string; attribution: string };
+export async function readOnlineGlyph(
+  base: string,
+  item: PublicItem,
+  signal: AbortSignal,
+  send: PublicFetch,
+): Promise<OnlineGlyph> {
+  if (signal.aborted) throw Error("Cancelled");
+  const uri = await readPublicImage(base, item, signal, send);
+  if (signal.aborted) throw Error("Cancelled");
+  return {
+    uri,
+    label: [item.author, item.work, item.style, item.grade].join(" · "),
+    attribution: [item.edition, item.source, item.license, item.credit]
+      .filter(Boolean)
+      .join(" · "),
+  };
+}
 export async function readPublicPair(
   base: string,
   items: readonly PublicItem[],
@@ -86,18 +103,7 @@ export async function readPublicPair(
   const right = items.find((item) => item.id === ids[1]);
   if (!left?.image || !right?.image || left === right)
     throw Error("Select two available glyphs from one result");
-  const load = async (item: PublicItem) => {
-    if (signal.aborted) throw Error("Cancelled");
-    const uri = await readPublicImage(base, item, signal, send);
-    if (signal.aborted) throw Error("Cancelled");
-    return {
-      uri,
-      label: [item.author, item.work, item.style, item.grade].join(" · "),
-      attribution: [item.edition, item.source, item.license, item.credit]
-        .filter(Boolean)
-        .join(" · "),
-    };
-  };
+  const load = (item: PublicItem) => readOnlineGlyph(base, item, signal, send);
   return [await load(left), await load(right)];
 }
 export function catalogPage(items: PublicItem[], page: number, style = "") {

@@ -50,6 +50,7 @@ import { fontLicense } from "./study-fonts";
 import { matchingWorks, resolveSearch } from "./collection";
 import { GlyphInspector } from "./GlyphInspector";
 import { ScrollViewer } from "./ScrollViewer";
+import { PracticeGrid } from "./PracticeGrid";
 import { ScanDownloads, ScanStorage } from "./ScanDownloads";
 import { readingNotes } from "./reading";
 import { allWorks, galleryResults, type GalleryFilter } from "./gallery";
@@ -249,25 +250,7 @@ function Sheet({ sample, grid }: { sample: Sample; grid: string }) {
               <LiangImage {...sample} size={size} />
             </View>
           )}
-          {grid !== "无格" &&
-            [
-              "0deg",
-              "90deg",
-              ...(grid === "米字格" ? ["45deg", "-45deg"] : []),
-            ].map((angle) => (
-              <View
-                key={angle}
-                style={{
-                  position: "absolute",
-                  width: angle.includes("45") ? "141%" : "100%",
-                  height: sample.face >= 2 ? 2 : 1,
-                  backgroundColor: sample.face >= 2 ? "#8c3227bb" : "#bf765c92",
-                  borderTopWidth: sample.face >= 2 ? 1 : 0,
-                  borderTopColor: "#fff6ddcc",
-                  transform: [{ rotate: angle }],
-                }}
-              />
-            ))}
+          <PracticeGrid grid={grid} ink={sample.face >= 2} />
           {sample.face < 2 && (
             <Text
               allowFontScaling={false}

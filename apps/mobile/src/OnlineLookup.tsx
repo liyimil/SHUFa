@@ -1,19 +1,12 @@
 import { useEffect, useState } from "react";
-import {
-  AppState,
-  Image,
-  Pressable,
-  Text,
-  View,
-  StyleSheet,
-} from "react-native";
+import { AppState, Pressable, Text, View, StyleSheet } from "react-native";
 import { GlyphInspector } from "./GlyphInspector";
 import { fetch as send } from "expo/fetch";
 import { CatalogRequest } from "./catalog-request";
 import {
   readPublicCatalog,
   catalogPage,
-  readPublicImage,
+  readOnlineGlyph,
   readPublicPair,
   type OnlineGlyph,
   type PublicItem,
@@ -35,19 +28,19 @@ export function OnlineLookup({ char }: { char: string }) {
     useState<Awaited<ReturnType<typeof readPublicCatalog>>>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [photo, setPhoto] = useState<{ id: string; uri: string }>();
   const [page, setPage] = useState(0);
   const [style, setStyle] = useState("");
   const [anchor, setAnchor] = useState<PublicItem>();
-  const [pair, setPair] = useState<[OnlineGlyph, OnlineGlyph]>();
+  const [preview, setPreview] = useState<
+    [OnlineGlyph] | [OnlineGlyph, OnlineGlyph]
+  >();
   const current = catalogPage(result?.items ?? [], page, style);
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
       if (state !== "background") return;
       request.cancel();
       setBusy(false);
-      setPhoto(undefined);
-      setPair(undefined);
+      setPreview(undefined);
     });
     return () => {
       request.cancel();
@@ -57,10 +50,9 @@ export function OnlineLookup({ char }: { char: string }) {
   function clear() {
     request.cancel();
     setBusy(false);
-    setPhoto(undefined);
     setResult(undefined);
     setAnchor(undefined);
-    setPair(undefined);
+    setPreview(undefined);
     setStyle("");
     setPage(0);
     setError("");
@@ -76,19 +68,19 @@ export function OnlineLookup({ char }: { char: string }) {
     );
   }
   function view(item: PublicItem) {
-    setPhoto(undefined);
+    setPreview(undefined);
     setError("");
     setBusy(true);
     void request.run(
-      (signal) => readPublicImage(publicCatalog, item, signal, send),
-      (uri) => setPhoto({ id: item.id, uri }),
+      (signal) => readOnlineGlyph(publicCatalog, item, signal, send),
+      (glyph) => setPreview([glyph]),
       () => setError("字图不可用，请重查目录。"),
       () => setBusy(false),
     );
   }
   function compare(item: PublicItem) {
     if (!result || !anchor) return;
-    setPhoto(undefined);
+    setPreview(undefined);
     setBusy(true);
     setError("");
     void request.run(
@@ -100,7 +92,7 @@ export function OnlineLookup({ char }: { char: string }) {
           signal,
           send,
         ),
-      setPair,
+      setPreview,
       () => setError("未能加载两张字图，可重试或重新查询目录。"),
       () => setBusy(false),
     );
@@ -109,7 +101,7 @@ export function OnlineLookup({ char }: { char: string }) {
     <View style={styles.card}>
       <Text style={styles.body}>
         查询只发送「{char}
-        」至公开目录。加载请求一张图，联网并排重新请求两张图。不上传照片或练习记录。
+        」至公开目录。全屏临写加载一张图，联网并排重新加载两张图。仅供对照，不保存字图或记录练习。
       </Text>
       {busy ? (
         <Action
@@ -154,7 +146,6 @@ export function OnlineLookup({ char }: { char: string }) {
                   accessibilityState={{ selected: style === value }}
                   onPress={() => {
                     setPage(0);
-                    setPhoto(undefined);
                     setError("");
                     setStyle(value);
                   }}
@@ -201,11 +192,11 @@ export function OnlineLookup({ char }: { char: string }) {
               )}
             </View>
           )}
-          {pair && (
+          {preview && (
             <GlyphInspector
-              online={pair}
+              online={preview}
               char={result.canonical ?? char}
-              close={() => setPair(undefined)}
+              close={() => setPreview(undefined)}
             />
           )}
           {current.rows.map((item) => (
@@ -224,19 +215,8 @@ export function OnlineLookup({ char }: { char: string }) {
                   .filter(Boolean)
                   .join(" · ")}
               </Text>
-              {photo?.id === item.id ? (
-                <Image
-                  source={{ uri: photo.uri }}
-                  resizeMode="contain"
-                  accessibilityLabel={"在线范字" + item.author}
-                  style={{ width: "100%", aspectRatio: 1 }}
-                  onError={() => {
-                    setPhoto(undefined);
-                    setError("图片无法显示。");
-                  }}
-                />
-              ) : item.image && !busy ? (
-                <Action title="加载字图" press={() => view(item)} />
+              {item.image && !busy ? (
+                <Action title="加载字图 · 全屏临写" press={() => view(item)} />
               ) : !item.image ? (
                 <Text style={styles.body}>仅有出处，暂无图片</Text>
               ) : null}
@@ -257,7 +237,6 @@ export function OnlineLookup({ char }: { char: string }) {
             <Action
               title="上一页"
               press={() => {
-                setPhoto(undefined);
                 setError("");
                 setPage(page - 1);
               }}
@@ -267,7 +246,6 @@ export function OnlineLookup({ char }: { char: string }) {
             <Action
               title="下一页"
               press={() => {
-                setPhoto(undefined);
                 setError("");
                 setPage(page + 1);
               }}

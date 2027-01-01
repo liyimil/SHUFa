@@ -19,6 +19,8 @@ import { inspectTransform } from "./inspect-transform";
 import { families, fonts, type Sample, type Entry } from "./study";
 import { LiangImage } from "./LiangImage";
 import type { OnlineGlyph } from "./public-catalog";
+import { PracticeGrid } from "./PracticeGrid";
+import { grids } from "./study";
 
 type LocalInspector = {
   sample: Sample;
@@ -27,7 +29,7 @@ type LocalInspector = {
   online?: never;
 };
 type OnlineInspector = {
-  online: [OnlineGlyph, OnlineGlyph];
+  online: [OnlineGlyph] | [OnlineGlyph, OnlineGlyph];
   char: string;
   sample?: never;
   photos?: never;
@@ -39,6 +41,7 @@ export function GlyphInspector(
   const { sample, close, photos, compareFace, online } = props;
   const [index, setIndex] = useState(0);
   const [credits, setCredits] = useState(false);
+  const [grid, setGrid] = useState<(typeof grids)[number]>("无格");
   const [failed, setFailed] = useState<string[]>([]);
   const photo = photos?.[index];
   const panels: (Sample | OnlineGlyph)[] =
@@ -48,7 +51,9 @@ export function GlyphInspector(
       : [sample]);
   const pair = panels.length === 2;
   const target = online
-    ? "在线对照"
+    ? pair
+      ? "在线对照"
+      : "在线范字"
     : pair
       ? "对照原帖"
       : photo
@@ -59,7 +64,7 @@ export function GlyphInspector(
     80,
     Math.min(
       pair ? (width - 40) / 2 : width - 32,
-      height - (photo ? 356 : pair ? 310 : 280),
+      height - (online ? 352 : photo ? 356 : pair ? 310 : 280),
     ),
   );
   const [pose, setPose] = useState(defaultComparisonTransform);
@@ -111,12 +116,14 @@ export function GlyphInspector(
             backgroundColor: "#f8f5ee",
             alignItems: "center",
             justifyContent: "center",
-            gap: 18,
+            gap: online ? 10 : 18,
           }}
         >
           <Text style={{ fontSize: 19, color: "#252f2a" }}>
             {online
-              ? "在线同字对照"
+              ? pair
+                ? "在线同字对照"
+                : "在线临写"
               : pair
                 ? "同字对照"
                 : fonts[photo?.item.face ?? sample.face]}{" "}
@@ -130,7 +137,8 @@ export function GlyphInspector(
               {online.map((glyph, i) => (
                 <View key={i} style={{ gap: 8 }}>
                   <Text style={{ fontSize: 18, color: "#203e36" }}>
-                    {i ? "右图" : "左图"} · {glyph.label}
+                    {pair ? (i ? "右图 · " : "左图 · ") : ""}
+                    {glyph.label}
                   </Text>
                   <Text
                     selectable
@@ -175,7 +183,7 @@ export function GlyphInspector(
                   const picture = "uri" in current ? current : photo;
                   return (
                     <View key={i} style={{ width: size, gap: 8 }}>
-                      {pair && (
+                      {(pair || online) && (
                         <Text
                           numberOfLines={3}
                           style={{ color: "#252f2a", textAlign: "center" }}
@@ -213,7 +221,21 @@ export function GlyphInspector(
                                 : "本机图片已丢失或损坏"}
                             </Text>
                           ) : (
-                            <View pointerEvents="none">
+                            <View
+                              pointerEvents="none"
+                              style={{
+                                width: size,
+                                height: size,
+                                alignItems: "center",
+                                justifyContent: "center",
+                                overflow: "hidden",
+                                transform: [
+                                  { translateX: pose.translateX },
+                                  { translateY: pose.translateY },
+                                  { scale: pose.scale },
+                                ],
+                              }}
+                            >
                               <Image
                                 key={photo?.uri ?? i}
                                 resizeMode="contain"
@@ -224,13 +246,9 @@ export function GlyphInspector(
                                 style={{
                                   width: size,
                                   height: size,
-                                  transform: [
-                                    { translateX: pose.translateX },
-                                    { translateY: pose.translateY },
-                                    { scale: pose.scale },
-                                  ],
                                 }}
                               />
+                              {online && <PracticeGrid grid={grid} />}
                             </View>
                           )
                         ) : !("face" in current) ? null : current.face >= 2 ? (
@@ -276,6 +294,31 @@ export function GlyphInspector(
                   );
                 })}
               </View>
+              {online && (
+                <View style={{ flexDirection: "row" }}>
+                  {grids.map((value) => (
+                    <Pressable
+                      key={value}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: grid === value }}
+                      onPress={() => setGrid(value)}
+                      style={{
+                        padding: 14,
+                        backgroundColor: grid === value ? "#203e36" : "#eee7da",
+                        borderRadius: 6,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          color: grid === value ? "#fffdf8" : "#203e36",
+                        }}
+                      >
+                        {value}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
               <Text style={{ color: "#625949" }}>
                 {pair
                   ? "在任一图上缩放或拖动，两图同步"
@@ -320,7 +363,7 @@ export function GlyphInspector(
                 style={{ padding: 14 }}
               >
                 <Text style={{ fontSize: 17, color: "#a23624" }}>
-                  {credits ? "返回对照" : "查看出处"}
+                  {credits ? (pair ? "返回对照" : "返回临写") : "查看出处"}
                 </Text>
               </Pressable>
             )}

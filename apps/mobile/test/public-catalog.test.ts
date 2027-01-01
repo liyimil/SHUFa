@@ -5,6 +5,7 @@ import {
   catalogPage,
   readPublicCatalog,
   readPublicImage,
+  readOnlineGlyph,
   readPublicPair,
   type PublicFetch,
 } from "../src/public-catalog";
@@ -167,10 +168,11 @@ it("sends only an explicit anonymous single-character GET, and loads image separ
   const row = result.items[0]!;
   assert.equal(row.grade, "拓本或授权版本");
   assert.equal(row.credit, "测试署名");
-  assert.equal(
-    await readPublicImage(base, row, signal, send),
-    "data:image/webp;base64," + image.toString("base64"),
-  );
+  assert.deepEqual(await readOnlineGlyph(base, row, signal, send), {
+    uri: "data:image/webp;base64," + image.toString("base64"),
+    label: "测试书家 · 测试碑 · 楷书 · 拓本或授权版本",
+    attribution: "测试拓本 · 测试馆 · 测试许可 · 测试署名",
+  });
   assert.deepEqual(calls, [base + "/characters/%E6%B0%B4/glyphs", url]);
   await assert.rejects(
     readPublicImage(
