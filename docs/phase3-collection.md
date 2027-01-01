@@ -22,6 +22,14 @@
 - [清拓《史晨碑》](https://www.metmuseum.org/art/collection/search/36445) 19 世纪拓本，碑刻年代为 169 年。书家佚名，不计具名书家。当前只取首图，印章、残损处待排除。
 - [王羲之《十七帖》之成都帖](https://www.metmuseum.org/art/collection/search/39899) 13 世纪拓本，非原墨迹。当前只取首图，待核字位和书体。
 
+## 第三批 · 清拓《史晨碑》
+
+最新批号 2b488052edc9，17 张图中共 573 个待核位置（292 个有拟读，224 个不同字头，281 个尚未定字），不计入正式收录。前两批为快照，不与本批累加。
+
+核对[馆方对象记录](https://collectionapi.metmuseum.org/public/collection/v1/objects/36445)的 primaryImage DP363587（本地 36445.jpg）及 additionalImages 中 DP363588 至 DP363593。后六张按[附图清单](../apps/mobile/tools/shi-chen.json)的 id 下载为同名 .jpg；下载地址在主图 URL 中以该 id 替换 DP363587。沿用同件馆藏的 Public Domain 标识、署名及年代；内部带 @ 图号的定位键不是新的馆藏号。7 张图仅计 1 件清拓，不计具名书家；不纳入跨书家候选。
+
+[字位表](../apps/mobile/tools/shi-chen.ts)逐图从右向左、从上向下量取，每图 6 列，每列 6 格。252 格中跳过 44 处空白、印章及明显残损，保留 208 处，含 134 个拟读和 74 个未释字。逐字仍须复核墨白反转、残损、相邻字、文字及版本，不能直接拿来训练或发布。
+
 ## 重现
 
 仓库根目录运行 `pnpm --filter @calligraphy/mobile audit:collection --sheet`，先按下文准备原图。打开 build/phase3-cma 下的 review-批号.html，旁边保留同目录原图。红框显示拟裁区域，外侧显示相邻笔画。首批 c41dcfb52349，349 个独立字位，13 处优先核查。可在地址末尾加 `#p2001.42:5:1` 跳至「天」。

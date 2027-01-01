@@ -7,10 +7,9 @@ import { works as index } from "../src/collection";
 import { fonts } from "../src/study";
 import { sealGrid } from "./seal-grid";
 import { tiebaoCells } from "./tiebao";
-import cma from "./cma-review.json";
-import met from "./met-review.json";
+import { sources, matchAuthors } from "./review-sources";
+import { shiCells } from "./shi-chen";
 import { zhengCells } from "./zheng-fu";
-const sources = [...cma, ...met];
 
 async function audit() {
   const positions = new Set<string>();
@@ -63,6 +62,10 @@ async function audit() {
       info.height !== source.height
     )
       throw Error("Scan mismatch: " + path);
+    if (source.workId === "1992.166.2a–ff") {
+      for (const box of shiCells(String(source.id), source.width))
+        cells.push({ ...box, accession: source.accession, review: "pending" });
+    }
     if (source.id === 65630) {
       for (const box of zhengCells(source.width, source.height))
         cells.push({ ...box, accession: source.accession, review: "pending" });
@@ -96,7 +99,19 @@ async function audit() {
     JSON.stringify({
       checked: sources.length,
       proposedDistinct: readings.size,
-      possibleMatches: [...readings].filter((char) => letters.has(char)),
+      possibleMatches: [
+        ...new Set(
+          cells.flatMap((c) => {
+            const source = sources.find((s) => s.accession === c.accession)!;
+            return "reading" in c &&
+              c.reading &&
+              matchAuthors(letters, source.artist, c.reading).length
+              ? [c.reading]
+              : [];
+          }),
+        ),
+      ],
+      unlabelled: cells.filter((c) => !("reading" in c) || !c.reading).length,
       inspectEdge: cells.filter((c) => "inspectEdge" in c && c.inspectEdge)
         .length,
       unreviewedCells: cells.length,

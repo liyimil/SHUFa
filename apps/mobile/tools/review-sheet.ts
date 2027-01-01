@@ -1,7 +1,5 @@
 import { createHash } from "node:crypto";
-import cma from "./cma-review.json";
-import met from "./met-review.json";
-const sources = [...cma, ...met];
+import { sources, matchAuthors } from "./review-sources";
 
 type Cell = {
   accession: string;
@@ -13,6 +11,7 @@ type Cell = {
   height: number;
   reading?: string;
   inspectStamp?: boolean;
+  inspectRubbing?: boolean;
   inspectEdge?: boolean;
 };
 function escape(text: string) {
@@ -50,10 +49,9 @@ export function reviewSheet(
     const revision = createHash("sha256")
       .update(JSON.stringify([id, scan.sha256, box, reading ?? null]))
       .digest("hex");
-    const authors = reading
-      ? [...(existing.get(reading) ?? [])].filter((a) => a !== scan.artist)
-      : [];
+    const authors = matchAuthors(existing, scan.artist, reading);
     const flags = [
+      cell.inspectRubbing ? "清拓 · 核查残损与邻字" : "",
       cell.inspectStamp ? "疑似印章" : "",
       cell.inspectEdge ? "检查裁边" : "",
       authors.length ? "同字候选：" + authors.join("、") : "",
