@@ -6,6 +6,14 @@ type Layout = {
   columns: [number, number, number[], string, number?][];
 };
 const layouts: Record<string, Layout> = {
+  55495: {
+    size: [2978, 3722],
+    scale: 5,
+    columns: [
+      [337, 422, [132, 234, 335, 434, 530, 632], "？？德？？"],
+      [169, 251, [138, 238, 335, 436, 524, 633], "？？？自？"],
+    ],
+  },
   "DP-24438-002": {
     size: [4000, 1424],
     scale: 1,

@@ -12,7 +12,7 @@
 
 1. 当前可复查的是[133 离线体验包与 42 张模拟器截图](ANDROID_PREVIEW_133.md)，开发机 `build/MoXi-Android-133.zip`。真机基线仍为 119。先检查本人草稿和签名；仅覆盖、不卸载、不清数据。项目内 ADB 可传 `-Sdk build/android-adb` 给 check-android-device.ps1。
 2. 129 含首次引导、重点复习和前后台恢复。129 后源码新增五体在线筛选及后台书体继承，数据库迁移 026 未在用户环境执行。核对 Actions 的 head SHA 后再归档，不要直接用最高版本号。移动端测试 `pnpm --filter @calligraphy/mobile test` 和 `pnpm --filter @calligraphy/mobile typecheck`。
-3. [内容复核](docs/phase3-collection.md)：批号 f6a46b7fff17，30 图 1,413 处全部待审，原图及两份独立意见不要提交。需指定两位复核人，再按导入手册核对。APK 内置仍为 3 件 19 处，不能按候选数字宣传。
+3. [内容复核](docs/phase3-collection.md)：批号 82199e5f40c3，31 图 1,423 处全部待审，原图及两份独立意见不要提交。需指定两位复核人，再按导入手册核对。APK 内置仍为 3 件 19 处，不能按候选数字宣传。
 4. 未提供可信服务地址。联网预览需另配 Actions 变量 ANDROID_CATALOG_URL 并手动启用 catalog；默认离线。验证服务契约、授权、缓存和隐私后再考虑上线。不要为解决测试自动部署、付费或启用用户上传。
 
 ### 第二轮如何使用旧成果

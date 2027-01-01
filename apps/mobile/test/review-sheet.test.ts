@@ -1,4 +1,15 @@
 import { it } from "node:test";
+it("counts Zhao Zhiqian's two strips as one work, without the dedications", () => {
+  const pair = metColumns(55495, 2978, 3722);
+  const scan = sources.find((s) => s.id === 55495)!;
+  assert.equal(scan.workId, "2000.345.1, .2");
+  assert.equal(scan.style, "篆书");
+  assert.equal(scan.review, "pending");
+  assert.equal(pair.length, 10);
+  assert.equal(pair.filter((p) => p.column === 1).length, 5);
+  assert.ok(pair[0]!.left > pair[5]!.left);
+  assert.equal(pair.filter((p) => !p.reading).length, 8);
+});
 it("tracks both slopes on a fan and binds Zhao positions to the detail image", () => {
   const stone = metColumns(49174, 3896, 1827);
   const shen = metColumns(45684, 2000, 1040);
