@@ -62,6 +62,8 @@
 
 ### C6 · 按需联网，离线可用
 
+[133 离线版](ANDROID_PREVIEW_133.md) 已通过 Android 35 回归、权限签名与截图打包检查。[CI 155](https://github.com/liyimil/SHUFa/actions/runs/53120148556) 通过 11 次匿名请求的 Node 联调。独立 Android catalog check 工作流在临时 x86_64 构建中只信任单次生成的证书，通过 adb reverse 连接 127.0.0.1:18443 的 HTTPS 测试服务。复用文徵明、宋理宗「水」局部，目录字段为模拟数据；预期一次查询及三次字图 GET。检查单图、双图可见笔画、放大、格线和署名，仅归档测试截图，不交付此包。与真实目录、真机及正式内容验收分开记录。
+
 [131 离线体验包与 42 张截图](ANDROID_PREVIEW_131.md)已通过 Android 35 模拟器回归，签名与 119 一致，320 dp / 1.35 字号下查字提示已完整显示。未接入联网内容，未在 vivo S15 验证覆盖安装。
 
 缓存验证：[ScanCache](apps/mobile/src/scan-cache.ts) 只接受构建清单中已批准的 CC0 馆藏号，固定馆方 HTTPS JPEG 地址、长度、类型和 SHA-256。独立于 no-store 字图接口。2026-12-31 在 apps/mobile 下设置 CMA_SCAN_CHECK=1 执行 `node --import tsx --test test/scan-cache.test.ts`，4 项通过。Node 实际下载梁启超左轴 428289 字节，与内置文件摘要一致，再不提供请求函数读取命中。测试使用隔离的内存文件表与模拟批准标记，不是内容双审或安卓联网证据。默认跳过真实网络用例。

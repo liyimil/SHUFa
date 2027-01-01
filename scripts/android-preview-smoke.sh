@@ -32,6 +32,13 @@ device shell input keyevent KEYCODE_WAKEUP
 device shell wm dismiss-keyguard
 # Give both actions room even with large default fonts.
 device shell wm density 360
+if [[ "${1:-}" == catalog-fixture ]]; then
+  [[ "$EXPO_PUBLIC_CATALOG_URL" == https://127.0.0.1:18443/api/v1 ]]
+  device install apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+  device reverse tcp:18443 tcp:18443
+  node scripts/android-catalog-fixture.mjs run
+  exit 0
+fi
 device install calligraphy-preview.apk
 # Android shell input text cannot type CJK. Install a separate, permissionless
 # clipboard fixture on this ephemeral emulator only, outside the release APK.

@@ -1027,10 +1027,59 @@ async function compactHome() {
     else adb("shell", "settings", "put", "system", "font_scale", scale);
   }
 }
+const catalogFixture = process.argv[2] === "catalog-fixture";
+async function exerciseCatalog() {
+  assert.equal(process.env.PREVIEW_RUNNER, "github-hosted");
+  restart();
+  tap(await control("看两种写法"));
+  tap(await control("联网查「水」"));
+  await control("收起在线结果");
+  capture("catalog-results");
+  tap(await control("加载字图 · 全屏临写", true));
+  const single = await control("在线范字放大画布");
+  await checkInk("catalog-single", single);
+  tap(await control("米字格"));
+  tap(await control("放大在线范字"));
+  await control("150% · 复位");
+  capture("catalog-grid");
+  tap(await control("关闭大图"));
+  tap(await control("选作对照左图", true));
+  tap(await control("联网并排 · 以此为右图", true));
+  for (const author of ["文徵明", "宋理宗"]) {
+    const panel = await find(
+      author,
+      (row) =>
+        row["content-desc"]?.startsWith(author) &&
+        row["content-desc"].endsWith("对照画布"),
+    );
+    await checkInk(
+      "catalog-pair-" + (author === "文徵明" ? "left" : "right"),
+      panel,
+    );
+  }
+  tap(await control("放大在线对照"));
+  await control("150% · 复位");
+  capture("catalog-pair-zoom");
+  tap(await control("查看出处"));
+  await control("返回对照");
+  assert.equal(
+    screen().filter((row) => row.text?.includes("仅供模拟器验证")).length,
+    2,
+  );
+  capture("catalog-credits");
+  tap(await control("返回对照"));
+  await control("150% · 复位");
+  tap(await control("关闭大图"));
+  adb("shell", "input", "swipe", "48", "750", "48", "2000", "250");
+  await control("取消左图选择", true);
+}
 try {
-  await exerciseDraft();
-  await compactHome();
+  if (catalogFixture) await exerciseCatalog();
+  else {
+    await exerciseDraft();
+    await compactHome();
+  }
 } catch (error) {
-  capture("failure");
+  capture(catalogFixture ? "catalog-failure" : "failure");
   throw error;
 }
