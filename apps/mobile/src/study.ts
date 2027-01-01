@@ -94,6 +94,7 @@ export type Notebook = {
   daily?: { day: number; source: string; skipped: boolean };
   list?: Sample[];
   resumeId?: string;
+  reviewIds?: string[];
   current?: Sample;
   grid?: (typeof grids)[number];
   saved: Sample[];
@@ -158,6 +159,12 @@ export function restore(raw: string): Notebook {
       throw Error("Unknown practice position");
   } else if (book.resumeId !== undefined) throw Error("Missing practice list");
   // A damaged optional preference must not lock users out of their work.
+  if (Array.isArray(book.reviewIds)) {
+    const practiced = new Set(book.history.map(sourceId));
+    book.reviewIds = [
+      ...new Set(book.reviewIds.filter((id) => practiced.has(id))),
+    ];
+  } else delete book.reviewIds;
   if (book.introduction !== true) delete book.introduction;
   if (
     book.daily !== undefined &&

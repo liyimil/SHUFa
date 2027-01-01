@@ -701,10 +701,14 @@ async function exerciseDraft() {
   tap(await control("我的"));
   tap(await control("取消收藏"));
   await control("收藏 · 0");
+  tap(await control("标为重点复习", true));
+  await control("取消重点复习", true);
   restart();
   tap(await control("我的"));
   await control("收藏 · 0");
   await control("练习记录 · 1");
+  tap(await control("取消重点复习", true));
+  await control("标为重点复习", true);
   capture("unfavorite-restored");
   await openCapture();
   tap(await control("拍摄单字"));

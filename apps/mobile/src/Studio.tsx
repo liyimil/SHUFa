@@ -56,7 +56,12 @@ import { allWorks, galleryResults, type GalleryFilter } from "./gallery";
 import { OnlineLookup, publicCatalog } from "./OnlineLookup";
 import { PracticeCalendar } from "./PracticeCalendar";
 import { addToList, editList, listPosition, practiceAt } from "./practice-list";
-import { localDay, recommendPractice } from "./practice-calendar";
+import {
+  localDay,
+  recommendPractice,
+  toggleReview,
+  withoutEntry,
+} from "./practice-calendar";
 import { dailyTask, editDaily } from "./daily-task";
 import { images, LiangImage } from "./LiangImage";
 import {
@@ -697,8 +702,7 @@ export default function Studio() {
     }
   }
   function removeEntry(item: Entry) {
-    const commit = () =>
-      save({ ...book, history: book.history.filter((row) => row !== item) });
+    const commit = () => save(withoutEntry(book, item));
     if (item.photo) {
       try {
         const image = photoFile(item.photo);
@@ -997,9 +1001,21 @@ export default function Studio() {
               温习「{review.item.char}」 · {fonts[review.item.face]}
             </Text>
             <Text style={s.body}>
-              {review.favorite ? "已收藏 · " : ""}上次练习是 {review.days} 天前
+              {review.marked
+                ? "重点复习 · "
+                : review.favorite
+                  ? "已收藏 · "
+                  : ""}
+              上次练习是 {review.days} 天前
             </Text>
             <Button label="重温这个字" soft press={() => start(review.item)} />
+            {review.marked && (
+              <Button
+                soft
+                label="取消重点复习"
+                press={() => save(toggleReview(book, review.item))}
+              />
+            )}
           </View>
         )}
         <Pressable
@@ -1670,6 +1686,7 @@ export default function Studio() {
           )
             return null;
           const previous = previousPhoto(book.history, i);
+          const marked = book.reviewIds?.includes(sourceId(item));
           return (
             <View key={item.photo ?? item.at + ":" + i} style={s.card}>
               <RecordHeading sample={item} at={item.at} />
@@ -1688,6 +1705,11 @@ export default function Studio() {
               <View style={s.row}>
                 {item.photo && <Review item={item} previous={previous} />}
                 <Button label="再练" press={() => start(item)} />
+                <Button
+                  soft
+                  label={marked ? "取消重点复习" : "标为重点复习"}
+                  press={() => save(toggleReview(book, item))}
+                />
                 <Button
                   soft
                   label="删除记录"

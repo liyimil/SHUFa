@@ -4,8 +4,10 @@ import {
   localDay,
   monthSummary,
   recommendPractice,
+  toggleReview,
+  withoutEntry,
 } from "../src/practice-calendar";
-import type { Entry } from "../src/study";
+import { restore, sourceId, type Entry } from "../src/study";
 
 const wen = { char: "水", face: 3 } as const;
 const song = { char: "水", face: 4 } as const;
@@ -46,14 +48,37 @@ it("reviews the exact source, honoring favorites but not recommending today's pr
     item: c,
     days: 3,
     favorite: true,
+    marked: false,
   });
   assert.deepEqual(recommendPractice({ history, saved: [] }, later), {
     item: b,
     days: 4,
     favorite: false,
+    marked: false,
   });
   assert.equal(
     recommendPractice({ history: [c], saved: [] }, new Date(a.at)),
     undefined,
+  );
+});
+it("keeps focus independent of favorites, across restarts and until last record is removed", () => {
+  const book = { history, saved: [song] };
+  const later = new Date(2024, 2, 4);
+  const marked = restore(JSON.stringify(toggleReview(book, a)));
+  assert.deepEqual(marked.reviewIds, [sourceId(c)]);
+  assert.deepEqual(recommendPractice(marked, later), {
+    item: c,
+    days: 3,
+    favorite: false,
+    marked: true,
+  });
+  assert.deepEqual(recommendPractice(marked, new Date(c.at))?.item, b);
+  assert.deepEqual(recommendPractice(toggleReview(marked, c), later)?.item, b);
+  const older = withoutEntry(toggleReview(book, c), c);
+  assert.equal(recommendPractice(older, later)?.item, a);
+  assert.deepEqual(withoutEntry(older, a).reviewIds, []);
+  assert.deepEqual(
+    restore(JSON.stringify({ ...book, reviewIds: ["unknown", null] })).history,
+    history,
   );
 });

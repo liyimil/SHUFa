@@ -34,7 +34,29 @@ export function monthSummary(history: Entry[], date: Date) {
   };
 }
 
+export function toggleReview(book: Notebook, item: Entry): Notebook {
+  const ids = new Set(book.reviewIds);
+  const id = sourceId(item);
+  if (ids.has(id)) ids.delete(id);
+  else if (book.history.some((row) => sourceId(row) === id)) ids.add(id);
+  return { ...book, reviewIds: [...ids] };
+}
+export function withoutEntry(book: Notebook, item: Entry): Notebook {
+  const history = book.history.filter((row) => row !== item);
+  const id = sourceId(item);
+  if (
+    book.reviewIds?.includes(id) &&
+    !history.some((row) => sourceId(row) === id)
+  )
+    return {
+      ...book,
+      history,
+      reviewIds: book.reviewIds.filter((key) => key !== id),
+    };
+  return { ...book, history };
+}
 export function recommendPractice(book: Notebook, today: Date) {
+  const marked = new Set(book.reviewIds);
   const saved = new Set(book.saved.map(sourceId));
   const latest = new Map<string, Entry>();
   for (const item of book.history) {
@@ -42,16 +64,16 @@ export function recommendPractice(book: Notebook, today: Date) {
     if ((latest.get(key)?.at ?? -Infinity) < item.at) latest.set(key, item);
   }
   let best;
+  let priority = -1;
   for (const [key, item] of latest) {
     const days = localDay(today) - localDay(new Date(item.at));
     if (!(days >= 1)) continue;
     const favorite = saved.has(key);
-    if (
-      !best ||
-      (favorite && !best.favorite) ||
-      (favorite === best.favorite && days > best.days)
-    )
-      best = { item, days, favorite };
+    const rank = marked.has(key) ? 2 : favorite ? 1 : 0;
+    if (!best || rank > priority || (rank === priority && days > best.days)) {
+      best = { item, days, favorite, marked: marked.has(key) };
+      priority = rank;
+    }
   }
   return best;
 }
