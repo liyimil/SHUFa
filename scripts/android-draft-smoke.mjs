@@ -452,6 +452,13 @@ async function checkStudyNavigation() {
 }
 
 async function exerciseDraft() {
+  await control("看两种写法");
+  tap(await control("跳过引导"));
+  await control("换一字");
+  restart();
+  await control("开始临摹");
+  assert.ok(!screen().some((row) => row["content-desc"] === "跳过引导"));
+  capture("home-skip");
   await checkStudyNavigation();
   tap(await control("换一字"));
   tap(await control("今天跳过"));
@@ -938,8 +945,53 @@ async function exerciseDraft() {
 
 assert.equal(process.env.GITHUB_ACTIONS, "true");
 assert.equal(process.env.PREVIEW_RUNNER, "github-hosted");
+// Final pass on the disposable Android 35 emulator only. No phone settings.
+async function compactHome() {
+  const scale = adb("shell", "settings", "get", "system", "font_scale")
+    .toString()
+    .trim();
+  assert.match(scale, /^(?:null|\d+(?:\.\d+)?)$/);
+  try {
+    adb("shell", "wm", "size", "720x1520");
+    adb("shell", "settings", "put", "system", "font_scale", "1.35");
+    restart();
+    await find(
+      "compact lookup field",
+      (row) => row.package === app && row.class === "android.widget.EditText",
+    );
+    const bounds = [];
+    for (const name of ["首页", "碑帖", "查字页", "习字", "我的"]) {
+      const tab = await find(
+        name,
+        (row) => row.package === app && row["content-desc"] === name,
+      );
+      const [x, y, right, bottom] = tab.bounds.match(/-?\d+/g).map(Number);
+      assert.ok(
+        x >= 0 &&
+          right <= 720 &&
+          y > 0 &&
+          bottom <= 1520 &&
+          right > x &&
+          bottom > y,
+      );
+      assert.ok(!bounds.length || bounds.at(-1) <= x);
+      bounds.push(right);
+    }
+    capture("compact-home");
+    tap(await control("查字页"));
+    tap(await control("查水", true));
+    await control("并排放大", true);
+    capture("compact-water");
+  } finally {
+    adb("shell", "wm", "size", "reset");
+    if (scale === "null")
+      adb("shell", "settings", "delete", "system", "font_scale");
+    else adb("shell", "settings", "put", "system", "font_scale", scale);
+  }
+}
 try {
   await exerciseDraft();
+  await compactHome();
 } catch (error) {
   capture("failure");
   throw error;

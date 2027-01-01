@@ -1,7 +1,25 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { commitNotebook, restore, sourceId } from "../src/study";
+import {
+  commitNotebook,
+  restore,
+  sourceId,
+  newNotebook,
+  finishIntroduction,
+} from "../src/study";
 import { coverage } from "../src/study-fonts";
+
+it("only new installs opt into the hint and skipping it creates no practice", () => {
+  const legacy = { saved: [], history: [] };
+  assert.deepEqual(restore(JSON.stringify(legacy)), legacy);
+  const first = newNotebook();
+  assert.equal(first.introduction, true);
+  assert.deepEqual(restore(JSON.stringify(finishIntroduction(first))), legacy);
+  assert.deepEqual(
+    restore(JSON.stringify({ ...legacy, introduction: "true" })),
+    legacy,
+  );
+});
 
 // Freeze the original positions independently of the current catalog ordering.
 const positions = [

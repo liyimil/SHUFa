@@ -28,6 +28,8 @@ import Capture from "./App";
 import {
   families,
   commitNotebook,
+  newNotebook,
+  finishIntroduction,
   grids,
   photoName,
   stagedPhotoAction,
@@ -139,7 +141,7 @@ function recoverDeletions(history: Entry[]) {
 }
 function load() {
   try {
-    if (!file.exists) return { saved: [], history: [] };
+    if (!file.exists) return newNotebook();
     const restored = restore(file.textSync());
     try {
       recoverDeletions(restored.history);
@@ -606,6 +608,14 @@ export default function Studio() {
   function save(next: Notebook) {
     try {
       if (!initial) throw new Error();
+      if (
+        next.introduction &&
+        (next.current ||
+          next.history.length ||
+          next.saved.length ||
+          next.list?.length)
+      )
+        next = finishIntroduction(next);
       const pending = new File(Paths.document, "study-v1-pending.json");
       commitNotebook(next, {
         write: (data) => pending.write(data),
@@ -832,6 +842,28 @@ export default function Studio() {
     page === "首页" ? (
       <>
         {searchBox}
+        {book.introduction && (
+          <View style={{ gap: 8 }}>
+            <Text style={s.title}>第一次来，先看两种「水」</Text>
+            <Text style={s.body}>
+              并排看文徵明和宋理宗的写法。没带笔也能先收藏，回到「我的」再练。
+            </Text>
+            <View style={s.row}>
+              <Button
+                label="看两种写法"
+                press={() => {
+                  save(finishIntroduction(book));
+                  search("水");
+                }}
+              />
+              <Button
+                soft
+                label="跳过引导"
+                press={() => save(finishIntroduction(book))}
+              />
+            </View>
+          </View>
+        )}
         {(current || !task.skipped) && (
           <View
             style={[

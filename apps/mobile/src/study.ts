@@ -79,6 +79,7 @@ export function removeStudyPhoto(
 }
 export const grids = ["米字格", "田字格", "无格"] as const;
 export type Notebook = {
+  introduction?: true;
   daily?: { day: number; source: string; skipped: boolean };
   list?: Sample[];
   resumeId?: string;
@@ -87,6 +88,14 @@ export type Notebook = {
   saved: Sample[];
   history: Entry[];
 };
+export function newNotebook(): Notebook {
+  return { saved: [], history: [], introduction: true };
+}
+export function finishIntroduction(book: Notebook): Notebook {
+  const next = { ...book };
+  delete next.introduction;
+  return next;
+}
 export const lessons = [
   { name: "山水之间", text: "山水云月风松", tip: "观察横竖的长短与字内留白。" },
   {
@@ -138,6 +147,7 @@ export function restore(raw: string): Notebook {
       throw Error("Unknown practice position");
   } else if (book.resumeId !== undefined) throw Error("Missing practice list");
   // A damaged optional preference must not lock users out of their work.
+  if (book.introduction !== true) delete book.introduction;
   if (
     book.daily !== undefined &&
     (!book.daily ||
