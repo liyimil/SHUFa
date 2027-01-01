@@ -10,7 +10,7 @@
 
 132 后源码（未做联网真机验收）：短句可选未收录字，释文导览也有联网查单字入口。复测「書」及「書，𠮷水」，确认只有点击联网才发送单字。用至少 6 条带图结果，选左图、翻页、联网并排、缩放、查看出处、返回、退后台；撤图后重试不得显示半组。详见 C5/C6。本地 157 项移动测试通过 156、跳过 1；本地 HTTPS 11 次请求通过，不能替代安卓测试。
 
-1. 当前可复查的是[129 离线体验包与 42 张模拟器截图](ANDROID_PREVIEW_129.md)，开发机 `build/MoXi-Android-129.zip`。真机基线仍为 119。先检查本人草稿和签名；仅覆盖、不卸载、不清数据。项目内 ADB 可传 `-Sdk build/android-adb` 给 check-android-device.ps1。
+1. 当前可复查的是[131 离线体验包与 42 张模拟器截图](ANDROID_PREVIEW_131.md)，开发机 `build/MoXi-Android-131.zip`。真机基线仍为 119。先检查本人草稿和签名；仅覆盖、不卸载、不清数据。项目内 ADB 可传 `-Sdk build/android-adb` 给 check-android-device.ps1。
 2. 129 含首次引导、重点复习和前后台恢复。129 后源码新增五体在线筛选及后台书体继承，数据库迁移 026 未在用户环境执行。核对 Actions 的 head SHA 后再归档，不要直接用最高版本号。移动端测试 `pnpm --filter @calligraphy/mobile test` 和 `pnpm --filter @calligraphy/mobile typecheck`。
 3. [内容复核](docs/phase3-collection.md)：批号 69230a1b5183，30 图 1,303 处全部待审，原图及两份独立意见不要提交。需指定两位复核人，再按导入手册核对。APK 内置仍为 3 件 19 处，不能按候选数字宣传。
 4. 未提供可信服务地址。联网预览需另配 Actions 变量 ANDROID_CATALOG_URL 并手动启用 catalog；默认离线。验证服务契约、授权、缓存和隐私后再考虑上线。不要为解决测试自动部署、付费或启用用户上传。
