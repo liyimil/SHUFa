@@ -62,6 +62,10 @@
 
 ### C6 · 按需联网，离线可用
 
+[第二轮 Android 35 模拟器](https://github.com/liyimil/SHUFa/actions/runs/53142392342)（81c475e）通过。日志核对 3 次查字、5 次字图匿名 GET；[右图撤下](docs/android-catalog-2/draft-catalog-withdrawn.png)不显示半组，[取消慢查询后重查失败](docs/android-catalog-2/draft-catalog-retry.png)等待 10.5 秒仍保留错误，[离线对照](docs/android-catalog-2/draft-catalog-offline-fallback.png)可打开。仅隔离测试服务，截图中联调样本字段不代表真实作品定级。
+
+第三轮（239f585）另测同一张 JPEG 只请求一次、重启重开、清理和未命中。仅 GitHub 临时构建重定向至回环服务，未修改正式下载清单。开发机另开 CMA_SCAN_CHECK=1 实测馆方 JPEG 与内存缓存复用，4 项通过。
+
 [首轮 Android 35 联网模拟器](https://github.com/liyimil/SHUFa/actions/runs/53141810441)（5e60a28）通过。日志为 1 次查水和 3 次 WebP 匿名 GET。核对[结果](docs/android-catalog-1/draft-catalog-results.png)、[全屏单图](docs/android-catalog-1/draft-catalog-single.png)、[米字格放大](docs/android-catalog-1/draft-catalog-grid.png)、[双图](docs/android-catalog-1/draft-catalog-pair-left.png)、[同步放大](docs/android-catalog-1/draft-catalog-pair-zoom.png)与[出处](docs/android-catalog-1/draft-catalog-credits.png)。截图中的作品名和书体为模拟字段，不是馆藏依据；仅证明 Expo 在隔离的 HTTPS 下实际加载、显示和操作。未验证生产服务、真机或故障回退。
 
 联网故障回退（134 后源码）：加载图片不再隐藏前面各条的操作区，所选范字旁可以直接取消加载、查看错误。Android catalog check 第 2 轮起扩为八次 GET：首查、单图、正常双图、右图撤下的双图、慢查询取消、重查 503。检查不展示半组、迟到响应不覆盖错误，仍可打开内置「水」并排放大。开发机可用 `node scripts/android-catalog-fixture.mjs check` 验证模拟服务响应顺序（仅本地 HTTP 随机端口，不跑 App）；实际 Android HTTPS 测试以工作流日志与截图为准。
