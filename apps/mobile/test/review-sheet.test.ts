@@ -1,4 +1,12 @@
 import { it } from "node:test";
+it("keeps the Feiyin cursive boundaries provisional and excludes the signature", () => {
+  const cells = metColumns(829393, 4000, 3001);
+  assert.equal(cells.length, 28);
+  assert.equal(cells.filter((c) => c.reading).length, 18);
+  assert.equal(cells.filter((c) => c.column === 6).length, 1);
+  assert.equal(cells.at(-1)?.reading, "渓");
+  assert.throws(() => metColumns(829393, 4000, 3000));
+});
 it("keeps the rubbing separate from the letter and skips the first mixed column", () => {
   const rubbing = metColumns(39899, 3552, 3000);
   const letter = metColumns(45775, 3764, 2807);

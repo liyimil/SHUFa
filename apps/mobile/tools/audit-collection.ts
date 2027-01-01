@@ -85,7 +85,9 @@ async function audit() {
             ? {
                 note: "十三世纪拓本 · 核查白字连笔、缺损及朱色旁释，勿将旁释计作范字",
               }
-            : {}),
+            : source.id === 829393
+              ? { note: "草书 · 核对牵丝、上下字分界与右上印；不可分割时退回" }
+              : {}),
       });
     if (source.workId === "1992.166.2a–ff") {
       for (const box of shiCells(String(source.id), source.width))
