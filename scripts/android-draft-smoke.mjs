@@ -757,6 +757,10 @@ async function exerciseDraft() {
   await control("需要相机权限");
   capture("camera-denied");
   tap(await control("取消"));
+  const { original, readOriginal, findThumbnail } = await createRotatedDraft();
+  await continueDraft(original, readOriginal, findThumbnail);
+}
+async function createRotatedDraft() {
   await control("从相册选择");
   const fixture = process.env.RUNNER_TEMP + "/crop-probe.png";
   await sharp({
@@ -795,6 +799,9 @@ async function exerciseDraft() {
   tap(await control("向右转 90°", true));
   tap(await control("确认裁切", true));
   await checkDraft("cropped");
+  return { original, readOriginal, findThumbnail };
+}
+async function continueDraft(original, readOriginal, findThumbnail) {
   tap(await control("显示米字格辅助线"));
   await find(
     "grid enabled",
@@ -1034,6 +1041,67 @@ async function compactHome() {
   }
 }
 const catalogFixture = process.argv[2] === "catalog-fixture";
+async function exerciseUpgrade() {
+  function installation(version) {
+    const info = adb("shell", "dumpsys", "package", app).toString();
+    assert.ok(
+      info.includes("versionName=0.1." + version + "\n") ||
+        info.includes("versionName=0.1." + version + "\r"),
+    );
+    const stamp = info.match(/firstInstallTime=([^\r\n]+)/)?.[1];
+    assert.ok(stamp);
+    console.log("Installed", version, stamp);
+    return stamp;
+  }
+  const stamp = installation(119);
+  restart();
+  tap(await control("字库"));
+  tap(await control("查山"));
+  tap(await control("收藏", true));
+  tap(await control("选作范字", true));
+  tap(await control("田字格"));
+  tap(await control("记一次练习", true));
+  await control("已记下第 1 次临写，可在「我的」复习。", true);
+  restart();
+  await openCapture();
+  const { readOriginal, original } = await createRotatedDraft();
+  tap(await control("保存「山」到我的作品", true));
+  await control("已保存到「我的」");
+  tap(await control("知道了"));
+  restart();
+  tap(await control("我的"));
+  await control("收藏 · 1");
+  await control("练习记录 · 2", true);
+  capture("upgrade-before");
+  adb("shell", "am", "force-stop", app);
+  adb("install", "-r", "candidate/calligraphy-preview.apk");
+  assert.equal(installation(133), stamp);
+  restart();
+  tap(await control("继续练习"));
+  await control("临写「山」");
+  await find(
+    "retained grid",
+    (row) => row["content-desc"] === "田字格" && row.selected === "true",
+  );
+  capture("upgrade-grid");
+  tap(await control("我的"));
+  await control("收藏 · 1");
+  await control("练习记录 · 2", true);
+  capture("upgrade-after");
+  tap(await control("我的作品"));
+  await control("本次作品：山", true);
+  tap(await control("放大作品", true));
+  await checkReview("upgrade-photo", true);
+  tap(await control("关闭大图"));
+  restart();
+  await openCapture();
+  await checkDraft("upgrade-restored");
+  await control("已恢复上次保存在本机的草稿。", true);
+  assert.ok(readOriginal().equals(original));
+  console.log(
+    "PASS: 119 upgrade preserved install time, grid, favorite, history, artwork, draft and original",
+  );
+}
 async function exerciseCatalog() {
   assert.equal(process.env.PREVIEW_RUNNER, "github-hosted");
   restart();
@@ -1123,6 +1191,7 @@ async function exerciseCatalog() {
 }
 try {
   if (catalogFixture) await exerciseCatalog();
+  else if (process.argv[2] === "upgrade-fixture") await exerciseUpgrade();
   else {
     await exerciseDraft();
     await compactHome();

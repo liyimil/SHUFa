@@ -1,0 +1,50 @@
+name: Android 119 to 133 upgrade
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/android-upgrade-check.yml"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+jobs:
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify archived, unmodified preview APKs before installation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh run download 52905167929 --name calligraphy-android-arm64 --dir baseline
+          gh run download 53120148613 --name calligraphy-android-arm64 --dir candidate
+          echo '934ad8edabab725ee1d5c207f9eaa564e21e549fe32c58cb5b15a5e75257b72a  baseline/calligraphy-preview.apk' | sha256sum -c -
+          echo 'fb54da402220e2500afb4121725a03a90de3aef4f58b53d06ddb6b469819b955  candidate/calligraphy-preview.apk' | sha256sum -c -
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.9.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: pnpm install --frozen-lockfile
+      - name: Verify offline in-place upgrade on disposable Android 35
+        env:
+          PREVIEW_RUNNER: ${{ runner.environment }}
+        run: bash scripts/android-preview-smoke.sh upgrade-fixture
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: upgrade-evidence
+          path: draft-*.png
+          retention-days: 3
+          if-no-files-found: warn

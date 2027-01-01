@@ -39,7 +39,11 @@ if [[ "${1:-}" == catalog-fixture ]]; then
   node scripts/android-catalog-fixture.mjs run
   exit 0
 fi
-device install calligraphy-preview.apk
+if [[ "${1:-}" == upgrade-fixture ]]; then
+  device install baseline/calligraphy-preview.apk
+else
+  device install calligraphy-preview.apk
+fi
 # Android shell input text cannot type CJK. Install a separate, permissionless
 # clipboard fixture on this ephemeral emulator only, outside the release APK.
 tools="$ANDROID_HOME/build-tools/36.0.0"
@@ -63,6 +67,11 @@ for _ in {1..15}; do
   sleep 1
 done
 check_offline
+if [[ "${1:-}" == upgrade-fixture ]]; then
+  node scripts/android-draft-smoke.mjs upgrade-fixture
+  check_offline
+  exit 0
+fi
 package=com.calligraphy.learning
 device shell am start -W -S -n "$package/.MainActivity"
 for _ in {1..12}; do
