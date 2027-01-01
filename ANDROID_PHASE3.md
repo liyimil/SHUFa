@@ -70,7 +70,9 @@
 
 联网构建仅手动选择 workflow_dispatch 的 catalog，需管理员预置可信公开地址 ANDROID_CATALOG_URL（仓库变量当前未配置），无地址即失败。仅使用不含密钥的 URL。Windows 本地构建可显式传 `-CatalogUrl`。下载与打包脚本须传相同的 `-ExpectedCatalog`，检查手动触发、网络权限、地址报告，打包前指南须列明地址及 android.permission.INTERNET。未传参数仍拒绝联网包。119 版 CheckOnly 验证 44 个文件，指定联网参数反向验证已拒绝。预览机测试仍以断网启动为准，不证明在线目录可用。开发机默认 SDK 目录缺平台 36、构建工具 36、NDK 和平台工具；使用 GitHub 构建。
 
-本地 HTTPS 复测：Node 24（支持 setDefaultCACertificates）、OpenSSL、已生成 Prisma 客户端，运行 `pnpm --filter @calligraphy/api exec tsx scripts/mobile-catalog-smoke.mts`。临时证书仅在独立测试进程信任，随机端口只绑定 127.0.0.1。API_BASE_URL 仅为源站，移动端在其后加 /api/v1。已通过 Nest 目录、PrismaCatalogRepository 映射和字图控制器到移动端请求的联调；六条结果分两页、取 WebP、撤下拒绝、空结果、慢请求换字，服务端收到六次无 Cookie、授权头及正文的 GET。数据库和对象存储用测试替身，客户端用 Node fetch，尚未覆盖 PostgreSQL、Expo 运行时或公网。
+本地 HTTPS 复测：Node 24（支持 setDefaultCACertificates）、OpenSSL、已生成 Prisma 客户端，运行 `pnpm --filter @calligraphy/api exec tsx scripts/mobile-catalog-smoke.mts`。临时证书仅在独立测试进程信任，随机端口只绑定 127.0.0.1。API_BASE_URL 仅为源站，移动端在其后加 /api/v1。已通过 Nest 目录、PrismaCatalogRepository 映射和字图控制器到移动端请求的联调；六条结果分两页、取 WebP、撤下拒绝、空结果、服务端行书筛选、慢请求换字，服务端收到七次无 Cookie、授权头及正文的 GET。本地默认使用内存数据，客户端用 Node fetch。
+
+[CI 153 · worker-e2e 第 12 步](https://github.com/liyimil/SHUFa/actions/runs/53116975707/job/164483358764)（5b6e9e3）已在独立的 android_catalog_test 库执行迁移和 --postgres 模式。通过真实作品与字位仓储创建 6 条合成记录，逐条检查 PROCESSING 和继承书体；仅在隔离测试库模拟已发布状态，检查 HTTPS 查询五体、客户端分页、归档后服务端行书筛选和撤图拒绝。对象存储使用测试替身，不代表人工审核、正式发布、Expo 网络或用户数据库已验证。130 版 Gradle 插件解析失败，无可用 APK。
 
 - [ ] 核实现有 apps/api/src/catalog、Prisma、字图接口与移动端 api.ts、CatalogRequest 的契约、配置和实际可用性。先接只读公开目录与高清图，不启用历史上传链路。用真实服务验证检索、分页、超时取消和过期响应；本地联调不等于公网可用。
 - [ ] 内置内容、收藏、字单、记录和临写无网免登录可用。按需加载增量内容，标明联网范围，提供授权允许的缓存、容量和清理入口。模拟断网、重试、损坏、撤下和版本切换；清缓存不能删除作品或练习记录。
