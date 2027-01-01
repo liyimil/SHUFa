@@ -64,7 +64,7 @@
 
 [第二轮 Android 35 模拟器](https://github.com/liyimil/SHUFa/actions/runs/53142392342)（81c475e）通过。日志核对 3 次查字、5 次字图匿名 GET；[右图撤下](docs/android-catalog-2/draft-catalog-withdrawn.png)不显示半组，[取消慢查询后重查失败](docs/android-catalog-2/draft-catalog-retry.png)等待 10.5 秒仍保留错误，[离线对照](docs/android-catalog-2/draft-catalog-offline-fallback.png)可打开。仅隔离测试服务，截图中联调样本字段不代表真实作品定级。
 
-第三轮（239f585）另测同一张 JPEG 只请求一次、重启重开、清理和未命中。仅 GitHub 临时构建重定向至回环服务，未修改正式下载清单。开发机另开 CMA_SCAN_CHECK=1 实测馆方 JPEG 与内存缓存复用，4 项通过。
+[第三轮 Android 35 模拟器](https://github.com/liyimil/SHUFa/actions/runs/53143903450)（239f585）通过。8 次目录/字图 GET，1 次 JPEG。截图：[首次下载](docs/android-catalog-3/draft-catalog-download.png)、[冷启后本地重开](docs/android-catalog-3/draft-catalog-cache-reopen.png)、[517 KB](docs/android-catalog-3/draft-catalog-cache-size.png)、[清至 0 B](docs/android-catalog-3/draft-catalog-cache-clear.png)、[未命中提示](docs/android-catalog-3/draft-catalog-cache-miss.png)。仅 GitHub 临时构建重定向至回环服务，未修改正式下载清单。开发机另开 CMA_SCAN_CHECK=1 实测馆方 JPEG 与内存缓存复用，4 项通过。
 
 [首轮 Android 35 联网模拟器](https://github.com/liyimil/SHUFa/actions/runs/53141810441)（5e60a28）通过。日志为 1 次查水和 3 次 WebP 匿名 GET。核对[结果](docs/android-catalog-1/draft-catalog-results.png)、[全屏单图](docs/android-catalog-1/draft-catalog-single.png)、[米字格放大](docs/android-catalog-1/draft-catalog-grid.png)、[双图](docs/android-catalog-1/draft-catalog-pair-left.png)、[同步放大](docs/android-catalog-1/draft-catalog-pair-zoom.png)与[出处](docs/android-catalog-1/draft-catalog-credits.png)。截图中的作品名和书体为模拟字段，不是馆藏依据；仅证明 Expo 在隔离的 HTTPS 下实际加载、显示和操作。未验证生产服务、真机或故障回退。
 
@@ -107,6 +107,10 @@
 - [ ] 验证跨日、重复记录、删除后统计、离线重启、无作品与两次同字作品。用户能从复习返回同一范字，历史不随字单删除。
 
 ### C8 · Android 交付
+
+[Android 35 断网覆盖升级](https://github.com/liyimil/SHUFa/actions/runs/53144810538)（e2c8f6b）通过。两包安装前逐一比对固定 SHA-256；119 → 133 仅 install -r，firstInstallTime 均为 2027-01-01 13:27:46。核对[升级前](docs/android-upgrade-119-133/draft-upgrade-before.png)、[升级后](docs/android-upgrade-119-133/draft-upgrade-after.png)收藏 1、记录 2；[当前范字与田字格](docs/android-upgrade-119-133/draft-upgrade-grid.png)、[作品放大](docs/android-upgrade-119-133/draft-upgrade-photo.png)、[旧草稿](docs/android-upgrade-119-133/draft-cropped.png)与[冷启动恢复](docs/android-upgrade-119-133/draft-upgrade-restored.png)一致，图库原图字节不变。红蓝测试图仅验证方向与存储，不证明手写识别。归档过期后不可用其他包冒充复跑。非 vivo S15 实测。
+
+[134 离线回归](https://github.com/liyimil/SHUFa/actions/runs/53141810351)通过，与 133 的 apps/mobile 无源码差异，继续保留已核验的 133 交付包。记录按字筛选需另测 139 或更新版。
 
 [129 离线体验指南与 42 张截图](ANDROID_PREVIEW_129.md) · [构建记录](https://github.com/liyimil/SHUFa/actions/runs/53080448403)。已核验 build/MoXi-Android-129.zip（62,504,619 字节，SHA-256 `44d2772dc5c2d97d5f84ffa893c1aaa4d455de00ec038714419d7f622febc40f`）。Android 35 模拟器通过，未在 vivo S15 覆盖安装。窄屏大字提示截断已在后续源码缩短，待下一版检查。
 
