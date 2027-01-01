@@ -21,6 +21,16 @@ pwsh -File scripts/check-android-device.ps1 -Sdk build/android-adb -Apk build/an
 
 ### 后续版本升级操作参考
 
+在同一 PowerShell 会话内，覆盖前后分别运行下面两条只读命令。示例仅适用于已确认装着 119、目标为已核验 133 的设备，不是安装命令。若实际版本不同，换用对应归档，不要降级。
+
+```powershell
+$before = ./scripts/check-android-device.ps1 -Sdk build/android-adb -Apk build/android-preview/52905167929/calligraphy-preview.apk
+# 核对 $before 和本机记录；经确认覆盖安装后再执行下一条。
+./scripts/check-android-device.ps1 -Sdk build/android-adb -Apk build/android-preview/53120148613/calligraphy-preview.apk -ExpectedFirstInstall $before.FirstInstall
+```
+
+安装时间来自系统 dumpsys package。遇到时间变化、时区调整、多个用户配置或无法读取时先人工核对。时间一致不能代替检查收藏、字位、作品、练习和草稿。脚本不读取这些个人内容。
+
 1. 接入同一台 vivo S15，先确认当前版本和本地状态。只记条数、当前范字和格子；如用户有草稿或作品，不替换，不上传。若仍在 112 版，可用下方脚本核对旧包；若原来没有收藏和记录，可创建一条可辨识的纸上练习及收藏供升级核对。
 2. 只在新 APK 通过校验后覆盖更新，不卸载、不清数据、不降级。再用同一脚本指定新 APK 核对。记录新版本、摘要、机型、日期和前后差异。签名不一致即停。
 3. 核对旧数据、再练和冷启动恢复。查「水」下滑到原帖位置，进入后系统返回，检查是否停留原处；宋理宗短帖标题与红框应同时可见。核对深底米字格和田字格，默认字号下「记一次练习」无需滚动即可完整点击。

@@ -1,6 +1,8 @@
 param(
     [Parameter(Mandatory)][string]$Apk,
-    [string]$Sdk = $env:ANDROID_HOME
+    [string]$Sdk = $env:ANDROID_HOME,
+    [ValidatePattern('^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$')]
+    [string]$ExpectedFirstInstall
 )
 
 $ErrorActionPreference = 'Stop'
@@ -36,10 +38,25 @@ $digest = Read-Phone @('sha256sum',$baseApk)
 if (($digest -split '\s+')[0] -ne $expected) {
     throw 'Installed APK differs from the selected build. Do not uninstall or clear data.'
 }
+$details = Read-Phone @('dumpsys','package',$packageName)
+if ($details -notmatch '(?m)^\s*versionName=(0\.1\.\d+)\s*$') {
+    throw 'Cannot confirm the installed preview version.'
+}
+$version = $Matches[1]
+$timestamps = [regex]::Matches($details, '(?m)^\s*firstInstallTime=(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\s*$')
+if ($timestamps.Count -ne 1) {
+    throw 'Cannot identify one installation timestamp. Check Android profiles manually.'
+}
+$installed = $timestamps[0].Groups[1].Value
+if ($ExpectedFirstInstall -and $installed -ne $ExpectedFirstInstall) {
+    throw 'First installation timestamp changed. Stop and check local data before continuing.'
+}
 [pscustomobject]@{
     Model = Read-Phone @('getprop','ro.product.model')
     Android = Read-Phone @('getprop','ro.build.version.release')
     Package = $packageName
+    Version = $version
+    FirstInstall = $installed
     InstalledSha256 = $expected
     CheckedAt = (Get-Date).ToString('o')
 }
