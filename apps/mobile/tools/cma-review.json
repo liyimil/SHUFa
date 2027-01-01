@@ -119,7 +119,8 @@
     "review": "pending"
   },
   {
-    "id": 163506,
+    "id": "163506-full",
+    "objectId": 163506,
     "accession": "2004.65",
     "workId": "2004.65",
     "artist": "陈继儒",
@@ -128,11 +129,12 @@
     "credit": "Gift of Dr. Roger Y.K. and Mrs. Evangeline C. Hsu, Dr. Daphne T. Hsu, and Dr. Jeffrey T. Hsu in honor of Dr. Ju-hsi Chou",
     "license": "CC0",
     "source": "https://www.clevelandart.org/art/2004.65",
-    "url": "https://openaccess-cdn.clevelandart.org/2004.65/2004.65_print.jpg",
-    "width": 3400,
-    "height": 514,
-    "bytes": 720195,
-    "sha256": "33eeb810290dbb26a270963efcbedffb49b6d7d1d79cd3b54ac0a7619fc7396f",
+    "url": "https://openaccess-cdn.clevelandart.org/2004.65/2004.65_full.tif",
+    "originalSha256": "98ba7ae478905e18c75dd5eaa560ba552345ef56fa50bb9673ce36ad25d77496",
+    "width": 16218,
+    "height": 2454,
+    "bytes": 21311242,
+    "sha256": "4359b859b7fecffdef83c72e426502dcc2bc8acb2d7bfcdac0eb6051e923ad7c",
     "review": "pending"
   }
 ]

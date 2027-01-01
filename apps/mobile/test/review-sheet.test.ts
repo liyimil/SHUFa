@@ -1,4 +1,16 @@
 import { it } from "node:test";
+it("binds Chen to the full resolution roll and keeps the Wen title separate", () => {
+  const roll = metColumns("163506-full", 16218, 2454);
+  assert.equal(roll.length, 40);
+  assert.ok(roll.every((cell) => cell.left > 12000 && cell.width >= 200));
+  assert.throws(() => metColumns("163506-full", 3400, 514));
+  const wen = metColumns(45780, 4000, 3000);
+  assert.equal(wen.length, 48);
+  assert.deepEqual(
+    wen.filter((c) => c.column === 1).map((c) => c.reading),
+    ["文", "賦"],
+  );
+});
 it("keeps the Feiyin cursive boundaries provisional and excludes the signature", () => {
   const cells = metColumns(829393, 4000, 3001);
   assert.equal(cells.length, 28);

@@ -59,6 +59,23 @@ try {
   await page.locator("#progress").filter({ hasText: "已记录 2 /" }).waitFor();
   assert.ok((await page.innerText("#identity")).includes(original[2].id));
   assert.equal(await page.inputValue("#reviewer"), "fixture");
+  const chen = original.findIndex((row) => row.accession === "2004.65");
+  if (chen >= 0) {
+    await page.selectOption("#jump", String(chen));
+    await page.locator("#accept:enabled").waitFor({ timeout: 8000 });
+    assert.match(await page.innerText("#source"), /陈继儒/);
+    const sharp = createRequire(
+      new URL("../apps/mobile/package.json", import.meta.url),
+    )("sharp");
+    const canvas = await page.locator("#crop").screenshot();
+    const pixels = await sharp(canvas)
+      .resize(200, 200)
+      .extract({ left: 75, top: 75, width: 50, height: 50 })
+      .greyscale()
+      .raw()
+      .toBuffer();
+    assert.ok(Math.max(...pixels) - Math.min(...pixels) > 80);
+  }
   const rubbing = original.findIndex((row) => row.accession === "1991.380");
   assert.ok(rubbing > 1);
   await page.selectOption("#jump", String(rubbing));
