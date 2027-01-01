@@ -1,3 +1,4 @@
+import { positionIndex } from "./position-index.ts";
 // Square viewports measured on the museum print files; no resynthesis.
 export const scrolls = {
   1: { width: 878, height: 3400, side: "左轴", id: "2023.162.1" },
@@ -82,11 +83,20 @@ export const works: Record<MuseumFace, Record<string, WindowBox>> = {
     起: { axis: 4, order: 9, x: 1190, y: 1610, size: 277 },
   },
 };
-export function museumBox(char: string, face: number) {
+// Keep the 119 defaults first. Later occurrences append without replacing them.
+export const originalPositions = positionIndex(
+  museumFaces.flatMap((work) =>
+    Object.entries(works[work]).map(([char, box]) => ({
+      id: `cma:${scrolls[box.axis].id}:v1:${box.order}`,
+      char,
+      work,
+      box,
+    })),
+  ),
+);
+export function museumBox(char: string, face: number, id?: string) {
   if (face !== 2 && face !== 3 && face !== 4) return undefined;
-  return Object.prototype.hasOwnProperty.call(works[face], char)
-    ? works[face][char]
-    : undefined;
+  return originalPositions.resolve(char, face, id)?.box;
 }
 
 // Count local calendar days, not elapsed 24-hour intervals across DST changes.
@@ -133,8 +143,9 @@ export function focusOffset(
   top: number,
   rowWidth: number,
   viewport: number,
+  id?: string,
 ) {
-  const box = museumBox(char, face);
+  const box = museumBox(char, face, id);
   if (!box || viewport <= 0 || rowWidth <= 6) return 0;
   const panelWidth = face === 2 ? (rowWidth - 6) / 2 : rowWidth;
   const axis = scrolls[box.axis];

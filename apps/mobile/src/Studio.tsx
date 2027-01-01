@@ -28,6 +28,8 @@ import Capture from "./App";
 import {
   families,
   commitNotebook,
+  sampleRef,
+  sourceId,
   newNotebook,
   finishIntroduction,
   grids,
@@ -59,6 +61,7 @@ import { dailyTask, editDaily } from "./daily-task";
 import { images, LiangImage } from "./LiangImage";
 import {
   works,
+  originalPositions,
   bannerAspect,
   bannerFrame,
   scriptStyles,
@@ -194,7 +197,7 @@ function RecordHeading({ sample, at }: { sample: Sample; at?: number }) {
         importantForAccessibility="no-hide-descendants"
       >
         {sample.face >= 2 ? (
-          <LiangImage char={sample.char} face={sample.face} size={60} />
+          <LiangImage {...sample} size={60} />
         ) : (
           <Text
             allowFontScaling={false}
@@ -238,7 +241,7 @@ function Sheet({ sample, grid }: { sample: Sample; grid: string }) {
         <View style={[s.sheet, { width: size, height: size }]}>
           {sample.face >= 2 && (
             <View style={StyleSheet.absoluteFill}>
-              <LiangImage face={sample.face} char={sample.char} size={size} />
+              <LiangImage {...sample} size={size} />
             </View>
           )}
           {grid !== "无格" &&
@@ -417,6 +420,7 @@ export default function Studio() {
   const filter = gallery ? galleryFilter : resultFilter;
   const galleryOffset = useRef(0);
   const [focus, setFocus] = useState("");
+  const [focusId, setFocusId] = useState<string>();
   const content = useRef<ScrollView>(null);
   function changeFilter(value: GalleryFilter) {
     if (gallery) {
@@ -435,7 +439,7 @@ export default function Studio() {
   }
   const [sourceFace, setSourceFace] = useState<MuseumFace>(2);
   const scrollOrigins = useRef(
-    new Map<number, { face: MuseumFace; char: string }>(),
+    new Map<number, { face: MuseumFace; char: string; id?: string }>(),
   );
   const [failedScroll, setFailedScroll] = useState<MuseumFace>();
   const [viewing, setViewing] = useState(false);
@@ -451,13 +455,15 @@ export default function Studio() {
       panel.top,
       panel.width,
       viewport,
+      focusId,
     );
     const frame = requestAnimationFrame(() =>
       content.current?.scrollTo({ y: target, animated: false }),
     );
     return () => cancelAnimationFrame(frame);
-  }, [page, focus, panel, viewport, sourceFace]);
-  function viewScroll(c = "", face: Sample["face"] = 2) {
+  }, [page, focus, focusId, panel, viewport, sourceFace]);
+  function viewScroll(c = "", face: Sample["face"] = 2, id?: string) {
+    setFocusId(id);
     setFailedScroll(undefined);
     setPanel(null);
     setSourceFace(face === 3 || face === 4 ? face : 2);
@@ -593,7 +599,7 @@ export default function Studio() {
         press={() => {
           if (added) {
             setViewing(false);
-            go("我的字单", sample.char);
+            go("我的字单", sample.char, sourceId(sample));
           } else save(addToList(book, sample));
         }}
       />
@@ -715,11 +721,12 @@ export default function Studio() {
     }
     commit();
   }
-  function go(next: Page, originChar = focus) {
+  function go(next: Page, originChar = focus, id?: string) {
     if (page === "原帖欣赏") {
       scrollOrigins.current.set(stack.length, {
         face: sourceFace,
         char: originChar,
+        id: id ?? (originChar === focus ? focusId : undefined),
       });
     }
     restoreResult.current = null;
@@ -742,6 +749,7 @@ export default function Studio() {
         setFailedScroll(undefined);
         setSourceFace(origin.face);
         setFocus(origin.char);
+        setFocusId(origin.id);
       }
     }
     restoreResult.current =
@@ -762,7 +770,12 @@ export default function Studio() {
     });
     return () => listener.remove();
   }, [stack.length, back]);
-  function search(value: string, from?: MuseumFace, keepChoices = false) {
+  function search(
+    value: string,
+    from?: MuseumFace,
+    keepChoices = false,
+    id?: string,
+  ) {
     setMasterFilter({ ...allWorks, originalsOnly: true });
     setShowFilters(false);
     setPreferred(from);
@@ -776,11 +789,10 @@ export default function Studio() {
     setInput(result.value);
     setChar(result.kind === "sample" ? result.value : "");
     if (!keepChoices) setOptions(result.kind === "choose" ? result : undefined);
-    go("查字结果", from !== undefined ? value : focus);
+    go("查字结果", from !== undefined ? value : focus, id);
   }
   function start(sample: Sample) {
-    if (save({ ...book, current: { char: sample.char, face: sample.face } }))
-      go("习字");
+    if (save({ ...book, current: sampleRef(sample) })) go("习字");
   }
   function favorite(sample: Sample, suffix = "") {
     const saved = book.saved.some((item) => same(item, sample));
@@ -916,6 +928,9 @@ export default function Studio() {
             >
               {heroSample.face >= 2 ? (
                 <LiangImage
+                  sourceId={
+                    "sourceId" in heroSample ? heroSample.sourceId : undefined
+                  }
                   char={heroSample.char}
                   face={heroSample.face}
                   size={compact ? 92 : 116}
@@ -1150,34 +1165,33 @@ export default function Studio() {
                 </View>
               </>
             )}
-            {masters.map((face) => {
-              const master = works[face][char]!;
-              return (
-                <View key={face} style={s.card}>
-                  <Text style={s.title}>
-                    {fonts[face]} · {scriptStyles[face]}
-                  </Text>
-                  <Text style={s.body}>
-                    克利夫兰艺术博物馆 · {scrolls[master.axis].side}第{" "}
-                    {master.order} 字 · CC0
-                  </Text>
-                  <Sheet sample={{ char, face }} grid="无格" />
-                  <View style={s.row}>
-                    {favorite({ char, face })}
+            {masters.flatMap((face) =>
+              originalPositions.find(char, face).map(({ id, box: master }) => {
+                const sample = { char, face, sourceId: id };
+                return (
+                  <View key={id} style={s.card}>
+                    <Text style={s.title}>
+                      {fonts[face]} · {scriptStyles[face]}
+                    </Text>
+                    <Text style={s.body}>
+                      克利夫兰艺术博物馆 · {scrolls[master.axis].side}第{" "}
+                      {master.order} 字 · CC0
+                    </Text>
+                    <Sheet sample={sample} grid="无格" />
+                    <View style={s.row}>
+                      {favorite(sample)}
+                      <Button label="临写原帖" press={() => start(sample)} />
+                      {listButton(sample)}
+                    </View>
                     <Button
-                      label="临写原帖"
-                      press={() => start({ char, face })}
+                      soft
+                      label="查看原帖位置"
+                      press={() => viewScroll(char, face, id)}
                     />
-                    {listButton({ char, face })}
                   </View>
-                  <Button
-                    soft
-                    label="查看原帖位置"
-                    press={() => viewScroll(char, face)}
-                  />
-                </View>
-              );
-            })}
+                );
+              }),
+            )}
             {heading("「" + char + "」的两种字体")}
             <Text style={s.body}>开源字体示范 · 非碑帖原迹</Text>
             {!!matchingWorks(char, "").length && (
@@ -1250,8 +1264,9 @@ export default function Studio() {
               <ScrollViewer
                 face={sourceFace}
                 focus={focus}
-                actions={(char) => {
-                  const sample = { face: sourceFace, char };
+                focusId={focusId}
+                actions={(char, id) => {
+                  const sample = { face: sourceFace, char, sourceId: id };
                   return (
                     <>
                       {favorite(sample)}
@@ -1260,9 +1275,9 @@ export default function Studio() {
                   );
                 }}
                 close={() => setViewing(false)}
-                select={(char) => {
+                select={(char, id) => {
                   setViewing(false);
-                  search(char, sourceFace);
+                  search(char, sourceFace, false, id);
                 }}
               />
             )}
@@ -1289,14 +1304,15 @@ export default function Studio() {
                       resizeMode="stretch"
                       accessibilityLabel={scroll.side}
                     />
-                    {Object.entries(works[sourceFace])
-                      .filter(([, b]) => b.axis === axis)
-                      .map(([c, b]) => (
+                    {originalPositions
+                      .all()
+                      .filter(({ box }) => box.axis === axis)
+                      .map(({ char: c, box: b, id }) => (
                         <Pressable
-                          key={c}
+                          key={id}
                           accessibilityRole="button"
                           accessibilityLabel={"原帖选字" + c}
-                          onPress={() => search(c, sourceFace)}
+                          onPress={() => search(c, sourceFace, false, id)}
                           style={{
                             position: "absolute",
                             left: ((b.x / scroll.width) * 100 +
@@ -1306,8 +1322,14 @@ export default function Studio() {
                             width: ((b.size / scroll.width) * 100 +
                               "%") as `${number}%`,
                             aspectRatio: 1,
-                            borderColor: focus === c ? red : "#a2362460",
-                            borderWidth: focus === c ? 3 : 1,
+                            borderColor:
+                              focus === c && (!focusId || id === focusId)
+                                ? red
+                                : "#a2362460",
+                            borderWidth:
+                              focus === c && (!focusId || id === focusId)
+                                ? 3
+                                : 1,
                           }}
                         />
                       ))}
@@ -1503,7 +1525,9 @@ export default function Studio() {
               <Button
                 soft
                 label="查看原帖位置"
-                press={() => viewScroll(current.char, current.face)}
+                press={() =>
+                  viewScroll(current.char, current.face, current.sourceId)
+                }
               />
             )}
             <Button soft label="换一个范字" press={() => go("查字")} />
@@ -1541,7 +1565,7 @@ export default function Studio() {
         )}
         <Button soft label="查字添加" press={() => go("查字")} />
         {list.map((item, index) => (
-          <View style={s.card} key={item.char + item.face}>
+          <View style={s.card} key={sourceId(item)}>
             <Text style={s.body}>
               第 {index + 1} 字
               {book.resumeId && position === index ? " · 上次练到这里" : ""}
@@ -1617,7 +1641,7 @@ export default function Studio() {
               <Button soft label="去查字页收藏" press={() => go("查字")} />
             )}
             {book.saved.map((item) => (
-              <View style={s.card} key={item.char + item.face}>
+              <View style={s.card} key={sourceId(item)}>
                 <RecordHeading sample={item} />
                 <View style={s.row}>
                   <Button label="临写" press={() => start(item)} />

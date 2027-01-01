@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { positionIndex } from "../src/position-index";
 import { sources, matchAuthors } from "./review-sources";
 
 type Cell = {
@@ -79,16 +80,31 @@ export function reviewSheet(
       note: "",
     };
   });
+  const proposed = positionIndex(
+    records.flatMap((r) => {
+      const scan = sources.find((s) => s.accession === r.accession)!;
+      return r.proposed
+        ? [
+            {
+              id: r.id,
+              work: scan.workId,
+              artist: scan.artist,
+              char: r.proposed,
+            },
+          ]
+        : [];
+    }),
+  );
   const groups = new Map<string, Map<string, string[]>>();
-  for (const r of records) {
-    if (!r.proposed) continue;
-    const artist = sources.find((s) => s.accession === r.accession)!.artist;
-    if (artist === "佚名") continue;
-    const group = groups.get(r.proposed) ?? new Map<string, string[]>();
-    const ids = group.get(artist) ?? [];
-    ids.push(r.id);
-    group.set(artist, ids);
-    groups.set(r.proposed, group);
+  for (const char of proposed.characters()) {
+    for (const { artist, id } of proposed.find(char)) {
+      if (artist === "佚名") continue;
+      const group = groups.get(char) ?? new Map<string, string[]>();
+      const ids = group.get(artist) ?? [];
+      ids.push(id);
+      group.set(artist, ids);
+      groups.set(char, group);
+    }
   }
   const pairs = [...groups].filter(([, authors]) => authors.size > 1);
   const links = pairs

@@ -1,5 +1,5 @@
 import { coverage } from "./study-fonts";
-import { museumBox, scrolls } from "./liang";
+import { museumBox, originalPositions } from "./liang";
 
 export const fonts = [
   "马善政体",
@@ -23,12 +23,23 @@ export type Sample = {
 
 // Versioned 119 assets. Never recycle a face or position for another source.
 // A new crop of the same letter is not a different position in the work.
-export function sourceId({ char, face }: Sample): string {
+export function sourceId({ char, face, sourceId: id }: Sample): string {
   if (face === 0 || face === 1)
     return `font:${face === 0 ? "ma-shan-zheng" : "long-cang"}:v1:${char}`;
-  const box = museumBox(char, face);
-  if (!box) throw new Error("Unknown museum position");
-  return `cma:${scrolls[box.axis].id}:v1:${box.order}`;
+  const row = originalPositions.resolve(char, face, id);
+  if (!row) throw new Error("Unknown museum position");
+  return row.id;
+}
+
+// Strip history/photo metadata. Legacy defaults stay compact, but never drop
+// an explicit selection of a non-default occurrence.
+export function sampleRef(sample: Sample): Sample {
+  const { char, face } = sample;
+  const ref = { char, face };
+  if (!validSample(sample)) throw Error("Invalid sample source");
+  return sourceId(sample) === sourceId(ref)
+    ? ref
+    : { ...ref, sourceId: sample.sourceId };
 }
 
 export function pinSample<T extends Sample>(sample: T) {
@@ -110,7 +121,7 @@ export const lessons = [
   },
 ];
 export const same = (a: Sample, b: Sample) =>
-  a.char === b.char && a.face === b.face;
+  a.char === b.char && a.face === b.face && sourceId(a) === sourceId(b);
 export function lookup(input: string) {
   const value = input.trim().normalize("NFC");
   return value.length === 1 && coverage.includes(value) ? value : null;
@@ -121,7 +132,7 @@ export function validSample(value: unknown): value is Sample {
     !!s &&
     typeof s.char === "string" &&
     lookup(s.char) === s.char &&
-    (s.face === 0 || s.face === 1 || !!museumBox(s.char, s.face)) &&
+    (s.face === 0 || s.face === 1 || !!museumBox(s.char, s.face, s.sourceId)) &&
     (s.sourceId === undefined || s.sourceId === sourceId(s))
   );
 }

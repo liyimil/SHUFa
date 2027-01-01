@@ -1,5 +1,5 @@
 import type { UploadCheckpoint } from "./upload-resume";
-import { pinSample, validSample, type Sample } from "./study";
+import { pinSample, validSample, sampleRef, type Sample } from "./study";
 
 interface DraftInput {
   reference?: Sample;
@@ -173,7 +173,7 @@ export async function saveArtworkDraft(
   }
   const draft: ArtworkDraft = {
     ...(input.reference && {
-      reference: { char: input.reference.char, face: input.reference.face },
+      reference: sampleRef(input.reference),
     }),
     localChecksum,
     fileSize: copied.size,
@@ -284,10 +284,7 @@ export async function restoreArtworkDraft(
   }
   return {
     ...(validSample(metadata.reference) && {
-      reference: {
-        char: metadata.reference.char,
-        face: metadata.reference.face,
-      },
+      reference: sampleRef(metadata.reference),
     }),
     localChecksum,
     fileSize: actualSize,
@@ -336,7 +333,7 @@ export async function changeDraftReference(
     throw new Error("草稿已变化，请重新打开。");
   const next = {
     ...draft,
-    reference: { char: reference.char, face: reference.face },
+    reference: sampleRef(reference),
   };
   await updateArtworkDraft(store, next);
   return next;

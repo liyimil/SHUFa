@@ -1,9 +1,9 @@
-import { same, sourceId, type Notebook, type Sample } from "./study";
+import { same, sourceId, sampleRef, type Notebook, type Sample } from "./study";
 
-export function addToList(book: Notebook, { char, face }: Sample): Notebook {
+export function addToList(book: Notebook, sample: Sample): Notebook {
   const list = book.list ?? [];
-  if (list.some((s) => same(s, { char, face }))) return book;
-  return { ...book, list: [...list, { char, face }] };
+  if (list.some((s) => same(s, sample))) return book;
+  return { ...book, list: [...list, sampleRef(sample)] };
 }
 
 export function editList(
@@ -42,7 +42,7 @@ export function practiceAt(
   if (!item) return book;
   return {
     ...book,
-    current: { char: item.char, face: item.face },
+    current: sampleRef(item),
     resumeId: sourceId(item),
   };
 }

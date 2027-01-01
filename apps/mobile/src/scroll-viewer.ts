@@ -5,7 +5,7 @@ import {
   type GestureSnapshot,
   type TouchPoint,
 } from "./comparison-transform";
-import { scrolls, works, type Axis, type WindowBox } from "./liang";
+import { scrolls, originalPositions, type Axis, type WindowBox } from "./liang";
 
 export type Canvas = { width: number; height: number; axis: Axis };
 export const fullView = defaultComparisonTransform;
@@ -79,12 +79,14 @@ export function scrollGesture(
 }
 
 export function scrollLetters(axis: Axis) {
-  return Object.entries(works[axis === 1 ? 2 : axis])
+  return originalPositions
+    .all()
+    .map(({ char, box, id }) => [char, box, id] as const)
     .filter(([, b]) => b.axis === axis)
     .sort((a, b) => a[1].order - b[1].order);
 }
 
-export function letterAt(
+export function positionAt(
   canvas: Canvas,
   pose: ComparisonTransform,
   x: number,
@@ -95,5 +97,8 @@ export function letterAt(
     py = (y - frame.top) / frame.k;
   return scrollLetters(canvas.axis).find(
     ([, b]) => px >= b.x && px < b.x + b.size && py >= b.y && py < b.y + b.size,
-  )?.[0];
+  );
+}
+export function letterAt(...args: Parameters<typeof positionAt>) {
+  return positionAt(...args)?.[0];
 }

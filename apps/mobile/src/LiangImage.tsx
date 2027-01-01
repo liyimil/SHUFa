@@ -7,15 +7,17 @@ import wen from "../assets/wen.jpg";
 import song from "../assets/song.jpg";
 export const images = { 1: left, 2: right, 3: wen, 4: song };
 export function LiangImage({
+  sourceId,
   char,
   size,
   face = 2,
 }: {
   face?: number;
+  sourceId?: string;
   char: string;
   size: number;
 }) {
-  const box = museumBox(char, face);
+  const box = museumBox(char, face, sourceId);
   const [failed, setFailed] = useState<number>();
   if (!box || failed === box.axis)
     return (

@@ -444,7 +444,7 @@ function StudyReference({
     >
       {size > 0 && sample.face >= 2 && (
         <View style={{ transform: [{ scale }] }}>
-          <LiangImage face={sample.face} char={sample.char} size={size} />
+          <LiangImage {...sample} size={size} />
         </View>
       )}
       {size > 0 && sample.face < 2 && (
@@ -2943,6 +2943,7 @@ export default function App({
           <View style={styles.guideCard}>
             {studyReference && studyReference.face >= 2 ? (
               <LiangImage
+                sourceId={studyReference.sourceId}
                 face={studyReference.face}
                 char={studyReference.char}
                 size={150}

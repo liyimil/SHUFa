@@ -32,7 +32,7 @@ export function GlyphInspector({
   const [index, setIndex] = useState(0);
   const [failed, setFailed] = useState<string[]>([]);
   const photo = photos?.[index];
-  const pair =
+  const pair: Sample | undefined =
     !photo && compareFace !== undefined
       ? { char: sample.char, face: compareFace }
       : undefined;
@@ -186,6 +186,7 @@ export function GlyphInspector({
                       }}
                     >
                       <LiangImage
+                        sourceId={current.sourceId}
                         face={current.face}
                         char={current.char}
                         size={size}

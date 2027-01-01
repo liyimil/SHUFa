@@ -23,7 +23,7 @@ import {
   imageFrame,
   scrollGesture,
   scrollLetters,
-  letterAt,
+  positionAt,
   type Canvas,
 } from "./scroll-viewer";
 
@@ -59,13 +59,16 @@ type Props = {
   face: MuseumFace;
   focus: string;
   close: () => void;
-  select: (char: string) => void;
-  actions: (char: string) => ReactNode;
+  focusId?: string;
+  select: (char: string, id: string) => void;
+  actions: (char: string, id: string) => ReactNode;
 };
 
 export function ScrollViewer(props: Props) {
   const { face, focus, close } = props;
-  const [axis, setAxis] = useState<Axis>(museumBox(focus, face)?.axis ?? face);
+  const [axis, setAxis] = useState<Axis>(
+    museumBox(focus, face, props.focusId)?.axis ?? face,
+  );
   const [size, setSize] = useState({ width: 0, height: 0 });
   return (
     <Modal visible animationType="fade" onRequestClose={close}>
@@ -113,14 +116,15 @@ export function ScrollViewer(props: Props) {
 function Panel({
   face,
   focus,
+  focusId,
   select,
   actions,
   area,
 }: Props & { area: Canvas }) {
   const { axis } = area;
   const letters = scrollLetters(axis);
-  const box = museumBox(focus, face);
-  const [selected, setSelected] = useState(box?.axis === axis ? focus : "");
+  const box = museumBox(focus, face, focusId);
+  const [selected, setSelected] = useState(letters.find(([, b]) => b === box));
   const [show, setShow] = useState(true);
   const [failed, setFailed] = useState(false);
   const [viewport, setViewport] = useState<Canvas>({ ...area, height: 0 });
@@ -189,7 +193,7 @@ function Panel({
         onResponderRelease={() => {
           const p = tap.current;
           if (p && show) {
-            const c = letterAt(
+            const c = positionAt(
               viewport,
               live.current,
               p.x + viewport.width / 2,
@@ -222,17 +226,18 @@ function Panel({
                 onError={() => setFailed(true)}
               />
               {show &&
-                letters.map(([char, b]) => (
+                letters.map(([, b, id]) => (
                   <View
-                    key={char}
+                    key={id}
                     style={{
                       position: "absolute",
                       left: b.x * frame.k,
                       top: b.y * frame.k,
                       width: b.size * frame.k,
                       height: b.size * frame.k,
-                      borderColor: char === selected ? "#b22b17" : "#9b351e90",
-                      borderWidth: char === selected ? 2 : 1,
+                      borderColor:
+                        id === selected?.[2] ? "#b22b17" : "#9b351e90",
+                      borderWidth: id === selected?.[2] ? 2 : 1,
                     }}
                   />
                 ))}
@@ -249,11 +254,11 @@ function Panel({
               contentContainerStyle={{ gap: 6, alignItems: "center" }}
             >
               <Action
-                label={"查「" + selected + "」"}
+                label={"查「" + selected[0] + "」"}
                 active
-                press={() => select(selected)}
+                press={() => select(selected[0], selected[2])}
               />
-              {actions(selected)}
+              {actions(selected[0], selected[2])}
             </ScrollView>
           ) : (
             <Text style={{ color: "#eedfc9" }}>
@@ -269,7 +274,9 @@ function Panel({
               <Text
                 key={i}
                 style={
-                  char === selected ? { backgroundColor: "#a23624" } : undefined
+                  i + 1 === selected?.[1].order
+                    ? { backgroundColor: "#a23624" }
+                    : undefined
                 }
               >
                 {char}
@@ -283,13 +290,13 @@ function Panel({
             style={{ flexGrow: 0 }}
             contentContainerStyle={{ gap: 6 }}
           >
-            {letters.map(([char, b]) => (
+            {letters.map(([char, b, id]) => (
               <Action
-                key={char}
+                key={id}
                 label={char}
-                active={selected === char}
+                active={selected?.[2] === id}
                 press={() => {
-                  setSelected(char);
+                  setSelected([char, b, id]);
                   change(focusLetter(viewport, b));
                 }}
               />
