@@ -15,13 +15,15 @@ try {
     $package = Get-Content "$source/preview-package.txt" -Raw
     if ($package -notmatch "versionCode='(\d+)'") { throw 'Missing version' }
     $version = $Matches[1]
-    $guide = Get-Content ANDROID_PREVIEW.md -Encoding utf8 -Raw
+    $guidePath = if ($version -eq '126') { 'ANDROID_PREVIEW_126.md' } else { 'ANDROID_PREVIEW.md' }
+    $guide = Get-Content $guidePath -Encoding utf8 -Raw
     $hash = (Get-FileHash "$source/calligraphy-preview.apk").Hash
     if (!$guide.Contains("$source/calligraphy-preview.apk") -or
         !$guide.Contains("0.1.$version") -or !$guide.ToUpperInvariant().Contains($hash)) {
         throw 'Update the installation guide for this exact APK before packaging.'
     }
-    $files = @('ANDROID_PREVIEW.md','ANDROID_DEVICE.md','ANDROID_GOAL.md','scripts/check-android-device.ps1')
+    $files = @($guidePath,'ANDROID_DEVICE.md','scripts/check-android-device.ps1')
+    if ($guidePath -eq 'ANDROID_PREVIEW.md') { $files += 'ANDROID_GOAL.md' }
     if ($ExpectedCatalog) {
         if (!$guide.Contains($ExpectedCatalog) -or !$guide.Contains('android.permission.INTERNET')) {
             throw 'Guide must disclose network permission and catalog endpoint.'
@@ -77,6 +79,9 @@ try {
             'unfavorite-restored','ocr-prompts','measured-water','ocr-liang2',
             'ocr-song','ocr-wen','matched-song'
         )
+        if ([int]$version -ge 126) {
+            $screens += @('calendar','daily-restored','gallery','gallery-filtered','lookup-before','practice-list','resume-home','scroll-focus','scroll-zoom','water-pair-zoom','album')
+        }
         $required = @('emulator-home.png') + @($screens | ForEach-Object { "draft-$_.png" })
         foreach ($name in $required) {
             if ($files -notcontains "docs/android-$version/$name") {

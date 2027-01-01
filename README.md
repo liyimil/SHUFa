@@ -6,6 +6,8 @@
 
 ## AI / 开发者接手入口
 
+最新离线体验：[126 版安装、操作与模拟器截图](ANDROID_PREVIEW_126.md)。119 仍为已实测真机基线，126 尚待 vivo S15 覆盖升级验证。
+
 1. [第三阶段任务 C1–C8](ANDROID_PHASE3.md) · [119 版回归基线](ANDROID_GOAL.md) · [可安装版本、截图及已验证范围](ANDROID_PREVIEW.md) · [真机验收记录](ANDROID_DEVICE.md)
 2. [安卓开发交接](HANDOFF.md#android) · [离线原帖来源](apps/mobile/assets/SOURCES.md)
 3. [Windows 安卓真机预览](#android-preview)（使用现成 APK 不需要本地 SDK）
