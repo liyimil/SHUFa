@@ -5,6 +5,7 @@ import {
   catalogPage,
   readPublicCatalog,
   readPublicImage,
+  readPublicPair,
   type PublicFetch,
 } from "../src/public-catalog";
 
@@ -27,6 +28,51 @@ const item = {
 };
 const catalog = { query: "水", canonicalCharacter: "水", glyphs: [item] };
 const signal = new AbortController().signal;
+it("requires two current image references and stops before the second load on cancellation", async () => {
+  const second = id.slice(0, -1) + "2";
+  const { items } = await readPublicCatalog(base, "水", signal, async () =>
+    Response.json({
+      ...catalog,
+      glyphs: [
+        item,
+        { ...item, id: second, image: { url: url.replace(id, second) } },
+      ],
+    }),
+  );
+  const controller = new AbortController();
+  const calls: string[] = [];
+  const image = await sharp({
+    create: { width: 2, height: 2, channels: 3, background: "white" },
+  })
+    .webp()
+    .toBuffer();
+  const send: PublicFetch = async (target) => {
+    calls.push(target);
+    controller.abort();
+    return new Response(new Uint8Array(image), {
+      headers: { "content-type": "image/webp" },
+    });
+  };
+  await assert.rejects(readPublicPair(base, items, [id, id], signal, send));
+  await assert.rejects(
+    readPublicPair(base, items, [id, "missing"], signal, send),
+  );
+  await assert.rejects(
+    readPublicPair(
+      base,
+      [items[0]!, { ...items[1]!, image: null }],
+      [id, second],
+      signal,
+      send,
+    ),
+  );
+  assert.equal(calls.length, 0);
+  await assert.rejects(
+    readPublicPair(base, items, [id, second], controller.signal, send),
+    /Cancelled/,
+  );
+  assert.deepEqual(calls, [url]);
+});
 
 it("filters all five scripts before paging, without issuing extra requests", async () => {
   const styles = [

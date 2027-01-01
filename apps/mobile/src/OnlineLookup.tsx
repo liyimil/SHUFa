@@ -1,11 +1,21 @@
 import { useEffect, useState } from "react";
-import { Image, Pressable, Text, View, StyleSheet } from "react-native";
+import {
+  AppState,
+  Image,
+  Pressable,
+  Text,
+  View,
+  StyleSheet,
+} from "react-native";
+import { GlyphInspector } from "./GlyphInspector";
 import { fetch as send } from "expo/fetch";
 import { CatalogRequest } from "./catalog-request";
 import {
   readPublicCatalog,
   catalogPage,
   readPublicImage,
+  readPublicPair,
+  type OnlineGlyph,
   type PublicItem,
 } from "./public-catalog";
 
@@ -28,13 +38,29 @@ export function OnlineLookup({ char }: { char: string }) {
   const [photo, setPhoto] = useState<{ id: string; uri: string }>();
   const [page, setPage] = useState(0);
   const [style, setStyle] = useState("");
+  const [anchor, setAnchor] = useState<PublicItem>();
+  const [pair, setPair] = useState<[OnlineGlyph, OnlineGlyph]>();
   const current = catalogPage(result?.items ?? [], page, style);
-  useEffect(() => () => request.cancel(), [request]);
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "background") return;
+      request.cancel();
+      setBusy(false);
+      setPhoto(undefined);
+      setPair(undefined);
+    });
+    return () => {
+      request.cancel();
+      subscription.remove();
+    };
+  }, [request]);
   function clear() {
     request.cancel();
     setBusy(false);
     setPhoto(undefined);
     setResult(undefined);
+    setAnchor(undefined);
+    setPair(undefined);
     setStyle("");
     setPage(0);
     setError("");
@@ -60,14 +86,39 @@ export function OnlineLookup({ char }: { char: string }) {
       () => setBusy(false),
     );
   }
+  function compare(item: PublicItem) {
+    if (!result || !anchor) return;
+    setPhoto(undefined);
+    setBusy(true);
+    setError("");
+    void request.run(
+      (signal) =>
+        readPublicPair(
+          publicCatalog,
+          result.items,
+          [anchor.id, item.id],
+          signal,
+          send,
+        ),
+      setPair,
+      () => setError("未能加载两张字图，可重试或重新查询目录。"),
+      () => setBusy(false),
+    );
+  }
   return (
     <View style={styles.card}>
       <Text style={styles.body}>
         查询只发送「{char}
-        」至公开目录，点加载时另请求该字图。不上传照片或练习记录。
+        」至公开目录。加载请求一张图，联网并排重新请求两张图。不上传照片或练习记录。
       </Text>
       {busy ? (
-        <Action title="取消加载" press={clear} />
+        <Action
+          title="取消加载"
+          press={() => {
+            request.cancel();
+            setBusy(false);
+          }}
+        />
       ) : (
         <Action
           title={result ? "收起在线结果" : "联网查「" + char + "」"}
@@ -126,6 +177,37 @@ export function OnlineLookup({ char }: { char: string }) {
               ))}
             </View>
           )}
+          {anchor && (
+            <View style={{ gap: 6 }}>
+              <Text style={styles.title}>
+                已选左图 · {anchor.author} · {anchor.work} · {anchor.style}
+              </Text>
+              <Text style={styles.body}>
+                {[
+                  anchor.grade,
+                  anchor.edition,
+                  anchor.source,
+                  anchor.license,
+                  anchor.credit,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </Text>
+              {!busy && (
+                <Action
+                  title="取消左图选择"
+                  press={() => setAnchor(undefined)}
+                />
+              )}
+            </View>
+          )}
+          {pair && (
+            <GlyphInspector
+              online={pair}
+              char={result.canonical ?? char}
+              close={() => setPair(undefined)}
+            />
+          )}
           {current.rows.map((item) => (
             <View key={item.id} style={{ gap: 6 }}>
               <Text style={styles.title}>
@@ -158,6 +240,17 @@ export function OnlineLookup({ char }: { char: string }) {
               ) : !item.image ? (
                 <Text style={styles.body}>仅有出处，暂无图片</Text>
               ) : null}
+              {!busy &&
+                item.image &&
+                item.id !== anchor?.id &&
+                result.items.some(
+                  (other) => other.id !== item.id && other.image,
+                ) && (
+                  <Action
+                    title={anchor ? "联网并排 · 以此为右图" : "选作对照左图"}
+                    press={() => (anchor ? compare(item) : setAnchor(item))}
+                  />
+                )}
             </View>
           ))}
           {!busy && page > 0 && (

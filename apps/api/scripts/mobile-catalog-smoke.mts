@@ -20,6 +20,7 @@ import {
   catalogPage,
   readPublicCatalog,
   readPublicImage,
+  readPublicPair,
 } from "../../mobile/src/public-catalog.ts";
 
 const win = "C:/Program Files/Git/usr/bin/openssl.exe";
@@ -292,6 +293,12 @@ try {
   const item = last.rows[0];
   const uri = await readPublicImage(base, item, signal, fetch);
   assert.equal(uri, "data:image/webp;base64," + data.toString("base64"));
+  const ids = [first.rows[0].id, item.id] as const;
+  const pair = await readPublicPair(base, result.items, ids, signal, fetch);
+  assert.equal(pair[1].uri, uri);
+  assert.match(pair[0].label, /楷书/);
+  assert.match(pair[1].label, /行书/);
+  for (const glyph of pair) assert.match(glyph.attribution, /测试授权|Fixture/);
   if (postgres)
     await postgres.glyph.update({
       where: { id: item.id },
@@ -302,7 +309,11 @@ try {
     readPublicImage(base, item, signal, fetch),
     /Image unavailable/,
   );
-  assert.equal(reads, 1);
+  await assert.rejects(
+    readPublicPair(base, result.items, ids, signal, fetch),
+    /Image unavailable/,
+  );
+  assert.equal(reads, 4);
   const filtered = await fetch(
     base + "/characters/%E6%B0%B4/glyphs?scriptStyle=RUNNING",
     { signal },
@@ -319,6 +330,7 @@ try {
     [],
   );
   const path = "/api/v1/" + rows[5].assets[0].objectKey;
+  const leftPath = "/api/v1/" + rows[0].assets[0].objectKey;
   const request = new CatalogRequest();
   const events: string[] = [];
   const search = (char: string) =>
@@ -346,6 +358,10 @@ try {
     [
       "/api/v1/characters/%E6%B0%B4/glyphs",
       path,
+      leftPath,
+      path,
+      path,
+      leftPath,
       path,
       "/api/v1/characters/%E6%B0%B4/glyphs?scriptStyle=RUNNING",
       "/api/v1/characters/%E5%B1%B1/glyphs",
@@ -354,7 +370,7 @@ try {
     ].map((p) => ["GET", p, undefined, undefined, undefined, undefined]),
   );
   console.log(
-    "PASS: local TLS / Nest + mobile; 5 scripts, 6 entries, 2 pages, WebP, withdrawal, server filter, empty result, slow query cancellation, 7 anonymous GETs",
+    "PASS: local TLS / Nest + mobile; 5 scripts, 6 entries, 2 pages, cross-page pair, WebP, withdrawal, server filter, empty result, slow query cancellation, 11 anonymous GETs",
     postgres ? "PostgreSQL" : "memory",
   );
 } finally {

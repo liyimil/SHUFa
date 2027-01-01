@@ -56,6 +56,8 @@
 - [ ] 单字、短句去重与切换、书家和书体筛选、同字多家并排放大；可回到原帖并选定具体字位临写。结果标注出处，字体示范、释文线索、原帖分开显示。
 - [ ] 复用 DraftReference、ink-reader、ink-shape、裁切和测量。保留可纠正候选及手动查字；复测白边、紧裁、空白、改字清旧提示。原帖观察提示、几何测量和模型识别分开表述，不虚构点评。
 
+在线对照（132 后源码）：联网查单字后「选作对照左图」不取图，可跨页或换书体，点「联网并排 · 以此为右图」依次重新请求两张图。任一失败不显示半组；两图同步缩放，点「查看出处」读完整署名与授权。关大图保留左图选择，退入后台取消请求、清除显示中的图，收起结果或换字重置。不会实时检测已打开图片的授权变化，不保存在线图到作品集或离线库。安卓联网版待测。
+
 ### C6 · 按需联网，离线可用
 
 缓存验证：[ScanCache](apps/mobile/src/scan-cache.ts) 只接受构建清单中已批准的 CC0 馆藏号，固定馆方 HTTPS JPEG 地址、长度、类型和 SHA-256。独立于 no-store 字图接口。2026-12-31 在 apps/mobile 下设置 CMA_SCAN_CHECK=1 执行 `node --import tsx --test test/scan-cache.test.ts`，4 项通过。Node 实际下载梁启超左轴 428289 字节，与内置文件摘要一致，再不提供请求函数读取命中。测试使用隔离的内存文件表与模拟批准标记，不是内容双审或安卓联网证据。默认跳过真实网络用例。
@@ -70,7 +72,7 @@
 
 联网构建仅手动选择 workflow_dispatch 的 catalog，需管理员预置可信公开地址 ANDROID_CATALOG_URL（仓库变量当前未配置），无地址即失败。仅使用不含密钥的 URL。Windows 本地构建可显式传 `-CatalogUrl`。下载与打包脚本须传相同的 `-ExpectedCatalog`，检查手动触发、网络权限、地址报告，打包前指南须列明地址及 android.permission.INTERNET。未传参数仍拒绝联网包。119 版 CheckOnly 验证 44 个文件，指定联网参数反向验证已拒绝。预览机测试仍以断网启动为准，不证明在线目录可用。开发机默认 SDK 目录缺平台 36、构建工具 36、NDK 和平台工具；使用 GitHub 构建。
 
-本地 HTTPS 复测：Node 24（支持 setDefaultCACertificates）、OpenSSL、已生成 Prisma 客户端，运行 `pnpm --filter @calligraphy/api exec tsx scripts/mobile-catalog-smoke.mts`。临时证书仅在独立测试进程信任，随机端口只绑定 127.0.0.1。API_BASE_URL 仅为源站，移动端在其后加 /api/v1。已通过 Nest 目录、PrismaCatalogRepository 映射和字图控制器到移动端请求的联调；六条结果分两页、取 WebP、撤下拒绝、空结果、服务端行书筛选、慢请求换字，服务端收到七次无 Cookie、授权头及正文的 GET。本地默认使用内存数据，客户端用 Node fetch。
+本地 HTTPS 复测：Node 24（支持 setDefaultCACertificates）、OpenSSL、已生成 Prisma 客户端，运行 `pnpm --filter @calligraphy/api exec tsx scripts/mobile-catalog-smoke.mts`。临时证书仅在独立测试进程信任，随机端口只绑定 127.0.0.1。API_BASE_URL 仅为源站，移动端在其后加 /api/v1。已通过 Nest 目录、PrismaCatalogRepository 映射和字图控制器到移动端请求的联调；六条结果分两页、取 WebP、跨页并排和撤图后重试、撤下拒绝、空结果、服务端行书筛选、慢请求换字，服务端收到十一次（CI 153 旧脚本为七次）无 Cookie、授权头及正文的 GET。本地默认使用内存数据，客户端用 Node fetch。
 
 [CI 153 · worker-e2e 第 12 步](https://github.com/liyimil/SHUFa/actions/runs/53116975707/job/164483358764)（5b6e9e3）已在独立的 android_catalog_test 库执行迁移和 --postgres 模式。通过真实作品与字位仓储创建 6 条合成记录，逐条检查 PROCESSING 和继承书体；仅在隔离测试库模拟已发布状态，检查 HTTPS 查询五体、客户端分页、归档后服务端行书筛选和撤图拒绝。对象存储使用测试替身，不代表人工审核、正式发布、Expo 网络或用户数据库已验证。130 版 Gradle 插件解析失败，无可用 APK。
 
