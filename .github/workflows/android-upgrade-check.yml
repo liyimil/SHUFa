@@ -1,4 +1,4 @@
-name: Android 119 to 133 upgrade
+name: Android 119 to 141 upgrade
 on:
   pull_request:
     paths:
@@ -22,9 +22,9 @@ jobs:
         run: |
           set -eu
           gh run download 52905167929 --name calligraphy-android-arm64 --dir baseline
-          gh run download 53120148613 --name calligraphy-android-arm64 --dir candidate
+          gh run download 53145826108 --name calligraphy-android-arm64 --dir candidate
           echo '934ad8edabab725ee1d5c207f9eaa564e21e549fe32c58cb5b15a5e75257b72a  baseline/calligraphy-preview.apk' | sha256sum -c -
-          echo 'fb54da402220e2500afb4121725a03a90de3aef4f58b53d06ddb6b469819b955  candidate/calligraphy-preview.apk' | sha256sum -c -
+          echo 'a8066d0436e2191d2c06c73f6dae81e5f714d56b6682951098d659fc07a32678  candidate/calligraphy-preview.apk' | sha256sum -c -
       - uses: pnpm/action-setup@v4
         with:
           version: 11.9.0

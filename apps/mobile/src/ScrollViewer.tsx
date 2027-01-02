@@ -173,6 +173,11 @@ function Panel(
     live.current = next;
     setPose(next);
   }
+  function locate(letter: (typeof letters)[number]) {
+    setSelected(letter);
+    if ("axis" in viewport && viewport.height > 0)
+      change(focusLetter(viewport, letter[1]));
+  }
   function zoom(factor: number) {
     const center = beginComparisonGesture(live.current, [
       { x: -1, y: 0 },
@@ -244,7 +249,7 @@ function Panel(
               p.x + viewport.width / 2,
               p.y + viewport.height / 2,
             );
-            if (c) setSelected(c);
+            if (c) locate(c);
           }
           start.current = null;
           tap.current = null;
@@ -322,7 +327,6 @@ function Panel(
             >
               <Action
                 label={"查「" + selected[0] + "」"}
-                active
                 press={() => props.select(selected[0], selected[2])}
               />
               {props.actions(selected[0], selected[2])}
@@ -337,18 +341,30 @@ function Panel(
         {show && axis && (
           <Text style={{ color: "#fffaf0", fontSize: 16 }}>
             {axis === 4 ? "释文：" : "节选（· 未录）："}
-            {readingLine(axis).map((char, i) => (
-              <Text
-                key={i}
-                style={
-                  i + 1 === selected?.[1].order
-                    ? { backgroundColor: "#a23624" }
-                    : undefined
-                }
-              >
-                {char}
-              </Text>
-            ))}
+            {readingLine(axis).map((char, i) => {
+              const letter = letters.find(([, b]) => b.order === i + 1);
+              if (!letter)
+                return (
+                  <Text key={i} style={{ color: "#c4bcae" }}>
+                    {char}
+                  </Text>
+                );
+              return (
+                <Text
+                  key={letter[2]}
+                  accessibilityRole="button"
+                  accessibilityLabel={"定位第" + (i + 1) + "字" + char}
+                  onPress={() => locate(letter)}
+                  style={{
+                    textDecorationLine: "underline",
+                    backgroundColor:
+                      letter[2] === selected?.[2] ? "#a23624" : undefined,
+                  }}
+                >
+                  {char}
+                </Text>
+              );
+            })}
           </Text>
         )}
         {show && (
@@ -362,10 +378,7 @@ function Panel(
                 key={id}
                 label={char}
                 active={selected?.[2] === id}
-                press={() => {
-                  setSelected([char, b, id]);
-                  if ("axis" in viewport) change(focusLetter(viewport, b));
-                }}
+                press={() => locate([char, b, id])}
               />
             ))}
           </ScrollView>

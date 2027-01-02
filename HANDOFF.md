@@ -4,11 +4,11 @@
 
 ## 当前只交付 Android
 
-当前按[第三阶段 C1–C8](ANDROID_PHASE3.md)执行，[119 版 B1–B4 与 A1–A6](ANDROID_GOAL.md) 用作回归基线。先看[已核验 APK 与截图](ANDROID_PREVIEW.md)，再看[真机记录](ANDROID_DEVICE.md)。源码提交、GitHub 构建、已下载校验的包与手机实测是四件事；不得把新提交的功能写进旧包说明。不要把下方历史多端任务当作当前待办。
+当前按[第三阶段 C1–C8](ANDROID_PHASE3.md)执行，[119 版 B1–B4 与 A1–A6](ANDROID_GOAL.md) 用作回归基线。先看[已核验 APK 与截图](ANDROID_PREVIEW_141.md)，再看[真机记录](ANDROID_DEVICE.md)。源码提交、GitHub 构建、已下载校验的包与手机实测是四件事；不得把新提交的功能写进旧包说明。不要把下方历史多端任务当作当前待办。
 
 ### 第三阶段接手顺序
 
-最新验收优先看 [C6 缓存及 C8 迁移](ANDROID_PHASE3.md)：Android 35 已通过一次下载重启复用及清理、119 → 133 离线覆盖升级；均有日志和截图。未在真机升级。排队的 135–138 被新提交取代，[139](https://github.com/liyimil/SHUFa/actions/runs/53144810423) 含按字筛选，须另核对结果。真机升级前后用 [只读核验](ANDROID_DEVICE.md) 比较首次安装时间。
+最新验收优先看 [C6 缓存及 C8 迁移](ANDROID_PHASE3.md)：Android 35 已通过一次下载重启复用及清理、119 → 133 离线覆盖升级；均有日志和截图。未在真机升级。排队的 135–138 被新提交取代，[139](https://github.com/liyimil/SHUFa/actions/runs/53144810423) 和 141 的按字筛选模拟器回归通过。全屏直接临写为 141 后源码，需另验。真机升级前后用 [只读核验](ANDROID_DEVICE.md) 比较首次安装时间。
 
 239f585：移动端全量 166 项，通过 165、跳过 1；API 导入相关 43 项通过。按[导入手册](docs/content-import-runbook.md)从双审一致项生成 14 列 CSV，预检和提交均核对原图摘要。普通模板没有此保护，勿将复核文件降级。无人工审核结果时停在候选阶段。
 
@@ -16,7 +16,7 @@
 
 132 后源码（未做联网真机验收）：短句可选未收录字，释文导览也有联网查单字入口。复测「書」及「書，𠮷水」，确认只有点击联网才发送单字。用至少 6 条带图结果，选左图、翻页、联网并排、缩放、查看出处、返回、退后台；撤图后重试不得显示半组。详见 C5/C6。本地 157 项移动测试通过 156、跳过 1；本地 HTTPS 11 次请求通过，不能替代安卓测试。
 
-1. 当前可复查的是[133 离线体验包与 42 张模拟器截图](ANDROID_PREVIEW_133.md)，开发机 `build/MoXi-Android-133.zip`。真机基线仍为 119。先检查本人草稿和签名；仅覆盖、不卸载、不清数据。项目内 ADB 可传 `-Sdk build/android-adb` 给 check-android-device.ps1。
+1. 当前可复查的是[141 离线体验包与 42 张模拟器截图](ANDROID_PREVIEW_141.md)，开发机 `build/MoXi-Android-141.zip`。真机基线仍为 119。先检查本人草稿和签名；仅覆盖、不卸载、不清数据。项目内 ADB 可传 `-Sdk build/android-adb` 给 check-android-device.ps1。
 2. 129 含首次引导、重点复习和前后台恢复。129 后源码新增五体在线筛选及后台书体继承，数据库迁移 026 未在用户环境执行。核对 Actions 的 head SHA 后再归档，不要直接用最高版本号。移动端测试 `pnpm --filter @calligraphy/mobile test` 和 `pnpm --filter @calligraphy/mobile typecheck`。
 3. [内容复核](docs/phase3-collection.md)：批号 82199e5f40c3，31 图 1,423 处全部待审，原图及两份独立意见不要提交。需指定两位复核人，再按导入手册核对。APK 内置仍为 3 件 19 处，不能按候选数字宣传。
 4. 未提供可信服务地址。联网预览需另配 Actions 变量 ANDROID_CATALOG_URL 并手动启用 catalog；默认离线。验证服务契约、授权、缓存和隐私后再考虑上线。不要为解决测试自动部署、付费或启用用户上传。

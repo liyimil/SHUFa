@@ -42,6 +42,8 @@
 
 ### C4 · 独立碑帖馆
 
+141 后源码：全屏选字后可直接临写，不自动记次数；系统返回重新打开原帖并定位到所选字位。下划线释文、选字按钮和点击原图共用定位逻辑；无坐标的释文不提供定位。已测导航连续往返 20 次，模拟器待验证直接临写后「永」的返回画面。
+
 缓存原图复用全屏看帖手势，按独立尺寸适配横卷和竖轴，不挂载内置字位。退到后台卸载图片视图，返回时按保留的缩放和选字重新加载；不保证进程被杀后的恢复。已加入模拟器前后台切换、选字和截图差异检查，129 版内置原帖实测通过。增量清单仍为空，未验证非空缓存真机渲染。
 
 开发记录：全屏看帖点选已定位的字，可原地收藏、取消收藏或加入字单，复用查字页同一套来源标识与保存逻辑。从字单返回时按选中字恢复原帖位置。新增模拟器用例核对梁启超「永」的出处、移出及返回定位，已通过 126 版 Android 35 离线模拟器验证。
@@ -110,7 +112,7 @@
 
 [Android 35 断网覆盖升级](https://github.com/liyimil/SHUFa/actions/runs/53144810538)（e2c8f6b）通过。两包安装前逐一比对固定 SHA-256；119 → 133 仅 install -r，firstInstallTime 均为 2027-01-01 13:27:46。核对[升级前](docs/android-upgrade-119-133/draft-upgrade-before.png)、[升级后](docs/android-upgrade-119-133/draft-upgrade-after.png)收藏 1、记录 2；[当前范字与田字格](docs/android-upgrade-119-133/draft-upgrade-grid.png)、[作品放大](docs/android-upgrade-119-133/draft-upgrade-photo.png)、[旧草稿](docs/android-upgrade-119-133/draft-cropped.png)与[冷启动恢复](docs/android-upgrade-119-133/draft-upgrade-restored.png)一致，图库原图字节不变。红蓝测试图仅验证方向与存储，不证明手写识别。归档过期后不可用其他包冒充复跑。非 vivo S15 实测。
 
-[134 离线回归](https://github.com/liyimil/SHUFa/actions/runs/53141810351)通过，与 133 的 apps/mobile 无源码差异，继续保留已核验的 133 交付包。记录按字筛选需另测 139 或更新版。
+[141 离线体验包](ANDROID_PREVIEW_141.md)已核对权限、签名、APK 摘要和 42 张截图。Android 35 [139](https://github.com/liyimil/SHUFa/actions/runs/53144810423) 与 [141](https://github.com/liyimil/SHUFa/actions/runs/53145826108) 均通过作品集按字回看、清除筛选与双图对比。[作品集](docs/android-141/draft-album.png)使用红蓝合成图。未在 vivo S15 实测。
 
 [129 离线体验指南与 42 张截图](ANDROID_PREVIEW_129.md) · [构建记录](https://github.com/liyimil/SHUFa/actions/runs/53080448403)。已核验 build/MoXi-Android-129.zip（62,504,619 字节，SHA-256 `44d2772dc5c2d97d5f84ffa893c1aaa4d455de00ec038714419d7f622febc40f`）。Android 35 模拟器通过，未在 vivo S15 覆盖安装。窄屏大字提示截断已在后续源码缩短，待下一版检查。
 

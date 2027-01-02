@@ -25,7 +25,17 @@ export function selectedTab(page: Page): (typeof tabs)[number] {
   }
 }
 
-export function navigate(stack: Page[], next: Page): Page[] {
+export function navigate(
+  stack: Page[],
+  next: Page,
+  practiceFromScroll = false,
+): Page[] {
+  if (practiceFromScroll && next === "习字" && stack.at(-1) === "原帖欣赏") {
+    // Reuse the current reader/practice pair when selecting another position.
+    if (stack.at(-2) === "习字" && stack.at(-3) === "原帖欣赏")
+      return stack.slice(0, -1);
+    return [...stack, next];
+  }
   // A location opened from a result or practice is a new detail, even
   // when the original route into the result was itself a museum scroll.
   if (next === "原帖欣赏" && stack.at(-1) !== next) return [...stack, next];

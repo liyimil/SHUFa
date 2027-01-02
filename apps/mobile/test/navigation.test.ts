@@ -2,6 +2,19 @@ import { it } from "node:test";
 import assert from "node:assert/strict";
 import { navigate, selectedTab, tabs } from "../src/navigation";
 
+it("returns direct practice to the selected scroll even when opened from practice", () => {
+  const sheet = navigate(["首页"], "习字");
+  const reader = navigate(sheet, "原帖欣赏");
+  assert.deepEqual(navigate(reader, "习字"), sheet);
+  const direct = navigate(reader, "习字", true);
+  assert.deepEqual(direct.slice(0, -1), reader);
+  let route = direct;
+  for (let i = 0; i < 20; i++)
+    route = navigate(navigate(route, "原帖欣赏"), "习字", true);
+  assert.deepEqual(route, direct);
+  assert.deepEqual(navigate(route, "首页"), ["首页"]);
+});
+
 it("keeps the lookup between the source scroll and a location opened from it", () => {
   const source = navigate(["首页"], "原帖欣赏");
   const lookup = navigate(source, "查字结果");

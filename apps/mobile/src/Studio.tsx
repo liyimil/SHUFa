@@ -427,7 +427,10 @@ export default function Studio() {
   }
   const [sourceFace, setSourceFace] = useState<MuseumFace>(2);
   const scrollOrigins = useRef(
-    new Map<number, { face: MuseumFace; char: string; id?: string }>(),
+    new Map<
+      number,
+      { face: MuseumFace; char: string; id?: string; fullscreen: boolean }
+    >(),
   );
   const [failedScroll, setFailedScroll] = useState<MuseumFace>();
   const [viewing, setViewing] = useState(false);
@@ -723,12 +726,14 @@ export default function Studio() {
     }
     commit();
   }
-  function go(next: Page, originChar = focus, id?: string) {
+  function go(next: Page, originChar = focus, id?: string, fullscreen = false) {
+    const route = navigate(stack, next, fullscreen);
     if (page === "原帖欣赏") {
-      scrollOrigins.current.set(stack.length, {
+      scrollOrigins.current.set(fullscreen ? route.length - 1 : stack.length, {
         face: sourceFace,
         char: originChar,
         id: id ?? (originChar === focus ? focusId : undefined),
+        fullscreen,
       });
     }
     restoreResult.current = null;
@@ -740,7 +745,7 @@ export default function Studio() {
       setOptions(undefined);
       if (page === "查字") content.current?.scrollTo({ y: 0, animated: false });
     }
-    setStack((prev) => navigate(prev, next));
+    setStack(route);
   }
   const back = useCallback(() => {
     Keyboard.dismiss();
@@ -752,6 +757,7 @@ export default function Studio() {
         setSourceFace(origin.face);
         setFocus(origin.char);
         setFocusId(origin.id);
+        setViewing(origin.fullscreen);
       }
     }
     restoreResult.current =
@@ -1283,6 +1289,15 @@ export default function Studio() {
                   const sample = { face: sourceFace, char, sourceId: id };
                   return (
                     <>
+                      <Button
+                        label={"临写「" + char + "」"}
+                        press={() => {
+                          if (!save({ ...book, current: sampleRef(sample) }))
+                            return;
+                          setViewing(false);
+                          go("习字", char, id, true);
+                        }}
+                      />
                       {favorite(sample)}
                       {listButton(sample)}
                     </>

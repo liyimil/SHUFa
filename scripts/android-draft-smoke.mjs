@@ -554,6 +554,21 @@ async function exerciseDraft() {
   tap(await control("全屏看帖"));
   await control("查「永」");
   await control("加入字单");
+  tap(await control("临写「永」"));
+  await control("梁启超《对联书法》 · 馆藏局部");
+  await control("记一次练习", true);
+  adb("shell", "input", "keyevent", "BACK");
+  await control("查「永」");
+  await control("临写「永」");
+  const afterPractice = await focusPixels("scroll-practice-return");
+  const practiceDifference = beforeBackground.reduce(
+    (sum, v, i) => sum + Math.abs(v - afterPractice[i]),
+    0,
+  );
+  assert.ok(
+    practiceDifference / beforeBackground.length < 5,
+    "Returned to a different original after direct practice",
+  );
   tap(await control("关闭"));
   tap(await control("原帖选字永"));
   await control("临写原帖");
@@ -1075,7 +1090,7 @@ async function exerciseUpgrade() {
   capture("upgrade-before");
   adb("shell", "am", "force-stop", app);
   adb("install", "-r", "candidate/calligraphy-preview.apk");
-  assert.equal(installation(133), stamp);
+  assert.equal(installation(141), stamp);
   restart();
   tap(await control("继续练习"));
   await control("临写「山」");
