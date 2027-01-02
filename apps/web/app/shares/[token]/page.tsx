@@ -1,3 +1,4 @@
+import { apiRequestIdHint } from "@calligraphy/api-contract";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -51,10 +52,12 @@ export default async function SharePage({ params }: SharePageProps) {
   const { token } = await params;
   let share = null;
   let unavailable = false;
+  let requestIdHint: string | null = null;
   try {
     share = await fetchPublicShare(token);
-  } catch {
+  } catch (error: unknown) {
     unavailable = true;
+    requestIdHint = apiRequestIdHint(error);
   }
 
   if (!share) {
@@ -67,6 +70,7 @@ export default async function SharePage({ params }: SharePageProps) {
             ? "服务暂时不可用，请稍后重试。"
             : "该分享已过期、被撤销或不存在。"}
         </p>
+        {requestIdHint ? <p className="request-id">{requestIdHint}</p> : null}
         <Link className="back-link" href="/">
           去查一个字
         </Link>
@@ -90,8 +94,8 @@ export default async function SharePage({ params }: SharePageProps) {
       </header>
       <section aria-label="练习前后记录" className="attempt-grid">
         {share.attempts.map((attempt) => (
-          <article className="glyph-card" key={attempt.artworkId}>
-            {/* Signed URLs expire quickly and are emitted only for an active share. */}
+          <article className="glyph-card" key={attempt.sequence}>
+            {/* Each preview request rechecks the public share. */}
             <img
               alt={`第 ${attempt.sequence} 次“${share.character}”字练习`}
               className="glyph-image"
@@ -102,7 +106,8 @@ export default async function SharePage({ params }: SharePageProps) {
               <p className="source-line">
                 {new Intl.DateTimeFormat("zh-CN", {
                   dateStyle: "medium",
-                }).format(new Date(attempt.createdAt))}
+                  timeZone: "UTC",
+                }).format(new Date(attempt.date))}
               </p>
             </div>
           </article>

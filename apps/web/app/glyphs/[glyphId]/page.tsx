@@ -1,3 +1,7 @@
+import {
+  apiRequestIdHint,
+  authenticityLabels,
+} from "@calligraphy/api-contract";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -31,18 +35,21 @@ export default async function GlyphDetailPage({
 }: GlyphDetailPageProps) {
   const { glyphId } = await params;
   let glyph: GlyphDetail | null = null;
-  let requestFailed = false;
+  let requestFailureHint: string | null = null;
   try {
     glyph = await fetchGlyphDetail(glyphId);
-  } catch {
-    requestFailed = true;
+  } catch (error: unknown) {
+    requestFailureHint = apiRequestIdHint(error) ?? "";
   }
-  if (requestFailed) {
+  if (requestFailureHint !== null) {
     return (
       <main className="result-shell">
         <div className="error-state">
           <h1>范字详情暂时不可用</h1>
           <p>内容可能已下架、权利已到期，或资料服务暂时不可用。</p>
+          {requestFailureHint ? (
+            <p className="request-id">{requestFailureHint}</p>
+          ) : null}
           <Link className="back-link" href="/">
             返回查字
           </Link>
@@ -68,7 +75,7 @@ export default async function GlyphDetailPage({
         <div>
           {glyph.image ? (
             <img
-              alt={`${glyph.calligrapher.name}书${glyph.character}字`}
+              alt={`${glyph.calligrapher.name} · ${glyph.character}字 · ${authenticityLabels[glyph.authenticityGrade]}`}
               className="glyph-image"
               height={glyph.image.height}
               src={glyph.image.url}
@@ -81,15 +88,24 @@ export default async function GlyphDetailPage({
         <div className="detail-copy">
           <p className="eyebrow">来源可追溯范字</p>
           <h1>
-            {glyph.character} · {glyph.calligrapher.name}
+            {glyph.character} ·{" "}
+            {glyph.authenticityGrade === "C_MODERN_COPY"
+              ? "现代临摹"
+              : glyph.calligrapher.name}
           </h1>
           <dl>
-            <dt>书家</dt>
+            <dt>
+              {glyph.authenticityGrade === "C_MODERN_COPY"
+                ? "参照书家"
+                : "书家"}
+            </dt>
             <dd>
               {glyph.calligrapher.dynasty} · {glyph.calligrapher.name}
             </dd>
             <dt>作品</dt>
             <dd>{glyph.work.title}</dd>
+            <dt>来源等级</dt>
+            <dd>{authenticityLabels[glyph.authenticityGrade]}</dd>
             <dt>版本</dt>
             <dd>
               {glyph.edition.name}
@@ -129,6 +145,30 @@ export default async function GlyphDetailPage({
           <p className="privacy-note">
             原帖档案图保持私有；这里只公开经过审核的单字衍生图和可核验位置数据。
           </p>
+          {glyph.sourceContext.nearby?.length ? (
+            <section aria-label="同页邻字">
+              <h2>同页邻字</h2>
+              <p>按原图中的距离排列，不代表原文次序。选择单字查看出处。</p>
+              <div className="nearby-glyphs">
+                {glyph.sourceContext.nearby.map((item) => (
+                  <Link
+                    key={item.id}
+                    href={`/glyphs/${item.id}`}
+                    prefetch={false}
+                  >
+                    <img
+                      alt=""
+                      loading="lazy"
+                      src={item.image.url}
+                      width={96}
+                      height={96}
+                    />
+                    {item.character}
+                  </Link>
+                ))}
+              </div>
+            </section>
+          ) : null}
         </div>
       </article>
     </main>

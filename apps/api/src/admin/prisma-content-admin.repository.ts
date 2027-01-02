@@ -1,6 +1,8 @@
 import { Inject, Injectable } from "@nestjs/common";
 
 import { PrismaService } from "../database/prisma.service.js";
+import { hasCopyCredit } from "../catalog/copy-credit.js";
+import { publishedGlyphWhere } from "../catalog/prisma-catalog.repository.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import type { ContentAdminRepository } from "./content-admin.repository.js";
 import type {
@@ -100,6 +102,7 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
       this.prisma.sourceAsset.findMany({
         where: { id: { in: sourceIds } },
         select: {
+          checksumSha256: true,
           edition: {
             select: {
               isActive: true,
@@ -159,6 +162,11 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
           !source.edition.work.calligrapher.isActive
         ) {
           errors.push("来源资产不存在或其书家、作品、版本已停用。");
+        } else if (
+          row.rawData.source_sha256 !== undefined &&
+          row.rawData.source_sha256 !== source.checksumSha256
+        ) {
+          errors.push("来源资产与复核原图 SHA-256 不一致，请核对来源资产 ID。");
         } else if (
           row.input.bboxX + row.input.bboxWidth > source.width ||
           row.input.bboxY + row.input.bboxHeight > source.height
@@ -243,6 +251,8 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
       }
       const rows = batch.rows.map((row) => ({
         glyphId: row.targetGlyphId,
+        expectedDigest: (row.rawData as Record<string, unknown> | null)
+          ?.source_sha256,
         input: row.normalizedData as unknown as CreateGlyphInput,
       }));
       if (rows.some((row) => !row.glyphId || !row.input)) return null;
@@ -281,11 +291,13 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
       const sources = await transaction.sourceAsset.findMany({
         where: { id: { in: sourceIds } },
         select: {
+          checksumSha256: true,
           edition: {
             select: {
               isActive: true,
               work: {
                 select: {
+                  scriptStyle: true,
                   calligrapher: { select: { isActive: true } },
                   isActive: true,
                 },
@@ -301,10 +313,12 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
       });
       const sourcesById = new Map(sources.map((source) => [source.id, source]));
       if (
-        rows.some(({ input }) => {
+        rows.some(({ input, expectedDigest }) => {
           const source = sourcesById.get(input.sourceAssetId);
           return (
             !source ||
+            (expectedDigest !== undefined &&
+              source.checksumSha256 !== expectedDigest) ||
             !source.edition.isActive ||
             !source.edition.work.isActive ||
             !source.edition.work.calligrapher.isActive ||
@@ -381,7 +395,8 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
           imageQuality: input.imageQuality,
           labelCandidates: input.labelCandidates,
           observedCharacter: input.observedCharacter,
-          scriptStyle: "REGULAR" as const,
+          scriptStyle: sourcesById.get(input.sourceAssetId)!.edition.work
+            .scriptStyle,
           sourceAssetId: input.sourceAssetId,
           transcription: input.transcription,
         })),
@@ -482,6 +497,7 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
     return this.prisma.work.findMany({
       orderBy: [{ dynasty: "asc" }, { title: "asc" }],
       select: {
+        scriptStyle: true,
         calligrapher: { select: { id: true, isActive: true, name: true } },
         description: true,
         dynasty: true,
@@ -918,10 +934,43 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
     });
   }
 
+  async findReviewCrop(glyphId: string) {
+    const row = await this.prisma.glyphAsset.findFirst({
+      where: {
+        glyphId,
+        kind: "GLYPH_CROP",
+        objectKey: `content/glyphs/${glyphId}/glyph.webp`,
+        mimeType: "image/webp",
+        glyph: { contentStatus: { in: ["NEEDS_REVIEW", "APPROVED"] } },
+      },
+      select: {
+        checksum: true,
+        width: true,
+        height: true,
+        glyph: {
+          select: { updatedAt: true, bboxWidth: true, bboxHeight: true },
+        },
+      },
+    });
+    if (
+      !row ||
+      row.width !== row.glyph.bboxWidth ||
+      row.height !== row.glyph.bboxHeight
+    )
+      return null;
+    return {
+      checksum: row.checksum,
+      width: row.width,
+      height: row.height,
+      updatedAt: row.glyph.updatedAt,
+    };
+  }
+
   listGlyphs() {
     return this.prisma.glyph.findMany({
       orderBy: { createdAt: "desc" },
       select: {
+        updatedAt: true,
         authenticityGrade: true,
         bboxHeight: true,
         bboxWidth: true,
@@ -1055,6 +1104,7 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
               isActive: true,
               work: {
                 select: {
+                  scriptStyle: true,
                   calligrapher: { select: { isActive: true } },
                   isActive: true,
                 },
@@ -1120,7 +1170,7 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
           imageQuality: input.imageQuality,
           labelCandidates: input.labelCandidates,
           observedCharacter: input.observedCharacter,
-          scriptStyle: "REGULAR",
+          scriptStyle: source.edition.work.scriptStyle,
           sourceAssetId: input.sourceAssetId,
           transcription: input.transcription,
         },
@@ -1209,10 +1259,13 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
     glyphId: string,
     decision: "APPROVED" | "CHANGES_REQUESTED" | "REJECTED",
     note: string | null,
+    expected?: { checksum: string; updatedAt: Date },
   ): Promise<boolean> {
+    if (decision === "APPROVED" && !expected) return false;
     const glyph = await this.prisma.glyph.findUnique({
       where: { id: glyphId },
       select: {
+        updatedAt: true,
         contentStatus: true,
         id: true,
       },
@@ -1229,10 +1282,13 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
     if (
       !glyph ||
       glyph.contentStatus !== "NEEDS_REVIEW" ||
+      (expected &&
+        glyph.updatedAt.getTime() !== expected.updatedAt.getTime()) ||
       latestEditorAudit?.actorKey === actorKey
     ) {
       return false;
     }
+    const approvalTime = expected ? new Date() : undefined;
     const nextStatus =
       decision === "APPROVED"
         ? "APPROVED"
@@ -1244,8 +1300,26 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
         data: { decision, glyphId, note, reviewerKey: actorKey },
       }),
       this.prisma.glyph.update({
-        data: { contentStatus: nextStatus },
-        where: { id: glyphId },
+        data: {
+          contentStatus: nextStatus,
+          ...(approvalTime ? { updatedAt: approvalTime } : {}),
+        },
+        where: {
+          id: glyphId,
+          contentStatus: "NEEDS_REVIEW",
+          updatedAt: glyph.updatedAt,
+          ...(expected
+            ? {
+                assets: {
+                  some: {
+                    kind: "GLYPH_CROP",
+                    objectKey: `content/glyphs/${glyphId}/glyph.webp`,
+                    checksum: expected.checksum,
+                  },
+                },
+              }
+            : {}),
+        },
       }),
       this.prisma.contentAudit.create({
         data: {
@@ -1254,6 +1328,13 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
           entityId: glyphId,
           entityType: "Glyph",
           snapshot: {
+            ...(expected
+              ? {
+                  cropChecksum: expected.checksum,
+                  approvedVersion: approvalTime!.toISOString(),
+                  reviewedVersion: expected.updatedAt.toISOString(),
+                }
+              : {}),
             decision,
             nextStatus,
             note,
@@ -1269,14 +1350,16 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
     actorKey: string,
     glyphId: string,
     now: Date,
+    verifyCrop?: (checksum: string, version: Date) => Promise<boolean>,
   ): Promise<boolean> {
     const glyph = await this.prisma.glyph.findUnique({
       where: { id: glyphId },
       select: {
         assets: {
           where: { kind: "GLYPH_CROP" },
-          select: { id: true, width: true },
+          select: { id: true, width: true, checksum: true, objectKey: true },
         },
+        updatedAt: true,
         authenticityGrade: true,
         contentStatus: true,
         sourceAsset: {
@@ -1294,6 +1377,8 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
             },
             rightsRecord: {
               select: {
+                attributionText: true,
+                licenseName: true,
                 maxPublicWidth: true,
                 status: true,
                 validFrom: true,
@@ -1314,6 +1399,7 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
       !glyph.sourceAsset.edition.work.isActive ||
       !glyph.sourceAsset.edition.work.calligrapher.isActive ||
       rights?.status !== "CLEARED_PUBLIC" ||
+      (glyph.authenticityGrade === "C_MODERN_COPY" && !hasCopyCredit(rights)) ||
       (rights.validFrom !== null && rights.validFrom > now) ||
       (rights.validUntil !== null && rights.validUntil <= now) ||
       (rights.maxPublicWidth !== null &&
@@ -1322,21 +1408,80 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
       return false;
     }
     if (glyph.contentStatus === "PUBLISHED") return true;
-    await this.prisma.$transaction([
-      this.prisma.glyph.update({
+    const crop = glyph.assets[0];
+    if (
+      !verifyCrop ||
+      !crop ||
+      glyph.assets.length !== 1 ||
+      crop.objectKey !== `content/glyphs/${glyphId}/glyph.webp`
+    )
+      return false;
+    const review = await this.prisma.contentAudit.findFirst({
+      where: { entityId: glyphId, entityType: "Glyph", action: "REVIEW_GLYPH" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { id: true, snapshot: true },
+    });
+    const proof = review?.snapshot;
+    if (
+      !review ||
+      !proof ||
+      typeof proof !== "object" ||
+      Array.isArray(proof) ||
+      proof.decision !== "APPROVED" ||
+      proof.cropChecksum !== crop.checksum ||
+      proof.approvedVersion !== glyph.updatedAt.toISOString() ||
+      !(await verifyCrop(crop.checksum, glyph.updatedAt))
+    )
+      return false;
+    return this.prisma.$transaction(async (tx) => {
+      const eligible = publishedGlyphWhere(
+        new Date(Math.max(now.getTime(), Date.now())),
+      );
+      const changed = await tx.glyph.updateMany({
         data: { contentStatus: "PUBLISHED", publishedAt: now },
-        where: { id: glyphId },
-      }),
-      this.prisma.contentAudit.create({
+        where: {
+          ...eligible,
+          id: glyphId,
+          contentStatus: "APPROVED",
+          updatedAt: glyph.updatedAt,
+          assets: {
+            some: {
+              id: crop.id,
+              kind: "GLYPH_CROP",
+              checksum: crop.checksum,
+              objectKey: crop.objectKey,
+              width: crop.width,
+            },
+          },
+          AND: [
+            {
+              sourceAsset: {
+                rightsRecord: {
+                  maxPublicWidth: rights.maxPublicWidth,
+                  licenseName: rights.licenseName,
+                  attributionText: rights.attributionText,
+                },
+              },
+            },
+          ],
+        },
+      });
+      if (changed.count !== 1) return false;
+      await tx.contentAudit.create({
         data: {
           action: "PUBLISH_GLYPH",
+          snapshot: {
+            reviewAuditId: review.id,
+            cropChecksum: crop.checksum,
+            approvedVersion: glyph.updatedAt.toISOString(),
+          },
           actorKey,
           entityId: glyphId,
           entityType: "Glyph",
         },
-      }),
-    ]);
-    return true;
+      });
+      return true;
+    });
   }
 
   async unpublishGlyph(
@@ -1627,6 +1772,7 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
       const before = await transaction.work.findUnique({
         where: { id },
         select: {
+          scriptStyle: true,
           calligrapher: { select: { id: true, isActive: true, name: true } },
           description: true,
           dynasty: true,
@@ -1654,6 +1800,7 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
         data: input,
         where: { id },
         select: {
+          scriptStyle: true,
           calligrapher: { select: { id: true, isActive: true, name: true } },
           description: true,
           dynasty: true,
@@ -1779,6 +1926,7 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
         },
         select: {
           assets: { select: { objectKey: true, width: true } },
+          authenticityGrade: true,
           contentStatus: true,
           id: true,
         },
@@ -1786,6 +1934,8 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
       const glyphs = candidates.filter(
         (glyph) =>
           next.status !== "CLEARED_PUBLIC" ||
+          (glyph.authenticityGrade === "C_MODERN_COPY" &&
+            !hasCopyCredit(next)) ||
           (next.validFrom !== null && next.validFrom > now) ||
           (next.validUntil !== null && next.validUntil <= now) ||
           (next.maxPublicWidth !== null &&
@@ -1850,8 +2000,16 @@ export class PrismaContentAdminRepository implements ContentAdminRepository {
       });
       if (!calligrapher) return null;
       const created = await transaction.work.create({
-        data: { ...input, scriptStyle: "REGULAR" },
-        select: { id: true },
+        data: input,
+        select: {
+          id: true,
+          scriptStyle: true,
+          description: true,
+          dynasty: true,
+          title: true,
+          isActive: true,
+          calligrapher: { select: { id: true, isActive: true, name: true } },
+        },
       });
       await transaction.contentAudit.create({
         data: {

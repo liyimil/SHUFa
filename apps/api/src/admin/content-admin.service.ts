@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
+import sharp from "sharp";
+import { isCatalogStyle } from "../catalog/catalog.types.js";
 
 import {
   BadRequestException,
@@ -860,6 +862,47 @@ export class ContentAdminService {
     return this.repository.listGlyphs();
   }
 
+  private async checkedCrop(id: string) {
+    const meta = await this.repository.findReviewCrop(id);
+    const unavailable = () =>
+      new NotFoundException({
+        code: "GLYPH_PREVIEW_UNAVAILABLE",
+        message: "裁图不可用或版本已变化，请刷新并核对裁切任务。",
+      });
+    if (!meta) throw unavailable();
+    const limit = 10 * 1024 * 1024;
+    const bytes = await this.objectStorage
+      .readPrivateObject(`content/glyphs/${id}/glyph.webp`, limit)
+      .catch(() => null);
+    if (
+      !bytes?.length ||
+      bytes.length > limit ||
+      createHash("sha256").update(bytes).digest("hex") !== meta.checksum
+    )
+      throw unavailable();
+    const info = await sharp(bytes, { limitInputPixels: 40_000_000 })
+      .metadata()
+      .catch(() => null);
+    if (
+      info?.format !== "webp" ||
+      (info.pages ?? 1) !== 1 ||
+      info.width !== meta.width ||
+      info.height !== meta.height
+    )
+      throw unavailable();
+    return { meta, bytes };
+  }
+
+  async previewGlyph(glyphId: string) {
+    const id = requiredUuid(glyphId, "单字");
+    const { meta, bytes } = await this.checkedCrop(id);
+    return {
+      ...meta,
+      glyphId: id,
+      imageBase64: Buffer.from(bytes).toString("base64"),
+    };
+  }
+
   async createGlyph(actorKey: string, raw: Record<string, unknown>) {
     const input = normalizeCreateGlyphInput(raw);
     const created = await this.repository.createGlyph(actorKey, input);
@@ -937,11 +980,24 @@ export class ContentAdminService {
       decision === "APPROVED"
         ? optionalText(raw.note, 2_000)
         : requiredText(raw.note, "驳回或修改原因", 2_000);
+    const id = requiredUuid(glyphId, "单字");
+    const expected =
+      decision === "APPROVED" ? (await this.checkedCrop(id)).meta : undefined;
+    if (
+      expected &&
+      (raw.cropChecksum !== expected.checksum ||
+        raw.reviewedVersion !== expected.updatedAt.toISOString())
+    )
+      throw new BadRequestException({
+        code: "GLYPH_PREVIEW_CHANGED",
+        message: "请刷新列表并重新核对当前裁图。",
+      });
     const accepted = await this.repository.reviewGlyph(
       actorKey,
-      requiredUuid(glyphId, "单字"),
+      id,
       decision as "APPROVED" | "CHANGES_REQUESTED" | "REJECTED",
       note,
+      expected,
     );
     if (!accepted) {
       throw new BadRequestException({
@@ -971,11 +1027,19 @@ export class ContentAdminService {
         actorKey,
         requiredUuid(glyphId, "单字"),
         now,
+        async (checksum, version) => {
+          const { meta } = await this.checkedCrop(glyphId);
+          return (
+            meta.checksum === checksum &&
+            meta.updatedAt.getTime() === version.getTime()
+          );
+        },
       ))
     ) {
       throw new BadRequestException({
         code: "GLYPH_NOT_PUBLISHABLE",
-        message: "发布需要审核通过、公开权利有效且公开裁切图完整。",
+        message:
+          "请核对审核状态、公开权利及裁切图。审批版本缺失或不符时，请重新提交标注并复审。现代临摹还需填写许可名称，署名须以“临摹者：姓名”开头。",
       });
     }
     await this.publicCatalogInvalidator.invalidate();
@@ -1297,7 +1361,15 @@ export class ContentAdminService {
   }
 
   async createWork(actorKey: string, raw: Record<string, unknown>) {
+    const scriptStyle =
+      raw.scriptStyle === undefined ? "REGULAR" : raw.scriptStyle;
+    if (!isCatalogStyle(scriptStyle))
+      throw new BadRequestException({
+        code: "INVALID_SCRIPT_STYLE",
+        message: "请选择楷、行、草、隶、篆中的一种书体。",
+      });
     const created = await this.repository.createWork(actorKey, {
+      scriptStyle,
       calligrapherId: requiredUuid(raw.calligrapherId, "书家"),
       description: optionalText(raw.description, 10_000),
       dynasty: requiredText(raw.dynasty, "作品朝代", 64),

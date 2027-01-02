@@ -24,7 +24,7 @@ const requiredReferenceType: Partial<Record<FeedbackKind, string>> = {
   CONTENT_ERROR: "Glyph",
   QUALITY_RESULT: "Artwork",
   RECOGNITION_ERROR: "Artwork",
-  STRUCTURE_ADVICE: "PracticeSession",
+  STRUCTURE_ADVICE: "PracticeAnalysisRun",
 };
 
 function optionalMessage(value: unknown): string | null {
@@ -66,8 +66,8 @@ export class FeedbackService {
       });
     }
     if (
-      referenceId &&
-      !(await this.repository.isValidReference(userId, kind, referenceId))
+      !expectedReferenceType &&
+      (referenceId !== null || referenceType !== null)
     ) {
       throw new BadRequestException({
         code: "INVALID_FEEDBACK_REFERENCE",
@@ -96,7 +96,7 @@ export class FeedbackService {
     if (kind === "STRUCTURE_ADVICE" && accurate === null) {
       throw new BadRequestException({ code: "FEEDBACK_ACCURACY_REQUIRED" });
     }
-    return this.repository.create({
+    const ticket = await this.repository.create({
       accurate,
       kind,
       message,
@@ -104,6 +104,12 @@ export class FeedbackService {
       referenceType: referenceType || null,
       userId,
     });
+    if (!ticket)
+      throw new BadRequestException({
+        code: "INVALID_FEEDBACK_REFERENCE",
+        message: "反馈对象已变化、不可用或不属于当前用户，请刷新后重试。",
+      });
+    return ticket;
   }
 
   listForUser(userId: string) {

@@ -12,6 +12,7 @@ export interface PracticeRepository {
     userId: string,
     sessionId: string,
     artworkId: string,
+    expectedGlyphId: string,
   ): Promise<PracticeRecord | null>;
   createFavorite(
     userId: string,
@@ -33,6 +34,7 @@ export interface PracticeRepository {
     sessionId: string,
     tokenHash: string,
     expiresAt: Date,
+    expected: { glyphId: string; artworkIds: string[] },
   ): Promise<{ id: string } | null>;
   completeArtworkDeletion(input: {
     attemptNumber: number;
@@ -72,11 +74,14 @@ export interface PracticeRepository {
     updatedAt: Date;
   }>;
   prepareAnalysisRun(input: {
+    sessionId: string;
+    glyphId: string;
     attemptId: string;
     masterObjectKey: string;
     userObjectKey: string;
-  }): Promise<void>;
+  }): Promise<string | null>;
   recordAnalysisFailure(input: {
+    runId: string;
     attemptId: string;
     failureCode: string;
     failureMessage: string;
@@ -107,4 +112,11 @@ export interface PracticeRepository {
     provenance: PracticeAnalysisProvenance,
     now: Date,
   ): Promise<boolean>;
+  switchPracticeGlyph(
+    userId: string,
+    sessionId: string,
+    glyphId: string,
+    expected: { glyphId: string; artworkIds: string[] },
+    refreshStaleRunIds?: string[],
+  ): Promise<PracticeRecord | null>;
 }

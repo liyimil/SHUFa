@@ -3,8 +3,10 @@ import { Inject, Injectable } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import type { CatalogRepository } from "./catalog.repository.js";
+import { hasCopyCredit } from "./copy-credit.js";
 import type {
   CatalogFacets,
+  CatalogStyle,
   CatalogFilters,
   CharacterGlyphResult,
   GlyphImage,
@@ -12,20 +14,125 @@ import type {
   PublishedGlyphDetail,
 } from "./catalog.types.js";
 
-const localPublicAssetBaseUrl = "http://localhost:9000/calligraphy-public";
+const publicAssets = {
+  where: { kind: { in: ["GLYPH_CROP", "THUMBNAIL"] } },
+  orderBy: [{ kind: "asc" }, { width: "desc" }, { id: "asc" }],
+  select: {
+    height: true,
+    id: true,
+    kind: true,
+    objectKey: true,
+    width: true,
+  },
+} satisfies Prisma.GlyphSelect["assets"];
 
-export const catalogGlyphSelect = {
+export const masterSelect = {
   assets: {
-    where: { kind: { in: ["GLYPH_CROP", "THUMBNAIL"] } },
-    orderBy: { kind: "asc" },
+    ...publicAssets,
+    select: { ...publicAssets.select, checksum: true },
+  },
+  id: true,
+  contentStatus: true,
+  authenticityGrade: true,
+  sourceAsset: {
     select: {
-      height: true,
-      id: true,
-      kind: true,
-      objectKey: true,
-      width: true,
+      rightsRecord: {
+        select: {
+          attributionText: true,
+          licenseName: true,
+          status: true,
+          validFrom: true,
+          validUntil: true,
+          maxPublicWidth: true,
+        },
+      },
+      edition: {
+        select: {
+          isActive: true,
+          work: {
+            select: {
+              isActive: true,
+              calligrapher: { select: { name: true, isActive: true } },
+              title: true,
+            },
+          },
+        },
+      },
     },
   },
+} satisfies Prisma.GlyphSelect;
+
+type MasterRow = Prisma.GlyphGetPayload<{ select: typeof masterSelect }>;
+
+export function hasRequiredCredit(glyph: {
+  authenticityGrade: MasterRow["authenticityGrade"];
+  sourceAsset: { rightsRecord: Parameters<typeof hasCopyCredit>[0] };
+}) {
+  return (
+    glyph.authenticityGrade !== "C_MODERN_COPY" ||
+    hasCopyCredit(glyph.sourceAsset.rightsRecord)
+  );
+}
+
+function publicAsset<T extends Omit<MasterRow["assets"][number], "checksum">>(
+  assets: T[],
+  maximumWidth: number | null,
+) {
+  return assets.find(
+    (asset) =>
+      (asset.kind === "GLYPH_CROP" || asset.kind === "THUMBNAIL") &&
+      asset.width > 0 &&
+      asset.height > 0 &&
+      (maximumWidth === null || asset.width <= maximumWidth),
+  );
+}
+
+// Historical records survive withdrawal, but their image must not be reissued.
+export function masterImageKey(
+  glyph: MasterRow,
+  now = new Date(),
+): string | null {
+  const { edition, rightsRecord: rights } = glyph.sourceAsset;
+  if (
+    glyph.contentStatus !== "PUBLISHED" ||
+    glyph.authenticityGrade === "D_AI_GENERATED" ||
+    !hasRequiredCredit(glyph) ||
+    !edition.isActive ||
+    !edition.work.isActive ||
+    !edition.work.calligrapher.isActive ||
+    rights.status !== "CLEARED_PUBLIC" ||
+    (rights.validFrom !== null && rights.validFrom > now) ||
+    (rights.validUntil !== null && rights.validUntil <= now)
+  )
+    return null;
+  return publicAsset(glyph.assets, rights.maxPublicWidth)?.objectKey ?? null;
+}
+
+export function matchesAnalysisInputs(
+  glyph: MasterRow,
+  imageKey: string | null,
+  artworkKey: string,
+  run: {
+    masterObjectKey: string;
+    masterChecksumSha256: string | null;
+    userObjectKey: string;
+  },
+) {
+  return (
+    !!imageKey &&
+    run.masterObjectKey === imageKey &&
+    run.userObjectKey === artworkKey &&
+    !!run.masterChecksumSha256 &&
+    glyph.assets.some(
+      (asset) =>
+        asset.objectKey === imageKey &&
+        asset.checksum === run.masterChecksumSha256,
+    )
+  );
+}
+
+export const catalogGlyphSelect = {
+  assets: publicAssets,
   authenticityGrade: true,
   bboxHeight: true,
   bboxWidth: true,
@@ -76,10 +183,10 @@ export type CatalogGlyphRecord = Prisma.GlyphGetPayload<{
   select: typeof catalogGlyphSelect;
 }>;
 
-function toPublicAssetUrl(objectKey: string): string {
-  const baseUrl = (
-    process.env.PUBLIC_ASSET_BASE_URL ?? localPublicAssetBaseUrl
-  ).replace(/\/$/, "");
+export function toPublicAssetUrl(objectKey: string): string {
+  const baseUrl =
+    (process.env.API_BASE_URL ?? "http://localhost:3001").replace(/\/$/, "") +
+    "/api/v1";
   const encodedPath = objectKey
     .split("/")
     .map((segment) => encodeURIComponent(segment))
@@ -99,6 +206,17 @@ export function publishedGlyphWhere(
   }
   return {
     authenticityGrade: { not: "D_AI_GENERATED" },
+    OR: [
+      { authenticityGrade: { not: "C_MODERN_COPY" } },
+      {
+        sourceAsset: {
+          rightsRecord: {
+            attributionText: { startsWith: "临摹者：", not: "临摹者：" },
+            licenseName: { not: "" },
+          },
+        },
+      },
+    ],
     ...(characterId ? { characterId } : {}),
     contentStatus: "PUBLISHED",
     ...(filters.scriptStyle ? { scriptStyle: filters.scriptStyle } : {}),
@@ -126,6 +244,31 @@ export function publishedGlyphWhere(
   };
 }
 
+// User confirmation also creates Character rows. A bare row is not evidence
+// of a published exact match, nor is an unreviewed variant annotation.
+export async function resolvePublishedCharacter(
+  prisma: Pick<PrismaService, "character">,
+  character: string,
+  now: Date,
+) {
+  const select = { id: true, value: true } as const;
+  const visible = publishedGlyphWhere(now);
+  const exact = await prisma.character.findFirst({
+    select,
+    where: { value: character, glyphs: { some: visible } },
+  });
+  if (exact) return exact;
+  const variants = await prisma.character.findMany({
+    select,
+    take: 2,
+    where: {
+      variants: { some: { value: character } },
+      glyphs: { some: { ...visible, observedCharacter: character } },
+    },
+  });
+  return variants.length === 1 ? variants[0] : null;
+}
+
 @Injectable()
 export class PrismaCatalogRepository implements CatalogRepository {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
@@ -134,15 +277,12 @@ export class PrismaCatalogRepository implements CatalogRepository {
     character: string,
     filters: CatalogFilters,
   ): Promise<CharacterGlyphResult> {
-    const foundCharacter = await this.prisma.character.findFirst({
-      select: { id: true, value: true },
-      where: {
-        OR: [
-          { value: character },
-          { variants: { some: { value: character } } },
-        ],
-      },
-    });
+    const now = new Date();
+    const foundCharacter = await resolvePublishedCharacter(
+      this.prisma,
+      character,
+      now,
+    );
     if (!foundCharacter) {
       return {
         canonicalCharacter: null,
@@ -153,10 +293,11 @@ export class PrismaCatalogRepository implements CatalogRepository {
       };
     }
 
-    const now = new Date();
     const [glyphs, facetRows] = await this.prisma.$transaction([
       this.prisma.glyph.findMany({
         orderBy: [
+          // PostgreSQL AuthenticityGrade is declared in A/B/C order.
+          { authenticityGrade: "asc" },
           { beginnerWeight: "desc" },
           { imageQuality: "desc" },
           { id: "asc" },
@@ -166,9 +307,13 @@ export class PrismaCatalogRepository implements CatalogRepository {
       }),
       this.prisma.glyph.findMany({
         select: {
+          authenticityGrade: true,
           scriptStyle: true,
           sourceAsset: {
             select: {
+              rightsRecord: {
+                select: { attributionText: true, licenseName: true },
+              },
               edition: {
                 select: {
                   work: {
@@ -191,9 +336,9 @@ export class PrismaCatalogRepository implements CatalogRepository {
 
     return {
       canonicalCharacter: foundCharacter.value,
-      facets: this.buildFacets(facetRows),
+      facets: this.buildFacets(facetRows.filter(hasRequiredCredit)),
       filters,
-      glyphs: glyphs.map(mapPublishedGlyph),
+      glyphs: glyphs.filter(hasRequiredCredit).map(mapPublishedGlyph),
       query: character,
     };
   }
@@ -201,16 +346,100 @@ export class PrismaCatalogRepository implements CatalogRepository {
   async findPublishedGlyphById(
     glyphId: string,
   ): Promise<PublishedGlyphDetail | null> {
+    const visible = publishedGlyphWhere(new Date());
     const glyph = await this.prisma.glyph.findFirst({
-      select: catalogGlyphSelect,
-      where: { ...publishedGlyphWhere(new Date()), id: glyphId },
+      select: {
+        ...catalogGlyphSelect,
+        sourceAsset: {
+          select: {
+            ...catalogGlyphSelect.sourceAsset.select,
+            glyphs: {
+              where: {
+                ...visible,
+                id: { not: glyphId },
+                publishedAt: { not: null },
+              },
+              select: {
+                id: true,
+                authenticityGrade: true,
+                scriptStyle: true,
+                character: { select: { value: true } },
+                bboxX: true,
+                bboxY: true,
+                bboxWidth: true,
+                bboxHeight: true,
+                assets: publicAssets,
+              },
+            },
+          },
+        },
+      },
+      where: { ...visible, id: glyphId },
     });
-    if (!glyph?.publishedAt) return null;
+    if (!glyph?.publishedAt || !hasRequiredCredit(glyph)) return null;
+    // Same source file, credit category and script only. Distance is not reading order.
+    const source = glyph.sourceAsset;
+    const nearby = (source.glyphs ?? [])
+      .flatMap((row) => {
+        if (
+          row.id === glyph.id ||
+          row.authenticityGrade !== glyph.authenticityGrade ||
+          row.scriptStyle !== glyph.scriptStyle ||
+          row.bboxX < 0 ||
+          row.bboxY < 0 ||
+          row.bboxWidth <= 0 ||
+          row.bboxHeight <= 0 ||
+          row.bboxX + row.bboxWidth > source.width ||
+          row.bboxY + row.bboxHeight > source.height
+        )
+          return [];
+        const asset = publicAsset(
+          row.assets,
+          source.rightsRecord.maxPublicWidth,
+        );
+        if (!asset) return [];
+        const filename =
+          asset.kind === "GLYPH_CROP" ? "glyph.webp" : "thumbnail.webp";
+        if (asset.objectKey !== `content/glyphs/${row.id}/${filename}`)
+          return [];
+        const distance = Math.hypot(
+          row.bboxX - glyph.bboxX + (row.bboxWidth - glyph.bboxWidth) / 2,
+          row.bboxY - glyph.bboxY + (row.bboxHeight - glyph.bboxHeight) / 2,
+        );
+        return [
+          {
+            distance,
+            item: {
+              id: row.id,
+              character: row.character.value,
+              boundingBox: {
+                x: row.bboxX,
+                y: row.bboxY,
+                width: row.bboxWidth,
+                height: row.bboxHeight,
+              },
+              image: {
+                id: asset.id,
+                kind: asset.kind as GlyphImage["kind"],
+                width: asset.width,
+                height: asset.height,
+                url: toPublicAssetUrl(asset.objectKey),
+              },
+            },
+          },
+        ];
+      })
+      .sort(
+        (a, b) => a.distance - b.distance || a.item.id.localeCompare(b.item.id),
+      )
+      .slice(0, 6)
+      .map((row) => row.item);
     return {
       ...mapPublishedGlyph(glyph),
       character: glyph.character.value,
       publishedAt: glyph.publishedAt.toISOString(),
       sourceContext: {
+        nearby,
         boundingBox: {
           height: glyph.bboxHeight,
           width: glyph.bboxWidth,
@@ -228,7 +457,7 @@ export class PrismaCatalogRepository implements CatalogRepository {
 
   private buildFacets(
     rows: Array<{
-      scriptStyle: "REGULAR";
+      scriptStyle: CatalogStyle;
       sourceAsset: {
         edition: {
           work: {
@@ -248,7 +477,7 @@ export class PrismaCatalogRepository implements CatalogRepository {
       string,
       { calligrapherId: string; id: string; title: string }
     >();
-    const scriptStyles = new Set<"REGULAR">();
+    const scriptStyles = new Set<CatalogStyle>();
     for (const row of rows) {
       const work = row.sourceAsset.edition.work;
       calligraphers.set(work.calligrapher.id, work.calligrapher);
@@ -272,13 +501,12 @@ export class PrismaCatalogRepository implements CatalogRepository {
 }
 
 export function mapPublishedGlyph(glyph: CatalogGlyphRecord): PublishedGlyph {
-  const candidateAsset = glyph.assets[0];
-  const maximumWidth = glyph.sourceAsset.rightsRecord.maxPublicWidth;
-  const asset =
-    candidateAsset &&
-    (maximumWidth === null || candidateAsset.width <= maximumWidth)
-      ? candidateAsset
-      : undefined;
+  if (!hasRequiredCredit(glyph))
+    throw new Error("Missing modern copy credit or license");
+  const asset = publicAsset(
+    glyph.assets,
+    glyph.sourceAsset.rightsRecord.maxPublicWidth,
+  );
   const assetKind = asset?.kind;
   if (glyph.authenticityGrade === "D_AI_GENERATED") {
     throw new Error(

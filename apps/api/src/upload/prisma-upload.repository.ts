@@ -16,7 +16,9 @@ export class PrismaUploadRepository implements UploadRepository {
       const session = await transaction.uploadSession.findFirst({
         where: {
           id: uploadId,
+          completedAt: null,
           artwork: {
+            deletionTask: null,
             status: { in: ["PENDING_UPLOAD", "DELETION_PENDING"] },
             userId,
           },
@@ -47,7 +49,8 @@ export class PrismaUploadRepository implements UploadRepository {
       data: { status: "DELETED" },
       where: {
         status: "DELETION_PENDING",
-        uploadSession: { id: uploadId },
+        deletionTask: null,
+        uploadSession: { id: uploadId, completedAt: null },
         userId,
       },
     });
@@ -152,8 +155,10 @@ export class PrismaUploadRepository implements UploadRepository {
     const session = await this.prisma.uploadSession.findFirst({
       where: { id: uploadId, artwork: { userId } },
       select: {
+        completedAt: true,
         artwork: {
           select: {
+            deletionTask: { select: { id: true } },
             height: true,
             id: true,
             mimeType: true,
@@ -173,6 +178,10 @@ export class PrismaUploadRepository implements UploadRepository {
     }
 
     return {
+      cancelledBeforeCompletion:
+        session.completedAt === null &&
+        session.artwork.deletionTask === null &&
+        session.artwork.status === "DELETED",
       artworkId: session.artwork.id,
       expiresAt: session.expiresAt,
       height: session.artwork.height,

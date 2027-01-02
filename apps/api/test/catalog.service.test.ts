@@ -76,6 +76,24 @@ describe("CatalogService", () => {
       BadRequestException,
     );
   });
+  it("passes each supported script to the repository without coercion", async () => {
+    const repo = new RecordingCatalogRepository();
+    const service = new CatalogService(repo);
+    for (const scriptStyle of [
+      "REGULAR",
+      "RUNNING",
+      "CURSIVE",
+      "CLERICAL",
+      "SEAL",
+    ]) {
+      await service.findPublishedGlyphs("水", { scriptStyle });
+      assert.deepEqual(repo.lastFilters, { scriptStyle });
+    }
+    await assert.rejects(
+      service.findPublishedGlyphs("水", { scriptStyle: "OTHER" }),
+      BadRequestException,
+    );
+  });
 
   it("rejects non-Han input", async () => {
     const service = new CatalogService(new RecordingCatalogRepository());

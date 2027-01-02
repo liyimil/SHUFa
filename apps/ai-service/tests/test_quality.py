@@ -1,8 +1,21 @@
 from io import BytesIO
 
-from PIL import Image, ImageDraw
+import pytest
+from PIL import Image, ImageDraw, PngImagePlugin
 
-from calligraphy_ai.quality import analyze_image_bytes
+from calligraphy_ai.crop import crop_glyph_bytes
+from calligraphy_ai.quality import InvalidImageError, analyze_image_bytes
+
+
+def test_pixel_limit_before_decoding(monkeypatch: pytest.MonkeyPatch) -> None:
+    data = _to_png_bytes(Image.new("L", (8, 8)))
+    monkeypatch.setattr("calligraphy_ai.quality.MAX_IMAGE_PIXELS", 63)
+    monkeypatch.setattr("calligraphy_ai.crop.MAX_IMAGE_PIXELS", 63)
+    monkeypatch.setattr(PngImagePlugin.PngImageFile, "load", lambda *_: pytest.fail("decoded"))
+    with pytest.raises(InvalidImageError, match="像素尺寸过大"):
+        analyze_image_bytes(data)
+    with pytest.raises(InvalidImageError, match="像素尺寸过大"):
+        crop_glyph_bytes(data, 0, 0, 4, 4)
 
 
 def _to_png_bytes(image: Image.Image) -> bytes:

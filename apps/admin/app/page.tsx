@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  type FormEvent,
-  type PointerEvent as ReactPointerEvent,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type FormEvent, useEffect, useState } from "react";
 
 import {
   type AdminAdviceSample,
@@ -17,6 +11,8 @@ import {
   type AdminFeedbackTicket,
   type AdminFunnelReport,
   type AdminGlyph,
+  type AdminGlyphPreview,
+  getGlyphPreview,
   type AdminRights,
   type AdminSegmentationJob,
   type AdminSourceAsset,
@@ -35,13 +31,73 @@ import {
   updateAdminFeedback,
 } from "../lib/api";
 
-const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
+import { readBox, type AnnotationBox } from "../lib/source-box";
+import { SourceCanvas } from "./SourceCanvas";
+import { SeedFinder } from "./SeedFinder";
+import { annotationDefaults, glyphPayload } from "../lib/glyph-form";
 
-type AnnotationBox = {
-  bboxHeight: number;
-  bboxWidth: number;
-  bboxX: number;
-  bboxY: number;
+function GlyphLabels({ glyph }: { glyph?: AdminGlyph }) {
+  const prior = glyph && annotationDefaults(glyph);
+  return (
+    <>
+      <label>
+        原帖字（保留异体）
+        <input
+          defaultValue={prior?.observed}
+          maxLength={2}
+          name="observedCharacter"
+          required
+        />
+      </label>
+      <label>
+        最终规范字
+        <input
+          defaultValue={prior?.canonical}
+          maxLength={2}
+          name="canonicalCharacter"
+          required
+        />
+      </label>
+      <label>
+        机器/人工候选字（逗号分隔）
+        <input
+          defaultValue={prior?.candidates.join("、")}
+          name="characterCandidates"
+          placeholder="如：吉, 古"
+        />
+      </label>
+      <label>
+        异体关系
+        <select defaultValue="" name="variantType">
+          <option value="">
+            {glyph ? "保留原关系 / 同字无需映射" : "同字无需映射"}
+          </option>
+          <option value="SIMPLIFIED">简化字</option>
+          <option value="TRADITIONAL">繁体字</option>
+          <option value="HISTORICAL">历史异体</option>
+          <option value="COMPATIBILITY">兼容字形</option>
+        </select>
+      </label>
+      <label className="annotation-wide">
+        释文/上下文
+        <textarea
+          defaultValue={prior?.transcription}
+          maxLength={10000}
+          name="transcription"
+          rows={3}
+        />
+      </label>
+    </>
+  );
+}
+
+const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
+const workStyles: Record<AdminWork["scriptStyle"], string> = {
+  REGULAR: "楷书",
+  RUNNING: "行书",
+  CURSIVE: "草书",
+  CLERICAL: "隶书",
+  SEAL: "篆书",
 };
 
 type AnnotationTarget = {
@@ -56,6 +112,18 @@ const feedbackKindLabels: Record<AdminFeedbackTicket["kind"], string> = {
   RECOGNITION_ERROR: "识别错误",
   STRUCTURE_ADVICE: "结构提示问题",
 };
+
+const adviceReviewVerdicts = [
+  "APPROVED",
+  "NEEDS_ADJUSTMENT",
+  "NOT_APPLICABLE",
+] as const;
+
+function isAdviceReviewVerdict(
+  value: string,
+): value is (typeof adviceReviewVerdicts)[number] {
+  return adviceReviewVerdicts.some((verdict) => verdict === value);
+}
 
 const funnelStageLabels: Record<
   AdminFunnelReport["stages"][number]["name"],
@@ -104,8 +172,13 @@ export default function AdminHomePage() {
     null,
   );
   const [sourceView, setSourceView] = useState<PrivateSourceView | null>(null);
-  const [annotationZoom, setAnnotationZoom] = useState(1);
-  const dragStart = useRef<{ x: number; y: number } | null>(null);
+  const [manualId, setManualId] = useState("");
+  const [manualView, setManualView] = useState<PrivateSourceView | null>(null);
+  const [fields, setFields] = useState<
+    Partial<Record<keyof AnnotationBox, string>>
+  >({});
+  const selectedSource = sourceAssets.find((source) => source.id === manualId);
+  const manualBox = selectedSource ? readBox(fields, selectedSource) : null;
   const [glyphs, setGlyphs] = useState<AdminGlyph[]>([]);
   const [feedbackTickets, setFeedbackTickets] = useState<AdminFeedbackTicket[]>(
     [],
@@ -127,6 +200,8 @@ export default function AdminHomePage() {
   } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [glyphNotes, setGlyphNotes] = useState<Record<string, string>>({});
+  const [crop, setCrop] = useState<AdminGlyphPreview | null>(null);
+  const [loadedCrop, setLoadedCrop] = useState<AdminGlyphPreview | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function refreshContent(
@@ -179,6 +254,8 @@ export default function AdminHomePage() {
     setImportBatches(nextImportBatches);
     setSegmentationJobs(nextSegmentationJobs);
     setGlyphs(nextGlyphs);
+    setCrop(null);
+    setLoadedCrop(null);
     setFeedbackTickets(nextFeedbackTickets);
     setAdviceSamples(nextAdviceSamples);
     setFunnelReport(nextFunnelReport);
@@ -244,9 +321,10 @@ export default function AdminHomePage() {
         apiBaseUrl,
         session.accessToken,
         resource,
-        values,
+        resource === "glyphs" ? glyphPayload(values) : values,
       );
       form.reset();
+      if (resource === "glyphs") resetManual("");
       await refreshContent(session.accessToken);
       setMessage("已保存，并写入内容审计记录。");
     } catch (error: unknown) {
@@ -536,7 +614,6 @@ export default function AdminHomePage() {
         bboxX: candidate.bboxX,
         bboxY: candidate.bboxY,
       });
-      setAnnotationZoom(1);
     } catch (error: unknown) {
       setMessage(error instanceof Error ? error.message : "原帖加载失败。");
     } finally {
@@ -544,60 +621,33 @@ export default function AdminHomePage() {
     }
   }
 
-  function sourcePoint(
-    event: ReactPointerEvent<HTMLDivElement>,
-  ): { x: number; y: number } | null {
-    if (!sourceView) return null;
-    const bounds = event.currentTarget.getBoundingClientRect();
-    return {
-      x: Math.max(
-        0,
-        Math.min(
-          sourceView.width - 1,
-          Math.round(
-            ((event.clientX - bounds.left) / bounds.width) * sourceView.width,
-          ),
-        ),
-      ),
-      y: Math.max(
-        0,
-        Math.min(
-          sourceView.height - 1,
-          Math.round(
-            ((event.clientY - bounds.top) / bounds.height) * sourceView.height,
-          ),
-        ),
-      ),
-    };
+  function resetManual(id: string) {
+    setManualId(id);
+    setManualView(null);
+    setFields({});
   }
 
-  function beginAnnotationBox(event: ReactPointerEvent<HTMLDivElement>): void {
-    const point = sourcePoint(event);
-    if (!point) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    dragStart.current = point;
-    setAnnotationBox({
-      bboxHeight: 1,
-      bboxWidth: 1,
-      bboxX: point.x,
-      bboxY: point.y,
-    });
-  }
-
-  function moveAnnotationBox(event: ReactPointerEvent<HTMLDivElement>): void {
-    const start = dragStart.current;
-    const point = sourcePoint(event);
-    if (!start || !point) return;
-    setAnnotationBox({
-      bboxHeight: Math.max(1, Math.abs(point.y - start.y)),
-      bboxWidth: Math.max(1, Math.abs(point.x - start.x)),
-      bboxX: Math.min(start.x, point.x),
-      bboxY: Math.min(start.y, point.y),
-    });
-  }
-
-  function finishAnnotationBox(): void {
-    dragStart.current = null;
+  async function previewManual() {
+    if (!session || !manualId || busy) return;
+    setBusy(true);
+    setManualView(null);
+    try {
+      const view = await getAdminContent<PrivateSourceView>(
+        apiBaseUrl,
+        session.accessToken,
+        `source-assets/${encodeURIComponent(manualId)}/view`,
+      );
+      if (
+        view.width !== selectedSource?.width ||
+        view.height !== selectedSource.height
+      )
+        throw new Error("预览尺寸与登记的原帖不符。");
+      setManualView(view);
+    } catch (error: unknown) {
+      setMessage(error instanceof Error ? error.message : "原帖加载失败。");
+    } finally {
+      setBusy(false);
+    }
   }
 
   function updateAnnotationCoordinate(
@@ -648,7 +698,7 @@ export default function AdminHomePage() {
           apiBaseUrl,
           session.accessToken,
           `segmentation-candidates/${encodeURIComponent(annotationTarget.candidate.id)}/accept`,
-          { ...values, ...annotationBox },
+          glyphPayload({ ...values, ...annotationBox }),
         );
       }
       await refreshContent(session.accessToken);
@@ -662,6 +712,21 @@ export default function AdminHomePage() {
       );
     } catch (error: unknown) {
       setMessage(error instanceof Error ? error.message : "标注保存失败。");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openCrop(glyph: AdminGlyph) {
+    if (!session) return;
+    setBusy(true);
+    setMessage(null);
+    setLoadedCrop(null);
+    setCrop(null);
+    try {
+      setCrop(await getGlyphPreview(apiBaseUrl, session.accessToken, glyph));
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "无法读取裁图。");
     } finally {
       setBusy(false);
     }
@@ -688,6 +753,11 @@ export default function AdminHomePage() {
         ? `glyphs/${glyphId}/reviews`
         : `glyphs/${glyphId}/${action}`;
       await createAdminContent(apiBaseUrl, session.accessToken, resource, {
+        ...(action === "approve" &&
+        crop?.glyphId === glyphId &&
+        loadedCrop === crop
+          ? { cropChecksum: crop.checksum, reviewedVersion: crop.updatedAt }
+          : {}),
         ...(reviewDecision ? { decision: reviewDecision, note } : {}),
         ...(action === "unpublish" ? { reason: note } : {}),
       });
@@ -711,7 +781,7 @@ export default function AdminHomePage() {
 
   async function correctGlyph(
     event: FormEvent<HTMLFormElement>,
-    glyphId: string,
+    glyph: AdminGlyph,
   ): Promise<void> {
     event.preventDefault();
     if (!session) return;
@@ -721,8 +791,8 @@ export default function AdminHomePage() {
       await updateAdminContent(
         apiBaseUrl,
         session.accessToken,
-        `glyphs/${glyphId}`,
-        formValues(event.currentTarget),
+        `glyphs/${glyph.id}`,
+        glyphPayload(formValues(event.currentTarget), glyph),
       );
       await refreshContent(session.accessToken);
       setMessage("纠错已保存；坐标变化会重新裁切，之后必须重新审核。");
@@ -778,16 +848,23 @@ export default function AdminHomePage() {
   async function reviewAdviceSample(
     event: FormEvent<HTMLFormElement>,
     attemptId: string,
+    runId: string,
   ): Promise<void> {
     event.preventDefault();
     if (!session) return;
     const values = formValues(event.currentTarget);
+    const verdict = String(values.verdict ?? "");
+    if (!isAdviceReviewVerdict(verdict)) {
+      setMessage("请选择有效的抽检结论。");
+      return;
+    }
     setBusy(true);
     setMessage(null);
     try {
       await reviewAdminAdvice(apiBaseUrl, session.accessToken, attemptId, {
+        runId,
         comment: String(values.comment ?? ""),
-        verdict: String(values.verdict ?? ""),
+        verdict,
       });
       setAdviceSamples(
         await getAdminAdviceSamples(
@@ -940,7 +1017,14 @@ export default function AdminHomePage() {
                 >
                   <label>
                     书家
-                    <input disabled value={item.calligrapher.name} />
+                    <input
+                      disabled
+                      value={
+                        item.calligrapher.name +
+                        " · " +
+                        (workStyles[item.scriptStyle] ?? "书体未标")
+                      }
+                    />
                   </label>
                   <label>
                     名称
@@ -1135,7 +1219,7 @@ export default function AdminHomePage() {
                     />
                   </label>
                   <label className="master-data-wide">
-                    署名要求
+                    署名要求（现代临摹须以“临摹者：姓名”开头并填写许可名称）
                     <input
                       defaultValue={item.attributionText ?? ""}
                       name="attributionText"
@@ -1252,6 +1336,7 @@ export default function AdminHomePage() {
               算法只定位可能的单字区域。字符、异体字、出处与真实性仍需人工标注和双人审核。
             </p>
           </div>
+          {(canEdit || canReview) && <SeedFinder />}
           <div className="segmentation-source-list">
             {sourceAssets.map((source) => {
               const activeJob = segmentationJobs.find(
@@ -1389,49 +1474,17 @@ export default function AdminHomePage() {
                 关闭
               </button>
             </div>
-            <label className="annotation-zoom">
-              缩放 {Math.round(annotationZoom * 100)}%
-              <input
-                max="2.5"
-                min="0.5"
-                onChange={(event) =>
-                  setAnnotationZoom(Number(event.target.value))
-                }
-                step="0.1"
-                type="range"
-                value={annotationZoom}
-              />
-            </label>
-            <div className="annotation-viewport">
-              <div
-                className="annotation-canvas"
-                style={{
-                  aspectRatio: `${sourceView.width} / ${sourceView.height}`,
-                  width: `${Math.min(sourceView.width, 900) * annotationZoom}px`,
-                }}
-              >
-                <img alt="待标注原帖" draggable={false} src={sourceView.url} />
-                <div
-                  className="annotation-drag-layer"
-                  onPointerCancel={finishAnnotationBox}
-                  onPointerDown={beginAnnotationBox}
-                  onPointerMove={moveAnnotationBox}
-                  onPointerUp={finishAnnotationBox}
-                  role="presentation"
-                >
-                  <span
-                    className="annotation-box"
-                    style={{
-                      height: `${(annotationBox.bboxHeight / sourceView.height) * 100}%`,
-                      left: `${(annotationBox.bboxX / sourceView.width) * 100}%`,
-                      top: `${(annotationBox.bboxY / sourceView.height) * 100}%`,
-                      width: `${(annotationBox.bboxWidth / sourceView.width) * 100}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-            <form className="annotation-form" onSubmit={annotateCandidate}>
+            <SourceCanvas
+              key={sourceView.url}
+              sourceView={sourceView}
+              annotationBox={annotationBox}
+              onBox={setAnnotationBox}
+            />
+            <form
+              key={annotationTarget.candidate.id}
+              className="annotation-form"
+              onSubmit={annotateCandidate}
+            >
               <div className="coordinate-grid annotation-coordinates">
                 {(
                   [
@@ -1455,32 +1508,7 @@ export default function AdminHomePage() {
                   </label>
                 ))}
               </div>
-              <label>
-                原帖字（保留异体）
-                <input maxLength={2} name="observedCharacter" required />
-              </label>
-              <label>
-                最终规范字
-                <input maxLength={2} name="canonicalCharacter" required />
-              </label>
-              <label>
-                机器/人工候选字（逗号分隔）
-                <input name="characterCandidates" placeholder="如：吉, 古" />
-              </label>
-              <label>
-                异体关系
-                <select defaultValue="" name="variantType">
-                  <option value="">同一字/无需映射</option>
-                  <option value="SIMPLIFIED">简化字</option>
-                  <option value="TRADITIONAL">繁体字</option>
-                  <option value="HISTORICAL">历史异体</option>
-                  <option value="COMPATIBILITY">兼容字形</option>
-                </select>
-              </label>
-              <label className="annotation-wide">
-                释文/上下文
-                <textarea name="transcription" rows={3} />
-              </label>
+              <GlyphLabels />
               <label>
                 真实性等级
                 <select
@@ -1714,6 +1742,17 @@ export default function AdminHomePage() {
             <input name="title" required />
           </label>
           <label>
+            作品书体（单字和批量导入均继承）
+            <select name="scriptStyle" required>
+              <option value="">请选择</option>
+              {Object.entries(workStyles).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
             作品朝代
             <input name="dynasty" required />
           </label>
@@ -1739,7 +1778,8 @@ export default function AdminHomePage() {
                 .filter((item) => item.isActive && item.calligrapher.isActive)
                 .map((item) => (
                   <option key={item.id} value={item.id}>
-                    {item.calligrapher.name} · {item.title}
+                    {item.calligrapher.name} · {item.title} ·{" "}
+                    {workStyles[item.scriptStyle] ?? "书体未标"}
                   </option>
                 ))}
             </select>
@@ -1791,7 +1831,7 @@ export default function AdminHomePage() {
             <input name="licenseName" />
           </label>
           <label>
-            署名要求
+            署名要求（现代临摹须以“临摹者：姓名”开头并填写许可名称）
             <textarea name="attributionText" rows={3} />
           </label>
           <label>
@@ -1878,20 +1918,52 @@ export default function AdminHomePage() {
           <h2>登记单字框</h2>
           <label>
             原帖来源资产
-            <select name="sourceAssetId" required>
+            <select
+              name="sourceAssetId"
+              required
+              value={manualId}
+              disabled={busy}
+              onChange={(event) => resetManual(event.target.value)}
+            >
               <option value="">请选择</option>
               {sourceAssets.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {item.edition.work.title} · {item.edition.name} · {item.width}
-                  ×{item.height}
+                  {item.edition.work.title} · {item.edition.name} ·{" "}
+                  {item.pageLabel} · {item.width}×{item.height}
                 </option>
               ))}
             </select>
           </label>
-          <label>
-            汉字
-            <input maxLength={2} name="character" required />
-          </label>
+          {canEdit && manualId && (
+            <>
+              <button disabled={busy} type="button" onClick={previewManual}>
+                {manualView ? "刷新原帖预览" : "打开原帖手动框选"}
+              </button>
+              {manualView && (
+                <>
+                  <p className="form-help">
+                    私有链接五分钟内有效。拖框填入下方像素坐标，核对原字和边界后再提交。
+                  </p>
+                  <SourceCanvas
+                    key={manualId}
+                    sourceView={manualView}
+                    annotationBox={manualBox}
+                    onBox={(box) => {
+                      setFields(
+                        Object.fromEntries(
+                          Object.entries(box).map(([key, value]) => [
+                            key,
+                            String(value),
+                          ]),
+                        ),
+                      );
+                    }}
+                  />
+                </>
+              )}
+            </>
+          )}
+          <GlyphLabels key={manualId} />
           <label>
             真实性等级
             <select
@@ -1906,19 +1978,35 @@ export default function AdminHomePage() {
             </select>
           </label>
           <div className="coordinate-grid">
-            <label>
-              X<input min="0" name="bboxX" required type="number" />
-            </label>
-            <label>
-              Y<input min="0" name="bboxY" required type="number" />
-            </label>
-            <label>
-              宽<input min="1" name="bboxWidth" required type="number" />
-            </label>
-            <label>
-              高<input min="1" name="bboxHeight" required type="number" />
-            </label>
+            {(
+              [
+                ["bboxX", "X", 0],
+                ["bboxY", "Y", 0],
+                ["bboxWidth", "宽", 1],
+                ["bboxHeight", "高", 1],
+              ] as const
+            ).map(([field, label, min]) => (
+              <label key={field}>
+                {label}
+                <input
+                  min={min}
+                  name={field}
+                  required
+                  type="number"
+                  value={fields[field] ?? ""}
+                  onChange={(event) =>
+                    setFields({ ...fields, [field]: event.target.value })
+                  }
+                />
+              </label>
+            ))}
           </div>
+          {selectedSource && !manualBox && (
+            <p className="form-help">
+              请在 {selectedSource.width} × {selectedSource.height}{" "}
+              像素范围内填写完整的单字框。
+            </p>
+          )}
           <label>
             图片质量（0-100）
             <input
@@ -1939,7 +2027,7 @@ export default function AdminHomePage() {
               type="number"
             />
           </label>
-          <button disabled={busy} type="submit">
+          <button disabled={busy || !manualBox || !canEdit} type="submit">
             提交裁切任务
           </button>
         </form>
@@ -1960,20 +2048,45 @@ export default function AdminHomePage() {
                 <strong>{glyph.character.value}</strong>
                 <span>{glyph.sourceAsset.edition.work.title}</span>
                 <small>{glyph.contentStatus}</small>
+                {["NEEDS_REVIEW", "APPROVED"].includes(glyph.contentStatus) && (
+                  <button
+                    disabled={busy}
+                    type="button"
+                    onClick={() =>
+                      crop?.glyphId === glyph.id
+                        ? (setCrop(null), setLoadedCrop(null))
+                        : void openCrop(glyph)
+                    }
+                  >
+                    {crop?.glyphId === glyph.id ? "收起裁图" : "核对私有裁图"}
+                  </button>
+                )}
               </div>
+              {crop?.glyphId === glyph.id &&
+                crop.updatedAt === glyph.updatedAt && (
+                  <figure className="review-crop">
+                    <img
+                      alt={`${glyph.character.value} · 待核对裁图`}
+                      src={`data:image/webp;base64,${crop.imageBase64}`}
+                      onLoad={() => setLoadedCrop(crop)}
+                      onError={() => {
+                        setLoadedCrop(null);
+                        setMessage("裁图解码失败，不能审核通过。");
+                      }}
+                    />
+                    <figcaption>
+                      {crop.width} × {crop.height} 像素 · 文件摘要前 12 位：
+                      {crop.checksum.slice(0, 12)}
+                      。请核对原字、残缺笔画和邻字边界。
+                    </figcaption>
+                  </figure>
+                )}
               <form
                 className="glyph-correction-form"
-                onSubmit={(event) => correctGlyph(event, glyph.id)}
+                key={JSON.stringify(glyph)}
+                onSubmit={(event) => correctGlyph(event, glyph)}
               >
-                <label>
-                  字符
-                  <input
-                    defaultValue={glyph.character.value}
-                    maxLength={1}
-                    name="character"
-                    required
-                  />
-                </label>
+                <GlyphLabels glyph={glyph} />
                 <label>
                   真实性
                   <select
@@ -2060,7 +2173,12 @@ export default function AdminHomePage() {
                 </button>
                 <button
                   disabled={
-                    busy || !canReview || glyph.contentStatus !== "NEEDS_REVIEW"
+                    busy ||
+                    !canReview ||
+                    glyph.contentStatus !== "NEEDS_REVIEW" ||
+                    crop?.glyphId !== glyph.id ||
+                    crop.updatedAt !== glyph.updatedAt ||
+                    loadedCrop !== crop
                   }
                   onClick={() => operateGlyph(glyph.id, "approve")}
                   type="button"
@@ -2170,7 +2288,7 @@ export default function AdminHomePage() {
             </div>
             {adviceSamples.length === 0 ? <p>当前没有相应样本。</p> : null}
             {adviceSamples.map((sample) => (
-              <article className="advice-sample" key={sample.attemptId}>
+              <article className="advice-sample" key={sample.runId}>
                 <div className="advice-sample-title">
                   <strong>
                     “{sample.character}”第 {sample.sequence} 次练习
@@ -2216,7 +2334,7 @@ export default function AdminHomePage() {
                 <form
                   className="advice-review-form"
                   onSubmit={(event) =>
-                    reviewAdviceSample(event, sample.attemptId)
+                    reviewAdviceSample(event, sample.attemptId, sample.runId)
                   }
                 >
                   <label>

@@ -19,6 +19,8 @@ import type {
   QualityResultInput,
 } from "./analysis.types.js";
 
+import { parseRecognition } from "./recognition.js";
+
 const findingCodes = new Set([
   "BLURRY",
   "INK_TOUCHES_BORDER",
@@ -205,6 +207,9 @@ export class AnalysisService {
     return {
       findings: findings as QualityFinding[],
       metrics: metrics as QualityMetrics,
+      ...(status === "PASS" && raw.recognition !== undefined
+        ? { recognition: parseRecognition(raw.recognition) }
+        : {}),
       status,
       threshold_version: thresholdVersion,
     };

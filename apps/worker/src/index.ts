@@ -1,11 +1,11 @@
 import {
-  DeleteObjectCommand,
   GetObjectCommand,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
 import { sanitizeDiagnosticMessage } from "@calligraphy/observability";
 import { Worker } from "bullmq";
+import { deleteArtworkOriginal } from "@calligraphy/artwork-storage";
 
 import {
   artworkDeletionQueueName,
@@ -36,6 +36,10 @@ import {
   sourceSegmentationQueueName,
   type SourceSegmentationJob,
 } from "./segmentation.js";
+import {
+  fetchWithDeadline,
+  workerHttpTimeoutMilliseconds,
+} from "./http-deadline.js";
 
 export interface WorkerStatus {
   service: "worker";
@@ -70,7 +74,8 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
   const accessKeyId = process.env.S3_ACCESS_KEY;
   const secretAccessKey = process.env.S3_SECRET_KEY;
   const bucket = process.env.S3_BUCKET_PRIVATE ?? "calligraphy-private";
-  const publicBucket = process.env.S3_BUCKET_PUBLIC ?? "calligraphy-public";
+  if (bucket === (process.env.S3_BUCKET_PUBLIC ?? "calligraphy-public"))
+    throw new Error("Private and public buckets must be different.");
   const s3 = new S3Client({
     credentials:
       accessKeyId && secretAccessKey
@@ -92,7 +97,7 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
       }
       return response.Body.transformToByteArray();
     },
-    fetcher: fetch,
+    fetcher: fetchWithDeadline(workerHttpTimeoutMilliseconds()),
     internalToken: requiredEnvironment("INTERNAL_WORKER_TOKEN"),
   };
 
@@ -106,7 +111,9 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
       JSON.stringify({
         analysisId: job.data.analysisId,
         event: "artwork_analysis_completed",
+        ...jobTiming(job),
         jobId: job.id,
+        requestId: job.data.analysisId,
       }),
     );
   });
@@ -117,6 +124,7 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
         error: sanitizeDiagnosticMessage(error),
         event: "artwork_analysis_failed",
         jobId: job?.id,
+        requestId: job?.data.analysisId,
       }),
     );
     const attempts = Number(job?.opts.attempts ?? 1);
@@ -128,6 +136,7 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
               analysisId: job.data.analysisId,
               error: sanitizeDiagnosticMessage(callbackError),
               event: "artwork_analysis_failure_callback_failed",
+              requestId: job.data.analysisId,
             }),
           );
         },
@@ -140,12 +149,12 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
     (job) =>
       processGlyphCrop(job.data, {
         ...dependencies,
-        async uploadPublicObject(input) {
+        async uploadPrivateCrop(input) {
           await s3.send(
             new PutObjectCommand({
               Body: input.body,
-              Bucket: publicBucket,
-              CacheControl: "public, max-age=31536000, immutable",
+              Bucket: bucket,
+              CacheControl: "private, no-store",
               ContentType: "image/webp",
               Key: input.objectKey,
               Metadata: { sha256: input.checksum },
@@ -155,6 +164,17 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
       }),
     { connection: redisConnection(), concurrency: 2 },
   );
+  contentWorker.on("completed", (job) => {
+    console.log(
+      JSON.stringify({
+        event: "glyph_crop_completed",
+        ...jobTiming(job),
+        glyphId: job.data.glyphId,
+        jobId: job.id,
+        requestId: job.data.glyphId,
+      }),
+    );
+  });
   contentWorker.on("failed", (job, error) => {
     console.error(
       JSON.stringify({
@@ -162,6 +182,7 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
         event: "glyph_crop_failed",
         glyphId: job?.data.glyphId,
         jobId: job?.id,
+        requestId: job?.data.glyphId,
       }),
     );
   });
@@ -170,12 +191,24 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
     (job) => processSourceSegmentation(job.data, dependencies),
     { connection: redisConnection(), concurrency: 1 },
   );
+  segmentationWorker.on("completed", (job) => {
+    console.log(
+      JSON.stringify({
+        event: "source_segmentation_completed",
+        ...jobTiming(job),
+        jobId: job.id,
+        requestId: job.data.jobId,
+        segmentationJobId: job.data.jobId,
+      }),
+    );
+  });
   segmentationWorker.on("failed", (job, error) => {
     console.error(
       JSON.stringify({
         error: sanitizeDiagnosticMessage(error),
         event: "source_segmentation_failed",
         jobId: job?.id,
+        requestId: job?.data.jobId,
         segmentationJobId: job?.data.jobId,
       }),
     );
@@ -187,6 +220,7 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
             JSON.stringify({
               error: sanitizeDiagnosticMessage(callbackError),
               event: "source_segmentation_failure_callback_failed",
+              requestId: job.data.jobId,
               segmentationJobId: job.data.jobId,
             }),
           );
@@ -202,7 +236,7 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
         apiBaseUrl: dependencies.apiBaseUrl,
         async downloadMaster(objectKey) {
           const response = await s3.send(
-            new GetObjectCommand({ Bucket: publicBucket, Key: objectKey }),
+            new GetObjectCommand({ Bucket: bucket, Key: objectKey }),
           );
           if (!response.Body)
             throw new Error("Master glyph has no response body.");
@@ -214,6 +248,17 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
       }),
     { connection: redisConnection(), concurrency: 2 },
   );
+  practiceWorker.on("completed", (job) => {
+    console.log(
+      JSON.stringify({
+        attemptId: job.data.attemptId,
+        event: "practice_analysis_completed",
+        ...jobTiming(job),
+        jobId: job.id,
+        requestId: job.data.attemptId,
+      }),
+    );
+  });
   practiceWorker.on("failed", (job, error) => {
     console.error(
       JSON.stringify({
@@ -221,6 +266,7 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
         error: sanitizeDiagnosticMessage(error),
         event: "practice_analysis_failed",
         jobId: job?.id,
+        requestId: job?.data.attemptId,
       }),
     );
     const attempts = Number(job?.opts.attempts ?? 1);
@@ -232,6 +278,7 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
               attemptId: job.data.attemptId,
               error: sanitizeDiagnosticMessage(callbackError),
               event: "practice_analysis_failure_callback_failed",
+              requestId: job.data.attemptId,
             }),
           );
         },
@@ -244,8 +291,11 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
       processArtworkDeletion(job.data, {
         apiBaseUrl: dependencies.apiBaseUrl,
         async deletePrivateObject(objectKey) {
-          await s3.send(
-            new DeleteObjectCommand({ Bucket: bucket, Key: objectKey }),
+          await deleteArtworkOriginal(
+            s3,
+            bucket,
+            objectKey,
+            process.env.ARTWORK_VERSION_PURGE === "approved",
           );
         },
         fetcher: dependencies.fetcher,
@@ -259,7 +309,9 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
         artworkId: job.data.artworkId,
         deletionId: job.data.deletionId,
         event: "artwork_deletion_completed",
+        ...jobTiming(job),
         jobId: job.id,
+        requestId: job.data.deletionId,
       }),
     );
   });
@@ -271,6 +323,7 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
         error: sanitizeDiagnosticMessage(error),
         event: "artwork_deletion_failed",
         jobId: job?.id,
+        requestId: job?.data.deletionId,
       }),
     );
     const attempts = Number(job?.opts.attempts ?? 1);
@@ -282,6 +335,7 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
               deletionId: job.data.deletionId,
               error: sanitizeDiagnosticMessage(callbackError),
               event: "artwork_deletion_failure_callback_failed",
+              requestId: job.data.deletionId,
             }),
           );
         },
@@ -289,6 +343,18 @@ export function startWorker(): Worker<ArtworkAnalysisJob> {
     }
   });
   return worker;
+}
+
+function jobTiming(job: {
+  timestamp: number;
+  processedOn?: number;
+  finishedOn?: number;
+}) {
+  if (job.processedOn === undefined || job.finishedOn === undefined) return {};
+  return {
+    startDelayMs: Math.max(0, job.processedOn - job.timestamp),
+    runMs: Math.max(0, job.finishedOn - job.processedOn),
+  };
 }
 
 const invokedFile = process.argv[1] ?? "";

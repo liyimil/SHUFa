@@ -1,4 +1,4 @@
-import type { operations } from "@calligraphy/api-contract";
+import { readApiClientError, type operations } from "@calligraphy/api-contract";
 
 import { publicCatalogCacheTag } from "./catalog-cache";
 
@@ -38,7 +38,7 @@ export interface CatalogResult {
   canonicalCharacter: string | null;
   facets: {
     calligraphers: Array<{ dynasty: string; id: string; name: string }>;
-    scriptStyles: Array<"REGULAR">;
+    scriptStyles: ContractCatalogResult["facets"]["scriptStyles"];
     works: Array<{ calligrapherId: string; id: string; title: string }>;
   };
   filters: CatalogFilters;
@@ -46,16 +46,13 @@ export interface CatalogResult {
   query: string;
 }
 
-export interface CatalogFilters {
-  calligrapherId?: string;
-  scriptStyle?: "REGULAR";
-  workId?: string;
-}
+export type CatalogFilters = ContractCatalogResult["filters"];
 
 export interface GlyphDetail extends CatalogGlyph {
   character: string;
   publishedAt: string;
   sourceContext: {
+    nearby?: ContractGlyphDetail["sourceContext"]["nearby"];
     boundingBox: { height: number; width: number; x: number; y: number };
     pageLabel: string | null;
     sourceImage: { height: number; width: number };
@@ -108,7 +105,7 @@ export async function fetchCatalog(
   });
 
   if (!response.ok) {
-    throw new Error(`Catalog request failed with status ${response.status}.`);
+    throw await readApiClientError(response, "范字目录请求失败");
   }
 
   const payload = (await response.json()) as ContractCatalogResult;
@@ -124,7 +121,7 @@ export async function fetchGlyphDetail(
   });
   if (response.status === 404) return null;
   if (!response.ok) {
-    throw new Error(`Glyph request failed with status ${response.status}.`);
+    throw await readApiClientError(response, "范字详情请求失败");
   }
   const payload = (await response.json()) as ContractGlyphDetail;
   return payload;

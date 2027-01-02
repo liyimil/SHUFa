@@ -1,4 +1,9 @@
-import type { operations } from "@calligraphy/api-contract";
+import { readApiClientError, type operations } from "@calligraphy/api-contract";
+import type { components } from "@calligraphy/api-contract";
+export type CatalogStyle =
+  components["schemas"]["PublishedGlyph"]["scriptStyle"];
+
+export { ApiClientError as ApiRequestError } from "@calligraphy/api-contract";
 
 export type ArtworkMimeType = "image/jpeg" | "image/png" | "image/webp";
 
@@ -41,13 +46,13 @@ export interface CatalogGlyph {
     sourceName: string;
     sourceUrl: string | null;
   };
-  scriptStyle: "REGULAR";
+  scriptStyle: CatalogStyle;
   work: { id: string; title: string };
 }
 
 export interface CatalogFilters {
   calligrapherId?: string;
-  scriptStyle?: "REGULAR";
+  scriptStyle?: CatalogStyle;
   workId?: string;
 }
 
@@ -55,7 +60,7 @@ export interface CatalogResult {
   canonicalCharacter: string | null;
   facets: {
     calligraphers: Array<{ dynasty: string; id: string; name: string }>;
-    scriptStyles: Array<"REGULAR">;
+    scriptStyles: CatalogStyle[];
     works: Array<{ calligrapherId: string; id: string; title: string }>;
   };
   filters: CatalogFilters;
@@ -72,6 +77,7 @@ export interface GlyphDetail extends CatalogGlyph {
   character: string;
   publishedAt: string;
   sourceContext: {
+    nearby?: operations["GlyphController_getDetail"]["responses"][200]["content"]["application/json"]["sourceContext"]["nearby"];
     boundingBox: { height: number; width: number; x: number; y: number };
     pageLabel: string | null;
     sourceImage: { height: number; width: number };
@@ -111,16 +117,6 @@ type FeedbackCreatedResult =
 
 type Fetcher = typeof fetch;
 
-export class ApiRequestError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
-    super(message);
-    this.name = "ApiRequestError";
-  }
-}
-
 async function requestJson<T>(
   url: string,
   init: RequestInit,
@@ -128,14 +124,7 @@ async function requestJson<T>(
 ): Promise<T> {
   const response = await fetcher(url, init);
   if (!response.ok) {
-    let message = `请求失败（${response.status}）`;
-    try {
-      const body = (await response.json()) as { message?: string };
-      message = body.message ?? message;
-    } catch {
-      // A non-JSON gateway error still has a useful HTTP status above.
-    }
-    throw new ApiRequestError(message, response.status);
+    throw await readApiClientError(response);
   }
   return (await response.json()) as T;
 }
@@ -342,6 +331,41 @@ export async function waitForArtworkAnalysis(
   return latest;
 }
 
+// Invalid model output must not block manual entry for an otherwise good photo.
+export function candidateCharactersFor(
+  analysis: ArtworkAnalysisResponse["analysis"],
+): string[] {
+  const result = analysis?.recognition;
+  if (
+    analysis?.status !== "PASSED" ||
+    result?.status !== "AVAILABLE" ||
+    typeof result.modelVersion !== "string" ||
+    result.modelVersion === "degraded-v1" ||
+    !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(result.modelVersion) ||
+    !Array.isArray(result.candidates) ||
+    result.candidates.length > 5
+  )
+    return [];
+  const characters: string[] = [];
+  let previous = 1;
+  for (const candidate of result.candidates) {
+    if (
+      !candidate ||
+      typeof candidate.character !== "string" ||
+      !/^\p{Script=Han}$/u.test(candidate.character) ||
+      candidate.character !== candidate.character.normalize("NFC") ||
+      characters.includes(candidate.character) ||
+      !Number.isFinite(candidate.confidence) ||
+      candidate.confidence < 0 ||
+      candidate.confidence > previous
+    )
+      return [];
+    characters.push(candidate.character);
+    previous = candidate.confidence;
+  }
+  return characters;
+}
+
 export async function confirmArtworkCharacter(
   apiBaseUrl: string,
   accessToken: string,
@@ -365,6 +389,8 @@ export async function confirmArtworkCharacter(
     },
     fetcher,
   );
+  if (result?.character !== normalized)
+    throw new Error("确认结果与所选汉字不一致，请重新确认。");
   return result.character;
 }
 
@@ -385,6 +411,38 @@ export async function fetchCatalog(
     if (value) url.searchParams.set(key, value);
   }
   return requestJson<CatalogResult>(url.toString(), { method: "GET" }, fetcher);
+}
+
+export async function confirmRepeatCharacter(
+  apiBaseUrl: string,
+  accessToken: string,
+  artworkId: string,
+  selected: string,
+  practiceCharacter: string,
+  fetcher: Fetcher = fetch,
+): Promise<string> {
+  const value = selected.trim().normalize("NFC");
+  // The server also checks the mapping when appending the attempt.
+  if (value !== practiceCharacter) {
+    const catalog = await fetchCatalog(apiBaseUrl, value, {}, fetcher);
+    if (
+      catalog.query !== value ||
+      catalog.canonicalCharacter !== practiceCharacter ||
+      !Array.isArray(catalog.glyphs) ||
+      !catalog.glyphs.length
+    ) {
+      throw new Error(
+        `无法确认“${value}”与“${practiceCharacter}”是同一个字。请核对所写汉字，本次尚未保存。`,
+      );
+    }
+  }
+  return confirmArtworkCharacter(
+    apiBaseUrl,
+    accessToken,
+    artworkId,
+    value,
+    fetcher,
+  );
 }
 
 export function fetchGlyphDetail(
@@ -425,12 +483,13 @@ export function addPracticeAttempt(
   accessToken: string,
   sessionId: string,
   artworkId: string,
+  expectedGlyphId: string,
   fetcher: Fetcher = fetch,
 ): Promise<PracticeView> {
   return requestJson<PracticeView>(
     `${normalizeApiBaseUrl(apiBaseUrl)}/practices/${encodeURIComponent(sessionId)}/attempts`,
     {
-      body: JSON.stringify({ artworkId }),
+      body: JSON.stringify({ artworkId, expectedGlyphId }),
       headers: {
         Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json",
@@ -590,17 +649,114 @@ export async function reorderFavoriteGroup(
 export async function createPracticeShare(
   apiBaseUrl: string,
   accessToken: string,
-  sessionId: string,
+  practice: PracticeView,
   fetcher: Fetcher = fetch,
 ): Promise<PracticeShareResult> {
   return requestJson(
-    `${normalizeApiBaseUrl(apiBaseUrl)}/practices/${encodeURIComponent(sessionId)}/shares`,
+    `${normalizeApiBaseUrl(apiBaseUrl)}/practices/${encodeURIComponent(practice.id)}/shares`,
     {
-      headers: { Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({
+        expectedGlyphId: practice.master.glyphId,
+        expectedArtworkIds: practice.attempts.map((row) => row.artworkId),
+      } satisfies operations["PracticeController_createShare"]["requestBody"]["content"]["application/json"]),
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
       method: "POST",
     },
     fetcher,
   );
+}
+
+export async function switchPracticeGlyph(
+  baseUrl: string,
+  token: string,
+  current: PracticeView,
+  glyphId: string,
+  fetcher: Fetcher = fetch,
+): Promise<PracticeView> {
+  if (!glyphId || current.master.glyphId === glyphId)
+    throw new Error("请选择不同的范字。");
+  return updateReference(baseUrl, token, current, glyphId, fetcher);
+}
+
+export function staleAnalysisIds(current: PracticeView) {
+  if (!current.master.imageUrl) return [];
+  return current.attempts.flatMap(({ analysis }) =>
+    analysis?.status === "FAILED" &&
+    analysis.failureCode === "ANALYSIS_INPUT_CHANGED"
+      ? [analysis.id]
+      : [],
+  );
+}
+
+export async function refreshPracticeAnalysis(
+  baseUrl: string,
+  token: string,
+  current: PracticeView,
+  fetcher: Fetcher = fetch,
+) {
+  const ids = staleAnalysisIds(current);
+  if (!ids.length) throw new Error("没有可重新分析的作品。");
+  return updateReference(
+    baseUrl,
+    token,
+    current,
+    current.master.glyphId,
+    fetcher,
+    ids,
+  );
+}
+
+async function updateReference(
+  baseUrl: string,
+  token: string,
+  current: PracticeView,
+  glyphId: string,
+  fetcher: Fetcher,
+  refreshStaleRunIds?: string[],
+): Promise<PracticeView> {
+  const body: operations["PracticeController_switchGlyph"]["requestBody"]["content"]["application/json"] =
+    {
+      refreshStaleRunIds,
+      glyphId,
+      expectedGlyphId: current.master.glyphId,
+      expectedArtworkIds: current.attempts.map((row) => row.artworkId),
+    };
+  let result: PracticeView;
+  try {
+    result = await requestJson<PracticeView>(
+      `${normalizeApiBaseUrl(baseUrl)}/practices/${encodeURIComponent(current.id)}/glyph`,
+      {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      },
+      fetcher,
+    );
+  } catch (error) {
+    // A lost response may follow a committed switch. Never replay the mutation automatically.
+    const persisted = await getPractice(baseUrl, token, current.id, fetcher);
+    if (persisted.master.glyphId !== glyphId) throw error;
+    result = persisted;
+  }
+  if (
+    result.id !== current.id ||
+    (refreshStaleRunIds &&
+      (!result.master.imageUrl ||
+        result.attempts.some(
+          (row) => row.analysis && refreshStaleRunIds.includes(row.analysis.id),
+        ))) ||
+    result.master.glyphId !== glyphId ||
+    result.character !== current.character ||
+    !samePracticeAttempts(current, result)
+  )
+    throw new PracticeChangedError("练习记录已变化，请重新打开练习历史。");
+  return result;
 }
 
 export function getPractice(
@@ -608,10 +764,12 @@ export function getPractice(
   accessToken: string,
   sessionId: string,
   fetcher: Fetcher = fetch,
+  signal?: AbortSignal,
 ): Promise<PracticeView> {
   return requestJson(
     `${normalizeApiBaseUrl(apiBaseUrl)}/practices/${encodeURIComponent(sessionId)}`,
     {
+      signal,
       headers: { Authorization: `Bearer ${accessToken}` },
       method: "GET",
     },
@@ -674,40 +832,135 @@ export function updatePrivacyPreferences(
   );
 }
 
+export class PracticeChangedError extends Error {}
+
+function samePracticeAttempts(expected: PracticeView, latest: PracticeView) {
+  return (
+    latest.attempts.length > 0 &&
+    latest.attempts.length === expected.attempts.length &&
+    latest.attempts.every(
+      (row, i) =>
+        row.artworkId === expected.attempts[i]?.artworkId &&
+        row.sequence === expected.attempts[i]?.sequence,
+    )
+  );
+}
+
+// A different attempt may still be queued when a result is withdrawn or fails.
+// Ignore rotating signed URLs and unchanged states so polling stays bounded.
+export function adviceStateChanged(
+  expected: PracticeView,
+  latest: PracticeView,
+) {
+  return (
+    !!expected.master.imageUrl !== !!latest.master.imageUrl ||
+    latest.attempts.some((row, i) => {
+      const prior = expected.attempts[i];
+      return (
+        row.advice?.status !== prior?.advice?.status ||
+        row.analysis?.status !== prior?.analysis?.status ||
+        row.analysis?.failureCode !== prior?.analysis?.failureCode ||
+        row.analysis?.id !== prior?.analysis?.id
+      );
+    })
+  );
+}
+
+export function hasPendingAdvice(record: PracticeView): boolean {
+  return record.attempts.some(
+    (row) => !row.advice && row.analysis?.status !== "FAILED",
+  );
+}
+
 export async function waitForPracticeAdvice(
   apiBaseUrl: string,
   accessToken: string,
   sessionId: string,
   attempts = 20,
   fetcher: Fetcher = fetch,
+  options: {
+    signal?: AbortSignal;
+    expected?: PracticeView;
+    delay?: (ms: number) => Promise<void>;
+  } = {},
 ): Promise<PracticeView> {
-  let latest = await getPractice(apiBaseUrl, accessToken, sessionId, fetcher);
-  for (let attempt = 1; attempt < attempts; attempt += 1) {
-    const analysis = latest.attempts.at(-1);
-    if (analysis?.advice || analysis?.analysis?.status === "FAILED") {
+  const { signal, expected } = options;
+  const delay =
+    options.delay ??
+    ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (attempt) await delay(1000);
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    const latest = await getPractice(
+      apiBaseUrl,
+      accessToken,
+      sessionId,
+      fetcher,
+      signal,
+    );
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    if (
+      latest.id !== sessionId ||
+      (expected &&
+        (expected.id !== sessionId ||
+          latest.character !== expected.character ||
+          latest.master.glyphId !== expected.master.glyphId ||
+          !samePracticeAttempts(expected, latest)))
+    )
+      throw new PracticeChangedError("练习记录已变化，请重新打开练习历史。");
+    if (
+      !hasPendingAdvice(latest) ||
+      (expected && adviceStateChanged(expected, latest)) ||
+      attempt + 1 === attempts
+    )
       return latest;
-    }
-    await new Promise<void>((resolve) => setTimeout(resolve, 1_000));
-    latest = await getPractice(apiBaseUrl, accessToken, sessionId, fetcher);
   }
-  return latest;
+  throw new Error("没有读取到练习记录。");
 }
+
+type AdviceCode = NonNullable<
+  PracticeView["attempts"][number]["advice"]
+>["suggestions"][number]["code"];
+
+const adviceLabels: Record<AdviceCode | "NONE", string> = {
+  CENTER_X: "横向重心",
+  CENTER_Y: "纵向重心",
+  PROPORTION: "宽高比",
+  NONE: "未给出调整建议",
+};
 
 export async function submitAdviceFeedback(
   apiBaseUrl: string,
   accessToken: string,
-  practiceId: string,
-  accurate: boolean,
+  runId: string,
+  input: {
+    accurate: boolean;
+    sequence: number;
+    code: AdviceCode | "NONE";
+    reason: string;
+  },
   fetcher: Fetcher = fetch,
 ): Promise<void> {
+  const reason = input.reason.trim();
+  const label = adviceLabels[input.code];
+  if (
+    !label ||
+    !Number.isSafeInteger(input.sequence) ||
+    input.sequence < 1 ||
+    reason.length > 500
+  ) {
+    throw new Error("请检查练习次数、提示类型和反馈长度。");
+  }
+  const rating = input.accurate ? "有帮助" : "不准确";
   await submitFeedback(
     apiBaseUrl,
     accessToken,
     {
-      accurate,
+      accurate: input.accurate,
       kind: "STRUCTURE_ADVICE",
-      referenceId: practiceId,
-      referenceType: "PracticeSession",
+      message: `第 ${input.sequence} 次 · ${label} · ${rating}${reason ? "\n说明：" + reason : ""}`,
+      referenceId: runId,
+      referenceType: "PracticeAnalysisRun",
     },
     fetcher,
   );
@@ -721,7 +974,7 @@ export async function submitFeedback(
     kind: FeedbackKind;
     message?: string;
     referenceId?: string;
-    referenceType?: "Artwork" | "Glyph" | "PracticeSession";
+    referenceType?: "Artwork" | "Glyph" | "PracticeAnalysisRun";
   },
   fetcher: Fetcher = fetch,
 ): Promise<FeedbackCreatedResult> {

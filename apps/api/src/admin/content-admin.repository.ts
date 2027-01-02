@@ -121,6 +121,12 @@ export interface ContentAdminRepository {
     sourceObjectKey: string;
   } | null>;
   listGlyphs(): Promise<AdminGlyph[]>;
+  findReviewCrop(glyphId: string): Promise<{
+    checksum: string;
+    updatedAt: Date;
+    width: number;
+    height: number;
+  } | null>;
   listSourceAssets(): Promise<AdminSourceAsset[]>;
   findPrivateSourceAsset(
     sourceAssetId: string,
@@ -166,8 +172,14 @@ export interface ContentAdminRepository {
     glyphId: string,
     decision: "APPROVED" | "CHANGES_REQUESTED" | "REJECTED",
     note: string | null,
+    expected?: { checksum: string; updatedAt: Date },
   ): Promise<boolean>;
-  publishGlyph(actorKey: string, glyphId: string, now: Date): Promise<boolean>;
+  publishGlyph(
+    actorKey: string,
+    glyphId: string,
+    now: Date,
+    verifyCrop: (checksum: string, version: Date) => Promise<boolean>,
+  ): Promise<boolean>;
   unpublishGlyph(
     actorKey: string,
     glyphId: string,

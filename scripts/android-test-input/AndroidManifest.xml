@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="local.moxi.testinput">
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35" />
+    <application android:allowBackup="false" android:label="Test input">
+        <activity android:name=".CopyPhrase" android:exported="true" />
+    </application>
+</manifest>

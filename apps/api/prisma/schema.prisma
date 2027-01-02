@@ -18,6 +18,10 @@ enum ContentStatus {
 
 enum ScriptStyle {
   REGULAR
+  RUNNING
+  CURSIVE
+  CLERICAL
+  SEAL
 }
 
 enum CharacterVariantType {
@@ -636,7 +640,7 @@ model PracticeAttempt {
   createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
   session        PracticeSession      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   artwork        UserArtwork          @relation(fields: [artworkId], references: [id], onDelete: Restrict)
-  adviceReview   AdviceReview?
+  adviceReviews  AdviceReview[]
   analysisRun    PracticeAnalysisRun?
 
   @@unique([sessionId, sequence])
@@ -645,6 +649,7 @@ model PracticeAttempt {
 }
 
 model PracticeAnalysisRun {
+  review AdviceReview?
   id                   String                 @id @default(uuid()) @db.Uuid
   attemptId            String                 @unique @map("attempt_id") @db.Uuid
   status               PracticeAnalysisStatus @default(PENDING)
@@ -671,7 +676,9 @@ model PracticeAnalysisRun {
 
 model AdviceReview {
   id          String              @id @default(uuid()) @db.Uuid
-  attemptId   String              @unique @map("attempt_id") @db.Uuid
+  attemptId   String              @map("attempt_id") @db.Uuid
+  runId       String?             @unique @map("run_id") @db.Uuid
+  run         PracticeAnalysisRun? @relation(fields: [runId], references: [id], onDelete: SetNull)
   reviewerKey String              @map("reviewer_key") @db.VarChar(200)
   verdict     AdviceReviewVerdict
   comment     String
@@ -679,6 +686,7 @@ model AdviceReview {
   updatedAt   DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
   attempt     PracticeAttempt     @relation(fields: [attemptId], references: [id], onDelete: Cascade)
 
+  @@index([attemptId])
   @@index([verdict, updatedAt])
   @@index([reviewerKey, updatedAt])
   @@map("advice_reviews")
@@ -755,6 +763,7 @@ model ArtworkAnalysis {
   artworkId        String         @unique @map("artwork_id") @db.Uuid
   status           AnalysisStatus @default(PENDING)
   thresholdVersion String?        @map("threshold_version") @db.VarChar(50)
+  recognition      Json?
   metrics          Json?
   findings         Json?
   failureCode      String?        @map("failure_code") @db.VarChar(100)

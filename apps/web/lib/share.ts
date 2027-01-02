@@ -1,29 +1,7 @@
-export interface PublicPracticeShare {
-  attempts: Array<{
-    artworkId: string;
-    createdAt: string;
-    imageUrl: string;
-    sequence: number;
-  }>;
-  character: string;
-  createdAt: string;
-  id: string;
-  master: {
-    calligrapherName: string;
-    glyphId: string;
-    imageUrl: string | null;
-    workTitle: string;
-  };
-}
+import { readApiClientError, type components } from "@calligraphy/api-contract";
 
-export interface PublicShareSummary {
-  attemptCount: number;
-  character: string;
-  master: {
-    calligrapherName: string;
-    workTitle: string;
-  };
-}
+export type PublicPracticeShare = components["schemas"]["PublicPracticeShare"];
+export type PublicShareSummary = components["schemas"]["ShareSummary"];
 
 export function buildShareApiUrl(apiOrigin: string, token: string): string {
   return `${apiOrigin.replace(/\/$/, "")}/api/v1/shares/${encodeURIComponent(token)}`;
@@ -44,8 +22,9 @@ export async function fetchPublicShare(
     cache: "no-store",
   });
   if (response.status === 404) return null;
-  if (!response.ok)
-    throw new Error(`Share request failed (${response.status}).`);
+  if (!response.ok) {
+    throw await readApiClientError(response, "练习分享请求失败");
+  }
   return (await response.json()) as PublicPracticeShare;
 }
 
@@ -57,7 +36,8 @@ export async function fetchPublicShareSummary(
     cache: "no-store",
   });
   if (response.status === 404) return null;
-  if (!response.ok)
-    throw new Error(`Share summary request failed (${response.status}).`);
+  if (!response.ok) {
+    throw await readApiClientError(response, "分享摘要请求失败");
+  }
   return (await response.json()) as PublicShareSummary;
 }

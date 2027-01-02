@@ -47,7 +47,11 @@ export async function processArtworkAnalysis(
   );
   const qualityResponse = await dependencies.fetcher(
     `${normalizeUrl(dependencies.aiServiceUrl)}/v1/image-quality`,
-    { body: form, method: "POST" },
+    {
+      body: form,
+      headers: { "X-Request-Id": job.analysisId },
+      method: "POST",
+    },
   );
   if (!qualityResponse.ok) {
     throw new Error(
@@ -55,7 +59,26 @@ export async function processArtworkAnalysis(
     );
   }
 
-  const result = (await qualityResponse.json()) as unknown;
+  const result = (await qualityResponse.json()) as Record<string, unknown>;
+  delete result.recognition;
+  if (result.status === "PASS") {
+    result.recognition = null;
+    try {
+      const recognition = await dependencies.fetcher(
+        `${normalizeUrl(dependencies.aiServiceUrl)}/v1/glyph-recognition`,
+        {
+          body: form,
+          headers: { "X-Request-Id": job.analysisId },
+          method: "POST",
+          signal: AbortSignal.timeout(3000),
+        },
+      );
+      if (recognition.ok) result.recognition = await recognition.json();
+      else await recognition.body?.cancel();
+    } catch {
+      // The API records UNAVAILABLE and keeps manual confirmation enabled.
+    }
+  }
   const callbackResponse = await dependencies.fetcher(
     `${normalizeUrl(dependencies.apiBaseUrl)}/api/v1/internal/analyses/${encodeURIComponent(job.analysisId)}/result`,
     {
@@ -63,6 +86,7 @@ export async function processArtworkAnalysis(
       headers: {
         "Content-Type": "application/json",
         "X-Internal-Token": dependencies.internalToken,
+        "X-Request-Id": job.analysisId,
       },
       method: "POST",
     },
@@ -92,6 +116,7 @@ export async function reportArtworkAnalysisFailure(
       headers: {
         "Content-Type": "application/json",
         "X-Internal-Token": dependencies.internalToken,
+        "X-Request-Id": job.analysisId,
       },
       method: "POST",
     },

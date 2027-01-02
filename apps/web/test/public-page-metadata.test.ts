@@ -52,6 +52,47 @@ const catalog: CatalogResult = {
 };
 
 describe("public page metadata", () => {
+  it("never credits the reference calligrapher as creator of a modern copy", () => {
+    const copy: GlyphDetail = {
+      ...glyph,
+      authenticityGrade: "C_MODERN_COPY",
+      rights: {
+        ...glyph.rights,
+        attributionText: "临摹者：测试署名",
+        licenseName: "测试许可",
+      },
+    };
+    const collection = { ...catalog, glyphs: [copy] };
+    for (const data of [
+      buildGlyphJsonLd(copy),
+      buildCharacterJsonLd(collection),
+    ]) {
+      const serialized = serializeJsonLd(data);
+      assert.match(serialized, /临摹者：测试署名/);
+      assert.match(serialized, /测试许可/);
+      assert.match(serialized, /isBasedOn/);
+      assert.doesNotMatch(serialized, /creator|isPartOf|欧阳询书/);
+    }
+    for (const meta of [
+      buildGlyphMetadata(copy),
+      buildCharacterMetadata("永", collection),
+    ]) {
+      assert.match(JSON.stringify(meta), /现代临摹/);
+      assert.doesNotMatch(JSON.stringify(meta), /欧阳询书|历代名家写法/);
+    }
+  });
+
+  it("distinguishes the query from the canonical form in social previews", () => {
+    const metadata = buildCharacterMetadata("书", {
+      ...catalog,
+      query: "书",
+      canonicalCharacter: "書",
+    });
+    assert.equal(metadata.title, "查“书”｜规范字“書”的写法");
+    assert.match(JSON.stringify(metadata.openGraph), /欧阳询书書字/);
+    assert.doesNotMatch(JSON.stringify(metadata.twitter), /欧阳询书书字/);
+  });
+
   it("uses only a currently public catalog crop in character social metadata", () => {
     const metadata = buildCharacterMetadata("永", catalog);
     const serialized = JSON.stringify(metadata);

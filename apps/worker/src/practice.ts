@@ -5,6 +5,7 @@ import { sanitizeDiagnosticMessage } from "@calligraphy/observability";
 export const practiceAnalysisQueueName = "practice-structure-v1";
 
 export interface PracticeAnalysisJob {
+  runId: string;
   attemptId: string;
   masterObjectKey: string;
   userMimeType: string;
@@ -47,7 +48,11 @@ export async function processPracticeAnalysis(
   );
   const comparison = await dependencies.fetcher(
     `${normalize(dependencies.aiServiceUrl)}/v1/structure-comparison`,
-    { body: form, method: "POST" },
+    {
+      body: form,
+      headers: { "X-Request-Id": job.attemptId },
+      method: "POST",
+    },
   );
   if (!comparison.ok) {
     throw new Error(`Structure comparison failed (${comparison.status}).`);
@@ -58,6 +63,7 @@ export async function processPracticeAnalysis(
     {
       body: JSON.stringify({
         provenance: {
+          runId: job.runId,
           masterChecksumSha256: createHash("sha256")
             .update(master)
             .digest("hex"),
@@ -74,6 +80,7 @@ export async function processPracticeAnalysis(
       headers: {
         "Content-Type": "application/json",
         "X-Internal-Token": dependencies.internalToken,
+        "X-Request-Id": job.attemptId,
       },
       method: "POST",
     },
@@ -96,6 +103,7 @@ export async function reportPracticeAnalysisFailure(
     {
       body: JSON.stringify({
         failureCode: "STRUCTURE_ANALYSIS_FAILED",
+        runId: job.runId,
         failureMessage: sanitizeDiagnosticMessage(error, 2_000),
         masterObjectKey: job.masterObjectKey,
         userObjectKey: job.userObjectKey,
@@ -103,6 +111,7 @@ export async function reportPracticeAnalysisFailure(
       headers: {
         "Content-Type": "application/json",
         "X-Internal-Token": dependencies.internalToken,
+        "X-Request-Id": job.attemptId,
       },
       method: "POST",
     },

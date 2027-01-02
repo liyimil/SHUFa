@@ -1,0 +1,124 @@
+name: Android preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      catalog:
+        description: "Read-only HTTPS catalog (requires ANDROID_CATALOG_URL repository variable)"
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - ".github/workflows/android-preview.yml"
+      - "scripts/android-preview-smoke.sh"
+      - "scripts/android-test-input/**"
+      - "scripts/android-draft-smoke.mjs"
+      - "scripts/android-comparison-check.mjs"
+      - "apps/mobile/**"
+      - "packages/api-contract/**"
+      - "pnpm-lock.yaml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-preview-${{ github.ref }}
+  # Finish the current APK; GitHub keeps only the latest queued revision per PR.
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      EXPO_NO_DOTENV: "1"
+      ANDROID_OFFLINE_PREVIEW: ${{ inputs.catalog && '0' || '1' }}
+      EXPO_PUBLIC_CATALOG_URL: ${{ inputs.catalog && vars.ANDROID_CATALOG_URL || '' }}
+      EXPO_PUBLIC_ANDROID_PREVIEW_NUMBER: ${{ github.run_number }}
+      EXPO_NO_TELEMETRY: "1"
+    steps:
+      - name: Require a configured read-only catalog for manual online builds
+        if: inputs.catalog
+        run: |
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          [[ "$EXPO_PUBLIC_CATALOG_URL" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/api/v1/?$ ]]
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.9.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @calligraphy/mobile test
+      - run: pnpm --filter @calligraphy/mobile exec expo prebuild --platform android --no-install
+      - name: Check local draft backup policy
+        run: grep -F 'android:allowBackup="false"' apps/mobile/android/app/src/main/AndroidManifest.xml
+      - name: Build standalone phone and emulator preview
+        working-directory: apps/mobile/android
+        env:
+          NODE_ENV: production
+        run: bash gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --no-daemon --max-workers=2
+      - name: Verify package, embedded bundle and signature
+        run: |
+          set -eo pipefail
+          apk=apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee preview-signature.txt
+          "$tools/aapt" dump permissions "$apk" > preview-permissions.txt
+          grep -F 'android.permission.CAMERA' preview-permissions.txt
+          if grep -E 'android\.permission\.(RECORD_AUDIO|SYSTEM_ALERT_WINDOW)' preview-permissions.txt; then
+            echo "Unexpected microphone or overlay permission" >&2
+            exit 1
+          fi
+          if [[ "$ANDROID_OFFLINE_PREVIEW" == 1 ]]; then
+            if grep -F 'android.permission.INTERNET' preview-permissions.txt; then exit 1; fi
+          else
+            grep -F "uses-permission: name='android.permission.INTERNET'" preview-permissions.txt
+            printf '%s\n' "$EXPO_PUBLIC_CATALOG_URL" > preview-catalog.txt
+          fi
+          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.calligraphy.learning' versionCode='$GITHUB_RUN_NUMBER' versionName='0.1.$GITHUB_RUN_NUMBER'" | tee preview-package.txt
+          unzip -Z1 "$apk" | grep -Fx assets/index.android.bundle
+          unzip -Z1 "$apk" | grep -Fx lib/arm64-v8a/libreactnative.so
+          unzip -Z1 "$apk" | grep -Fx lib/x86_64/libreactnative.so
+          cp "$apk" calligraphy-preview.apk
+          sha256sum calligraphy-preview.apk | tee SHA256SUMS
+      - name: Offline cold start, study and photo review on Android 35
+        timeout-minutes: 30
+        env:
+          PREVIEW_RUNNER: ${{ runner.environment }}
+        run: bash scripts/android-preview-smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-draft-checks
+          path: |
+            draft-*.png
+            draft-ocr-*.json
+          retention-days: 3
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-emulator-home
+          path: emulator-home.png
+          retention-days: 3
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: calligraphy-android-arm64
+          path: |
+            calligraphy-preview.apk
+            SHA256SUMS
+            preview-permissions.txt
+            preview-package.txt
+            preview-signature.txt
+            preview-catalog.txt
+          retention-days: 3
+          if-no-files-found: error

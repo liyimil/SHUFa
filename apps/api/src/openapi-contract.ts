@@ -1,4 +1,10 @@
 import type { OpenAPIObject } from "@nestjs/swagger";
+import { catalogStyles } from "./catalog/catalog.types.js";
+
+import {
+  adminContractSchemas,
+  adminOperationContracts,
+} from "./admin-openapi-contract.js";
 
 type SchemaObject = NonNullable<
   NonNullable<OpenAPIObject["components"]>["schemas"]
@@ -36,6 +42,30 @@ const schemas: Record<string, SchemaObject> = {
   },
   ArtworkAnalysis: {
     properties: {
+      recognition: {
+        type: "object",
+        nullable: true,
+        required: ["status", "candidates", "modelVersion"],
+        properties: {
+          status: {
+            type: "string",
+            enum: ["AVAILABLE", "DEGRADED", "UNAVAILABLE"],
+          },
+          modelVersion: { type: "string", nullable: true },
+          candidates: {
+            type: "array",
+            maxItems: 5,
+            items: {
+              type: "object",
+              required: ["character", "confidence"],
+              properties: {
+                character: { type: "string" },
+                confidence: { type: "number", minimum: 0, maximum: 1 },
+              },
+            },
+          },
+        },
+      },
       findings: {
         items: { $ref: "#/components/schemas/QualityFinding" },
         type: "array",
@@ -109,7 +139,7 @@ const schemas: Record<string, SchemaObject> = {
   CatalogFilters: {
     properties: {
       calligrapherId: { format: "uuid", type: "string" },
-      scriptStyle: { enum: ["REGULAR"], type: "string" },
+      scriptStyle: { enum: [...catalogStyles], type: "string" },
       workId: { format: "uuid", type: "string" },
     },
     type: "object",
@@ -135,7 +165,7 @@ const schemas: Record<string, SchemaObject> = {
         type: "array",
       },
       scriptStyles: {
-        items: { enum: ["REGULAR"], type: "string" },
+        items: { enum: [...catalogStyles], type: "string" },
         type: "array",
       },
       works: {
@@ -300,7 +330,7 @@ const schemas: Record<string, SchemaObject> = {
       message: { maxLength: 2000, type: "string" },
       referenceId: { format: "uuid", type: "string" },
       referenceType: {
-        enum: ["Artwork", "Glyph", "PracticeSession"],
+        enum: ["Artwork", "Glyph", "PracticeAnalysisRun"],
         type: "string",
       },
     },
@@ -371,6 +401,40 @@ const schemas: Record<string, SchemaObject> = {
     ],
     type: "object",
   },
+  PhoneVerificationCodeRequest: {
+    properties: {
+      phone: { pattern: "^1[3-9]\\d{9}$", type: "string" },
+    },
+    required: ["phone"],
+    type: "object",
+  },
+  PhoneVerificationCodeResult: {
+    properties: { sent: { enum: [true], type: "boolean" } },
+    required: ["sent"],
+    type: "object",
+  },
+  PhoneVerificationRequest: {
+    properties: {
+      anonymousRefreshToken: {
+        description:
+          "Optional anonymous refresh token proving ownership of an anonymous account to upgrade.",
+        pattern: "^[A-Za-z0-9_-]{43}$",
+        type: "string",
+      },
+      code: { pattern: "^\\d{6}$", type: "string" },
+      phone: { pattern: "^1[3-9]\\d{9}$", type: "string" },
+    },
+    required: ["code", "phone"],
+    type: "object",
+  },
+  WebPhoneVerificationRequest: {
+    properties: {
+      code: { pattern: "^\\d{6}$", type: "string" },
+      phone: { pattern: "^1[3-9]\\d{9}$", type: "string" },
+    },
+    required: ["code", "phone"],
+    type: "object",
+  },
   PublishedGlyph: {
     properties: {
       authenticityGrade: {
@@ -391,7 +455,7 @@ const schemas: Record<string, SchemaObject> = {
       },
       imageQuality: { type: "number" },
       rights: { $ref: "#/components/schemas/PublishedRights" },
-      scriptStyle: { enum: ["REGULAR"], type: "string" },
+      scriptStyle: { enum: [...catalogStyles], type: "string" },
       work: { $ref: "#/components/schemas/PublishedWork" },
     },
     required: [
@@ -477,7 +541,7 @@ const schemas: Record<string, SchemaObject> = {
       },
       master: { $ref: "#/components/schemas/StructureMetrics" },
       measurement_version: {
-        enum: ["structure-measurement-v2"],
+        enum: ["structure-measurement-v2", "structure-measurement-v3"],
         type: "string",
       },
       model_version: { enum: ["no-ml-geometry-v1"], type: "string" },
@@ -509,10 +573,11 @@ const schemas: Record<string, SchemaObject> = {
   },
   PracticeAnalysisState: {
     properties: {
+      id: { format: "uuid", type: "string" },
       failureCode: { nullable: true, type: "string" },
       status: { enum: ["PENDING", "READY", "FAILED"], type: "string" },
     },
-    required: ["failureCode", "status"],
+    required: ["id", "failureCode", "status"],
     type: "object",
   },
   PracticeAttempt: {
@@ -541,8 +606,11 @@ const schemas: Record<string, SchemaObject> = {
     type: "object",
   },
   PracticeAttemptRequest: {
-    properties: { artworkId: { format: "uuid", type: "string" } },
-    required: ["artworkId"],
+    properties: {
+      artworkId: { format: "uuid", type: "string" },
+      expectedGlyphId: { format: "uuid", type: "string" },
+    },
+    required: ["artworkId", "expectedGlyphId"],
     type: "object",
   },
   PracticeMaster: {
@@ -671,6 +739,49 @@ const schemas: Record<string, SchemaObject> = {
     required: ["revoked", "shareId"],
     type: "object",
   },
+  PracticeShareRequest: {
+    properties: {
+      expectedGlyphId: { format: "uuid", type: "string" },
+      expectedArtworkIds: {
+        type: "array",
+        items: { format: "uuid", type: "string" },
+        minItems: 1,
+        uniqueItems: true,
+      },
+    },
+    required: ["expectedGlyphId", "expectedArtworkIds"],
+    type: "object",
+  },
+  SwitchPracticeGlyphRequest: {
+    properties: {
+      refreshStaleRunIds: {
+        description: "仅按当前范字刷新失效分析，按练习顺序提交全部失效轮次。",
+        type: "array",
+        items: { format: "uuid", type: "string" },
+        minItems: 1,
+        uniqueItems: true,
+      },
+      expectedGlyphId: { format: "uuid", type: "string" },
+      expectedArtworkIds: {
+        type: "array",
+        items: { format: "uuid", type: "string" },
+        minItems: 1,
+        uniqueItems: true,
+      },
+      glyphId: { format: "uuid", type: "string" },
+    },
+    required: ["glyphId", "expectedGlyphId", "expectedArtworkIds"],
+    type: "object",
+  },
+  WebIdentitySession: {
+    properties: {
+      accessToken: { type: "string" },
+      expiresInSeconds: { minimum: 1, type: "integer" },
+      user: { $ref: "#/components/schemas/SessionUser" },
+    },
+    required: ["accessToken", "expiresInSeconds", "user"],
+    type: "object",
+  },
   ShareResult: {
     properties: {
       expiresAt: { format: "date-time", type: "string" },
@@ -679,6 +790,36 @@ const schemas: Record<string, SchemaObject> = {
     },
     required: ["expiresAt", "id", "url"],
     type: "object",
+  },
+  PublicPracticeShare: {
+    type: "object",
+    additionalProperties: false,
+    required: ["attempts", "character", "master"],
+    properties: {
+      character: { type: "string" },
+      master: {
+        type: "object",
+        additionalProperties: false,
+        required: ["calligrapherName", "workTitle"],
+        properties: {
+          calligrapherName: { type: "string" },
+          workTitle: { type: "string" },
+        },
+      },
+      attempts: {
+        type: "array",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["date", "sequence", "imageUrl"],
+          properties: {
+            date: { format: "date", type: "string" },
+            sequence: { minimum: 1, type: "integer" },
+            imageUrl: { format: "uri", type: "string" },
+          },
+        },
+      },
+    },
   },
   ShareSummary: {
     properties: {
@@ -706,6 +847,7 @@ const schemas: Record<string, SchemaObject> = {
             "TOO_DENSE",
             "TOUCHES_EDGE",
             "FRAGMENTED_FOREGROUND",
+            "DARK_BORDER",
           ],
           type: "string",
         },
@@ -845,6 +987,20 @@ const schemas: Record<string, SchemaObject> = {
   },
   SourceContext: {
     properties: {
+      nearby: {
+        type: "array",
+        maxItems: 6,
+        items: {
+          type: "object",
+          properties: {
+            id: { type: "string", format: "uuid" },
+            character: { type: "string" },
+            image: { $ref: "#/components/schemas/GlyphImage" },
+            boundingBox: { $ref: "#/components/schemas/SourceRectangle" },
+          },
+          required: ["id", "character", "image", "boundingBox"],
+        },
+      },
       boundingBox: { $ref: "#/components/schemas/SourceRectangle" },
       pageLabel: { nullable: true, type: "string" },
       sourceImage: { $ref: "#/components/schemas/SourceImageSize" },
@@ -960,13 +1116,48 @@ function setPathParameter(
   }
 }
 
+function setOperationParameter(
+  operation: JsonOperation,
+  parameter: {
+    format?: string;
+    in: "path" | "query";
+    name: string;
+    required?: boolean;
+    schema?: Record<string, unknown>;
+  },
+): void {
+  const schema = parameter.schema ?? {
+    ...(parameter.format ? { format: parameter.format } : {}),
+    type: "string",
+  };
+  let matched = false;
+  operation.parameters = (operation.parameters ?? []).map((current) =>
+    current &&
+    typeof current === "object" &&
+    "name" in current &&
+    current.name === parameter.name &&
+    "in" in current &&
+    current.in === parameter.in
+      ? ((matched = true), { ...current, ...parameter, schema })
+      : current,
+  );
+  if (!matched) operation.parameters.push({ ...parameter, schema });
+}
+
 export const typedClientOperationIds = [
   "IdentityController_createAnonymousSession",
   "IdentityController_createRefreshableSession",
   "IdentityController_refresh",
   "IdentityController_revoke",
+  "IdentityController_sendSms",
+  "IdentityController_verifySms",
+  "WebIdentityController_createAnonymousWebSession",
+  "WebIdentityController_refreshWebSession",
+  "WebIdentityController_revokeWebSession",
+  "WebIdentityController_verifySmsWebSession",
   "CatalogController_findGlyphs",
   "GlyphController_getDetail",
+  "GlyphImageController_image",
   "UploadController_createUpload",
   "UploadController_completeUpload",
   "UploadController_cancelUpload",
@@ -980,6 +1171,7 @@ export const typedClientOperationIds = [
   "PracticeController_listPractices",
   "PracticeController_getPractice",
   "PracticeController_addAttempt",
+  "PracticeController_switchGlyph",
   "PracticeController_createShare",
   "PracticeController_revokeShare",
   "PracticeController_createFavoriteGroup",
@@ -995,7 +1187,9 @@ export const typedClientOperationIds = [
   "FeedbackController_submit",
   "FeedbackController_list",
   "PublicShareController_getShare",
+  "PublicShareController_getShareImage",
   "PublicShareController_getShareSummary",
+  ...adminOperationContracts.map(({ operationId }) => operationId),
 ] as const;
 
 export function enhanceOpenApiDocument(document: OpenAPIObject): OpenAPIObject {
@@ -1003,6 +1197,7 @@ export function enhanceOpenApiDocument(document: OpenAPIObject): OpenAPIObject {
   document.components.schemas = {
     ...(document.components.schemas ?? {}),
     ...schemas,
+    ...adminContractSchemas,
   };
 
   for (const id of [
@@ -1028,6 +1223,48 @@ export function enhanceOpenApiDocument(document: OpenAPIObject): OpenAPIObject {
   setJsonRequest(revoke, "RefreshTokenRequest");
   setJsonResponse(revoke, 201, "RevokeSessionResult", "撤销请求已处理。");
 
+  const sendSms = findOperation(document, "IdentityController_sendSms");
+  setJsonRequest(sendSms, "PhoneVerificationCodeRequest");
+  setJsonResponse(
+    sendSms,
+    201,
+    "PhoneVerificationCodeResult",
+    "验证码发送请求已处理。",
+  );
+  const verifySms = findOperation(document, "IdentityController_verifySms");
+  setJsonRequest(verifySms, "PhoneVerificationRequest");
+  setJsonResponse(verifySms, 201, "IdentitySession", "手机号会话已签发。");
+
+  setJsonResponse(
+    findOperation(document, "WebIdentityController_createAnonymousWebSession"),
+    201,
+    "WebIdentitySession",
+    "Web 匿名会话已签发并设置 Refresh Cookie。",
+  );
+  setJsonResponse(
+    findOperation(document, "WebIdentityController_refreshWebSession"),
+    201,
+    "WebIdentitySession",
+    "Web 会话已轮换并更新 Refresh Cookie。",
+  );
+  setJsonResponse(
+    findOperation(document, "WebIdentityController_revokeWebSession"),
+    201,
+    "RevokeSessionResult",
+    "Web 会话已撤销并清除 Refresh Cookie。",
+  );
+  const verifySmsWeb = findOperation(
+    document,
+    "WebIdentityController_verifySmsWebSession",
+  );
+  setJsonRequest(verifySmsWeb, "WebPhoneVerificationRequest");
+  setJsonResponse(
+    verifySmsWeb,
+    201,
+    "WebIdentitySession",
+    "Web 手机号会话已签发并设置 Refresh Cookie。",
+  );
+
   const catalog = findOperation(document, "CatalogController_findGlyphs");
   setPathParameter(catalog, "character");
   catalog.parameters = [
@@ -1041,7 +1278,7 @@ export function enhanceOpenApiDocument(document: OpenAPIObject): OpenAPIObject {
     {
       in: "query",
       name: "scriptStyle",
-      schema: { enum: ["REGULAR"], type: "string" },
+      schema: { enum: [...catalogStyles], type: "string" },
     },
   ];
   setJsonResponse(catalog, 200, "CatalogGlyphResult", "已审核的公开范字结果。");
@@ -1170,12 +1407,18 @@ export function enhanceOpenApiDocument(document: OpenAPIObject): OpenAPIObject {
   );
   setJsonRequest(addAttempt, "PracticeAttemptRequest");
   setJsonResponse(addAttempt, 201, "PracticeView", "再次练习已加入会话。");
-  setJsonResponse(
-    authenticatedWithUuid("PracticeController_createShare", "sessionId"),
-    201,
-    "ShareResult",
-    "私密练习分享已创建。",
+  const switchGlyph = authenticatedWithUuid(
+    "PracticeController_switchGlyph",
+    "sessionId",
   );
+  setJsonRequest(switchGlyph, "SwitchPracticeGlyphRequest");
+  setJsonResponse(switchGlyph, 200, "PracticeView", "参考范字已切换。");
+  const share = authenticatedWithUuid(
+    "PracticeController_createShare",
+    "sessionId",
+  );
+  setJsonRequest(share, "PracticeShareRequest");
+  setJsonResponse(share, 201, "ShareResult", "私密练习分享已创建。");
   setJsonResponse(
     authenticatedWithUuid("PracticeController_revokeShare", "shareId"),
     200,
@@ -1284,7 +1527,7 @@ export function enhanceOpenApiDocument(document: OpenAPIObject): OpenAPIObject {
   );
 
   for (const [operationId, schemaName, description] of [
-    ["PublicShareController_getShare", "PracticeView", "公开练习分享。"],
+    ["PublicShareController_getShare", "PublicPracticeShare", "公开练习分享。"],
     [
       "PublicShareController_getShareSummary",
       "ShareSummary",
@@ -1297,6 +1540,46 @@ export function enhanceOpenApiDocument(document: OpenAPIObject): OpenAPIObject {
       type: "string",
     });
     setJsonResponse(operation, 200, schemaName, description);
+  }
+
+  const image = findOperation(document, "PublicShareController_getShareImage");
+  setPathParameter(image, "token", {
+    pattern: "^[A-Za-z0-9_-]{40,60}$",
+    type: "string",
+  });
+  setPathParameter(image, "sequence", { type: "integer", minimum: 1 });
+  image.responses ??= {};
+  image.responses[200] = {
+    description: "已核验授权的练习预览图",
+    content: { "image/jpeg": { schema: { type: "string", format: "binary" } } },
+  };
+  for (const contract of adminOperationContracts) {
+    const operation = findOperation(document, contract.operationId);
+    if (contract.secured) operation.security = [{ bearer: [] }];
+    for (const parameter of contract.parameters ?? []) {
+      setOperationParameter(operation, parameter);
+    }
+    if (contract.requestSchema) {
+      setJsonRequest(operation, contract.requestSchema);
+    }
+    operation.responses ??= {};
+    operation.responses[String(contract.responseStatus)] = {
+      content: {
+        [contract.contentType ?? "application/json"]: {
+          schema: contract.arrayResponse
+            ? {
+                items: {
+                  $ref: `#/components/schemas/${contract.responseSchema}`,
+                },
+                type: "array",
+              }
+            : {
+                $ref: `#/components/schemas/${contract.responseSchema}`,
+              },
+        },
+      },
+      description: "管理后台操作成功。",
+    };
   }
   for (const operationId of typedClientOperationIds) {
     findOperation(document, operationId)["x-client-contract"] = true;

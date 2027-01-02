@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import sharp from "sharp";
 
 import type { ObjectStorage } from "../src/upload/object-storage.js";
 import type { PracticeRepository } from "../src/practice/practice.repository.js";
@@ -113,7 +114,7 @@ class MemoryPracticeRepository implements PracticeRepository {
   findOwnedPractice() {
     return Promise.resolve(record);
   }
-  findPublicShare() {
+  findPublicShare(): Promise<PracticeRecord | null> {
     return Promise.resolve(record);
   }
   listPractices() {
@@ -142,7 +143,7 @@ class MemoryPracticeRepository implements PracticeRepository {
     return Promise.resolve(true);
   }
   prepareAnalysisRun() {
-    return Promise.resolve();
+    return Promise.resolve("aabbccdd-1111-4222-8333-aaaaaaaaaaaa");
   }
   recordAnalysisFailure(input: { failureMessage: string }) {
     this.analysisFailureMessage = input.failureMessage;
@@ -150,6 +151,9 @@ class MemoryPracticeRepository implements PracticeRepository {
   }
   recordAdvice() {
     return Promise.resolve(true);
+  }
+  switchPracticeGlyph(): Promise<PracticeRecord | null> {
+    return Promise.resolve(record);
   }
   requestArtworkDeletion() {
     return Promise.resolve({
@@ -208,7 +212,7 @@ class MemoryStorage implements ObjectStorage {
   headPrivateObject() {
     return Promise.resolve(null);
   }
-  readPrivateObject() {
+  readPrivateObject(): Promise<Buffer> {
     return Promise.reject(new Error("not used"));
   }
 }
@@ -231,6 +235,7 @@ describe("PracticeService", () => {
         "test-worker-token",
         {
           failureCode: "STRUCTURE_ANALYSIS_FAILED",
+          runId: "aabbccdd-1111-4222-8333-aaaaaaaaaaaa",
           failureMessage:
             "GET https://storage.example/user.jpg?token=private-token failed",
           masterObjectKey: "content/glyphs/master.webp",
@@ -246,6 +251,32 @@ describe("PracticeService", () => {
       if (previousToken === undefined) delete process.env.INTERNAL_WORKER_TOKEN;
       else process.env.INTERNAL_WORKER_TOKEN = previousToken;
     }
+  });
+
+  it("withholds the preview when sharing is revoked during object retrieval", async () => {
+    const repository = new MemoryPracticeRepository();
+    const storage = new MemoryStorage();
+    let revoked = false;
+    repository.findPublicShare = async () => (revoked ? null : record);
+    storage.readPrivateObject = async () => {
+      revoked = true;
+      return sharp({
+        create: { width: 8, height: 8, channels: 3, background: "white" },
+      })
+        .png()
+        .toBuffer();
+    };
+    const service = new PracticeService(
+      repository,
+      storage,
+      new MemoryPracticeQueue(),
+      new MemoryArtworkDeletionQueue(),
+      allowingPrivacyService,
+    );
+    await assert.rejects(service.getPublicShareImage("a".repeat(43), "1"), {
+      status: 404,
+    });
+    assert.equal(revoked, true);
   });
 
   it("returns a public share summary without signing user artwork URLs", async () => {
@@ -323,6 +354,105 @@ describe("PracticeService", () => {
     assert.match(result.master.imageUrl ?? "", /content\/glyphs\/master.webp$/);
   });
 
+  it("switches the reference glyph and re-schedules analysis", async () => {
+    const queue = new MemoryPracticeQueue();
+    const repository = new MemoryPracticeRepository();
+    const service = new PracticeService(
+      repository,
+      new MemoryStorage(),
+      queue,
+      new MemoryArtworkDeletionQueue(),
+      allowingPrivacyService,
+    );
+    const newGlyphId = "a1b2c3d4-e5f6-1234-abcd-ef1234567890";
+    for (const refreshStaleRunIds of [
+      [],
+      [artworkId, artworkId],
+      ["invalid"],
+      null,
+    ]) {
+      await assert.rejects(
+        service.switchGlyph("user-id", sessionId, {
+          glyphId,
+          expectedGlyphId: glyphId,
+          expectedArtworkIds: [artworkId],
+          refreshStaleRunIds,
+        }),
+      );
+    }
+    await assert.rejects(
+      service.switchGlyph("user-id", sessionId, {
+        glyphId: newGlyphId,
+        expectedGlyphId: glyphId,
+        expectedArtworkIds: [artworkId],
+        refreshStaleRunIds: [artworkId],
+      }),
+    );
+    for (const expectedArtworkIds of [undefined, [], [artworkId, artworkId]]) {
+      await assert.rejects(
+        service.switchGlyph("user-id", sessionId, {
+          glyphId: newGlyphId,
+          expectedGlyphId: glyphId,
+          expectedArtworkIds,
+        }),
+        (error: { response: { code: string } }) =>
+          error.response.code === "INVALID_PRACTICE_SNAPSHOT",
+      );
+    }
+    const result = await service.switchGlyph("user-id", sessionId, {
+      glyphId: newGlyphId,
+      expectedGlyphId: glyphId,
+      expectedArtworkIds: [artworkId],
+    });
+    assert.equal(result.id, sessionId);
+    assert.equal(result.attempts[0]?.advice, null);
+    assert.ok(queue.job, "analysis should be re-scheduled after glyph switch");
+    assert.equal(queue.job.runId, "aabbccdd-1111-4222-8333-aaaaaaaaaaaa");
+  });
+
+  it("rejects an invalid glyphId when switching", async () => {
+    const service = new PracticeService(
+      new MemoryPracticeRepository(),
+      new MemoryStorage(),
+      new MemoryPracticeQueue(),
+      new MemoryArtworkDeletionQueue(),
+      allowingPrivacyService,
+    );
+    await assert.rejects(() =>
+      service.switchGlyph("user-id", sessionId, {
+        glyphId: "not-a-uuid",
+        expectedGlyphId: glyphId,
+        expectedArtworkIds: [artworkId],
+      }),
+    );
+  });
+
+  it("throws BadRequest when glyph is not switchable", async () => {
+    const repository = new MemoryPracticeRepository();
+    repository.switchPracticeGlyph = () =>
+      Promise.resolve(null as PracticeRecord | null);
+    const service = new PracticeService(
+      repository,
+      new MemoryStorage(),
+      new MemoryPracticeQueue(),
+      new MemoryArtworkDeletionQueue(),
+      allowingPrivacyService,
+    );
+    await assert.rejects(
+      () =>
+        service.switchGlyph("user-id", sessionId, {
+          glyphId: "a1b2c3d4-e5f6-1234-abcd-ef1234567890",
+          expectedGlyphId: glyphId,
+          expectedArtworkIds: [artworkId],
+        }),
+      (err: { status: number; response: { code: string } }) => {
+        assert.equal(err.status, 400);
+        assert.equal(err.response.code, "GLYPH_NOT_SWITCHABLE");
+        return true;
+      },
+    );
+  });
+
   it("keeps a failed analysis terminal during practice polling", async () => {
     const repository = new MemoryPracticeRepository();
     repository.findOwnedPractice = () =>
@@ -331,6 +461,7 @@ describe("PracticeService", () => {
         attempts: record.attempts.map((attempt) => ({
           ...attempt,
           analysis: {
+            id: "failed-run",
             failureCode: "STRUCTURE_ANALYSIS_FAILED",
             status: "FAILED" as const,
           },
@@ -363,6 +494,7 @@ describe("PracticeService", () => {
     const result = await service.createShare(
       "user-id",
       sessionId,
+      { expectedGlyphId: glyphId, expectedArtworkIds: [artworkId] },
       new Date("2026-07-18T00:00:00.000Z"),
     );
     const rawToken = result.url.split("/").at(-1) ?? "";
@@ -394,7 +526,14 @@ describe("PracticeService", () => {
       deniedPrivacy,
     );
 
-    await assert.rejects(() => service.createShare("user-id", sessionId, now));
+    await assert.rejects(() =>
+      service.createShare(
+        "user-id",
+        sessionId,
+        { expectedGlyphId: glyphId, expectedArtworkIds: [artworkId] },
+        now,
+      ),
+    );
   });
 
   it("revokes access and queues physical deletion without deleting in the API", async () => {
@@ -468,42 +607,54 @@ describe("PracticeService", () => {
         new MemoryArtworkDeletionQueue(),
         allowingPrivacyService,
       );
-      const result = await service.recordAdvice(
-        record.attempts[0]!.attemptId,
-        "test-worker-token",
-        {
-          provenance: {
-            masterChecksumSha256: "a".repeat(64),
-            masterObjectKey: "content/glyphs/master.webp",
-            measurementVersion: "structure-measurement-v2",
-            modelVersion: "no-ml-geometry-v1",
-            normalizationVersion: "glyph-normalization-v1",
-            ruleVersion: "structure-v1",
-            userChecksumSha256: "b".repeat(64),
-            userObjectKey: "users/test/artwork.jpg",
-          },
-          result: {
-            advanced_analysis_status: "UNAVAILABLE_NO_VALIDATED_CHARACTER_RULE",
-            master: metrics,
-            measurement_version: "structure-measurement-v2",
-            model_version: "no-ml-geometry-v1",
-            normalization_version: "glyph-normalization-v1",
-            status: "OK",
-            suggestions: [
-              {
-                action: "略向左收",
-                code: "CENTER_X",
-                evidence: "重心偏右",
-                phenomenon: "重心",
-              },
-            ],
-            threshold_version: "structure-v1",
-            user: metrics,
-          },
+      const payload = {
+        provenance: {
+          runId: "aabbccdd-1111-4222-8333-aaaaaaaaaaaa",
+          masterChecksumSha256: "a".repeat(64),
+          masterObjectKey: "content/glyphs/master.webp",
+          measurementVersion: "structure-measurement-v2",
+          modelVersion: "no-ml-geometry-v1",
+          normalizationVersion: "glyph-normalization-v1",
+          ruleVersion: "structure-v1",
+          userChecksumSha256: "b".repeat(64),
+          userObjectKey: "users/test/artwork.jpg",
         },
-        now,
-      );
+        result: {
+          advanced_analysis_status: "UNAVAILABLE_NO_VALIDATED_CHARACTER_RULE",
+          master: { ...metrics },
+          measurement_version: "structure-measurement-v2",
+          model_version: "no-ml-geometry-v1",
+          normalization_version: "glyph-normalization-v1",
+          status: "OK",
+          suggestions: [
+            {
+              action: "略向左收",
+              code: "CENTER_X",
+              evidence: "重心偏右",
+              phenomenon: "重心",
+            },
+          ],
+          threshold_version: "structure-v1",
+          user: metrics,
+        },
+      };
+      const submit = () =>
+        service.recordAdvice(
+          record.attempts[0]!.attemptId,
+          "test-worker-token",
+          payload,
+          now,
+        );
+      const result = await submit();
       assert.equal(result.status, "READY");
+      payload.provenance.measurementVersion = "structure-measurement-v3";
+      payload.result.measurement_version = "structure-measurement-v3";
+      Object.assign(payload.result.master, { anomalies: ["DARK_BORDER"] });
+      await assert.rejects(submit);
+      payload.result.master.confidence = 0;
+      payload.result.status = "LOW_CONFIDENCE";
+      payload.result.suggestions = [];
+      assert.equal((await submit()).status, "READY");
     } finally {
       if (previousToken === undefined) delete process.env.INTERNAL_WORKER_TOKEN;
       else process.env.INTERNAL_WORKER_TOKEN = previousToken;
@@ -558,6 +709,7 @@ describe("PracticeService", () => {
         "test-worker-token",
         {
           failureCode: "STRUCTURE_ANALYSIS_FAILED",
+          runId: "aabbccdd-1111-4222-8333-aaaaaaaaaaaa",
           failureMessage: "AI service timed out",
           masterObjectKey: "content/glyphs/master.webp",
           userObjectKey: "users/test/artwork.jpg",

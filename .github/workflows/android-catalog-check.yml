@@ -1,0 +1,67 @@
+name: Android catalog check
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/android-catalog-check.yml"
+      - "scripts/android-catalog-*.mjs"
+      - "scripts/android-preview-smoke.sh"
+      - "scripts/android-draft-smoke.mjs"
+      - "apps/mobile/src/**"
+      - "apps/mobile/app.config.js"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: catalog-check-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  catalog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      EXPO_NO_DOTENV: "1"
+      EXPO_NO_TELEMETRY: "1"
+      EXPO_PUBLIC_CATALOG_URL: https://127.0.0.1:18443/api/v1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.9.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @calligraphy/mobile exec expo prebuild --platform android --no-install
+      - name: Trust an ephemeral loopback certificate in the disposable build only
+        env:
+          PREVIEW_RUNNER: ${{ runner.environment }}
+        run: |
+          set -eu
+          main=apps/mobile/android/app/src/main
+          mkdir -p "$main/res/raw" "$main/res/xml"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -addext subjectAltName=IP:127.0.0.1 -keyout "$RUNNER_TEMP/catalog.key" -out "$main/res/raw/catalog_cert.pem"
+          node scripts/android-catalog-fixture.mjs prepare
+      - name: Build emulator only (never upload this APK)
+        working-directory: apps/mobile/android
+        env:
+          NODE_ENV: production
+        run: bash gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon --max-workers=2
+      - name: Test explicit catalog and image requests on Android 35
+        env:
+          PREVIEW_RUNNER: ${{ runner.environment }}
+        run: bash scripts/android-preview-smoke.sh catalog-fixture
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: catalog-fixture-evidence
+          path: draft-catalog-*.png
+          retention-days: 3
+          if-no-files-found: warn

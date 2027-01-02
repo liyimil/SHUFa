@@ -1,3 +1,15 @@
+export const catalogStyles = [
+  "REGULAR",
+  "RUNNING",
+  "CURSIVE",
+  "CLERICAL",
+  "SEAL",
+] as const;
+export type CatalogStyle = (typeof catalogStyles)[number];
+export function isCatalogStyle(value: unknown): value is CatalogStyle {
+  return catalogStyles.some((style) => style === value);
+}
+
 export interface GlyphImage {
   height: number;
   id: string;
@@ -30,7 +42,7 @@ export interface PublishedGlyph {
     sourceName: string;
     sourceUrl: string | null;
   };
-  scriptStyle: "REGULAR";
+  scriptStyle: CatalogStyle;
   work: {
     id: string;
     title: string;
@@ -39,13 +51,13 @@ export interface PublishedGlyph {
 
 export interface CatalogFilters {
   calligrapherId?: string;
-  scriptStyle?: "REGULAR";
+  scriptStyle?: CatalogStyle;
   workId?: string;
 }
 
 export interface CatalogFacets {
   calligraphers: Array<{ dynasty: string; id: string; name: string }>;
-  scriptStyles: Array<"REGULAR">;
+  scriptStyles: CatalogStyle[];
   works: Array<{ calligrapherId: string; id: string; title: string }>;
 }
 
@@ -53,6 +65,12 @@ export interface PublishedGlyphDetail extends PublishedGlyph {
   character: string;
   publishedAt: string;
   sourceContext: {
+    nearby?: Array<{
+      id: string;
+      character: string;
+      image: GlyphImage;
+      boundingBox: { x: number; y: number; width: number; height: number };
+    }>;
     boundingBox: { height: number; width: number; x: number; y: number };
     pageLabel: string | null;
     sourceImage: { height: number; width: number };

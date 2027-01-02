@@ -1,6 +1,12 @@
 import { Injectable } from "@nestjs/common";
 import { Queue } from "bullmq";
 
+import {
+  enqueueWithDeadline,
+  observeProducerQueue,
+  producerRedisConnection,
+} from "../queue-connection.js";
+
 export const ARTWORK_DELETION_QUEUE = Symbol("ARTWORK_DELETION_QUEUE");
 export const artworkDeletionQueueName = "artwork-deletion-v1";
 
@@ -13,17 +19,6 @@ export interface ArtworkDeletionJob {
 
 export interface ArtworkDeletionQueue {
   enqueue(job: ArtworkDeletionJob): Promise<void>;
-}
-
-function redisConnection() {
-  const url = new URL(process.env.REDIS_URL ?? "redis://localhost:6379");
-  return {
-    db: url.pathname.length > 1 ? Number(url.pathname.slice(1)) : 0,
-    host: url.hostname,
-    password: url.password || undefined,
-    port: url.port ? Number(url.port) : 6379,
-    username: url.username || undefined,
-  };
 }
 
 function deletionDelayMilliseconds(): number {
@@ -41,18 +36,23 @@ export class BullArtworkDeletionQueue implements ArtworkDeletionQueue {
   private queue: Queue<ArtworkDeletionJob> | null = null;
 
   async enqueue(job: ArtworkDeletionJob): Promise<void> {
-    this.queue ??= new Queue<ArtworkDeletionJob>(artworkDeletionQueueName, {
-      connection: redisConnection(),
-      defaultJobOptions: {
-        attempts: 5,
-        backoff: { delay: 2_000, type: "exponential" },
-        removeOnComplete: 1_000,
-        removeOnFail: 5_000,
-      },
-    });
-    await this.queue.add("delete-private-artwork", job, {
-      delay: deletionDelayMilliseconds(),
-      jobId: `${job.deletionId}-${job.attemptNumber}`,
-    });
+    this.queue ??= observeProducerQueue(
+      new Queue<ArtworkDeletionJob>(artworkDeletionQueueName, {
+        connection: producerRedisConnection(),
+        defaultJobOptions: {
+          attempts: 5,
+          backoff: { delay: 2_000, type: "exponential" },
+          removeOnComplete: 1_000,
+          removeOnFail: 5_000,
+        },
+      }),
+      artworkDeletionQueueName,
+    );
+    await enqueueWithDeadline(() =>
+      this.queue!.add("delete-private-artwork", job, {
+        delay: deletionDelayMilliseconds(),
+        jobId: `${job.deletionId}-${job.attemptNumber}`,
+      }),
+    );
   }
 }

@@ -4,6 +4,48 @@ import { describe, it } from "node:test";
 import { PrismaUploadRepository } from "../src/upload/prisma-upload.repository.js";
 
 describe("PrismaUploadRepository state claims", () => {
+  it("never claims or finalizes an upload owned by a scheduled deletion", async () => {
+    const transaction = {
+      uploadSession: {
+        findFirst: async ({ where }: { where: Record<string, unknown> }) => {
+          assert.deepEqual(where, {
+            id: "upload-id",
+            completedAt: null,
+            artwork: {
+              userId: "user-id",
+              deletionTask: null,
+              status: { in: ["PENDING_UPLOAD", "DELETION_PENDING"] },
+            },
+          });
+          return null;
+        },
+      },
+      userArtwork: {
+        updateMany: async ({ where }: { where: Record<string, unknown> }) => {
+          assert.deepEqual(where, {
+            userId: "user-id",
+            deletionTask: null,
+            status: "DELETION_PENDING",
+            uploadSession: { id: "upload-id", completedAt: null },
+          });
+          return { count: 0 };
+        },
+      },
+    };
+    const repository = new PrismaUploadRepository({
+      ...transaction,
+      $transaction: (fn: (tx: typeof transaction) => unknown) =>
+        fn(transaction),
+    } as never);
+    assert.equal(
+      await repository.claimPendingUploadCancellation("upload-id", "user-id"),
+      null,
+    );
+    assert.equal(
+      await repository.finishPendingUploadCancellation("upload-id", "user-id"),
+      false,
+    );
+  });
   it("reuses the same pending session for an identical client request", async () => {
     const prisma = {
       $transaction: () => Promise.reject(new Error("must not create twice")),

@@ -53,6 +53,73 @@ function createHarness(initialStatus: AnalysisState) {
 }
 
 describe("PrismaAnalysisRepository terminal states", () => {
+  it("allows the same confirmation but never relabels saved practice artwork", async () => {
+    const repository = new PrismaAnalysisRepository({
+      $transaction: (run: (tx: unknown) => unknown) =>
+        run({
+          $queryRaw: async () => [],
+          userArtwork: {
+            findFirst: async () => ({
+              id: "artwork",
+              practiceAttempt: { id: "attempt" },
+              confirmedCharacter: { value: "水" },
+            }),
+          },
+        }),
+    } as never);
+    assert.deepEqual(
+      await repository.confirmCharacter("artwork", "owner", "水", "U+6C34"),
+      { character: "水" },
+    );
+    assert.equal(
+      await repository.confirmCharacter("artwork", "owner", "永", "U+6C38"),
+      null,
+    );
+  });
+  it("rejects confirmation if deletion wins after the ownership check", async () => {
+    const repository = new PrismaAnalysisRepository({
+      $transaction(this: object, run: (tx: object) => unknown) {
+        return run(this);
+      },
+      $queryRaw: async () => [],
+      userArtwork: {
+        findFirst: async () => ({ id: "artwork-id" }),
+        updateMany: async ({ where }: { where: unknown }) => {
+          assert.deepEqual(where, {
+            id: "artwork-id",
+            userId: "owner",
+            status: "READY",
+          });
+          return { count: 0 };
+        },
+      },
+      character: { upsert: async () => ({ id: "char-id", value: "永" }) },
+    } as never);
+    assert.equal(
+      await repository.confirmCharacter("artwork-id", "owner", "永", "U+6C38"),
+      null,
+    );
+  });
+
+  it("hides recognition and confirmation as soon as deletion is requested", async () => {
+    const repository = new PrismaAnalysisRepository({
+      userArtwork: {
+        findFirst: async ({ where }: { where: unknown }) => {
+          assert.deepEqual(where, {
+            id: "artwork-id",
+            userId: "owner",
+            status: { notIn: ["DELETION_PENDING", "DELETED"] },
+          });
+          return null;
+        },
+      },
+    } as never);
+    assert.equal(
+      await repository.findOwnedArtwork("artwork-id", "owner"),
+      null,
+    );
+  });
+
   it("marks a pending quality analysis failed while keeping manual confirmation available", async () => {
     const harness = createHarness("PENDING");
 

@@ -12,6 +12,7 @@ describe("practice structure worker", () => {
     await processPracticeAnalysis(
       {
         attemptId: "ebbc505b-7df5-4ce7-8f3a-33dc07c4a957",
+        runId: "aabbccdd-1111-4222-8333-aaaaaaaaaaaa",
         masterObjectKey: "content/glyphs/master.webp",
         userMimeType: "image/jpeg",
         userObjectKey: "users/test/artwork.jpg",
@@ -23,6 +24,10 @@ describe("practice structure worker", () => {
         downloadUser: () => Promise.resolve(new Uint8Array([4, 5, 6])),
         fetcher: async (_input, init) => {
           requests += 1;
+          assert.equal(
+            new Headers(init?.headers).get("x-request-id"),
+            "ebbc505b-7df5-4ce7-8f3a-33dc07c4a957",
+          );
           if (requests === 1) {
             assert.ok(init?.body instanceof FormData);
             return new Response(
@@ -46,6 +51,10 @@ describe("practice structure worker", () => {
             provenance: Record<string, string>;
             result: Record<string, unknown>;
           };
+          assert.equal(
+            callback.provenance.runId,
+            "aabbccdd-1111-4222-8333-aaaaaaaaaaaa",
+          );
           assert.equal(
             callback.provenance.userObjectKey,
             "users/test/artwork.jpg",
@@ -71,6 +80,7 @@ describe("practice structure worker", () => {
     await reportPracticeAnalysisFailure(
       {
         attemptId: "ebbc505b-7df5-4ce7-8f3a-33dc07c4a957",
+        runId: "aabbccdd-1111-4222-8333-aaaaaaaaaaaa",
         masterObjectKey: "content/glyphs/master.webp",
         userMimeType: "image/jpeg",
         userObjectKey: "users/test/artwork.jpg",
@@ -79,6 +89,10 @@ describe("practice structure worker", () => {
         apiBaseUrl: "http://api:3001",
         fetcher: async (_input, init) => {
           callbackBody = JSON.parse(String(init?.body));
+          assert.equal(
+            new Headers(init?.headers).get("x-request-id"),
+            "ebbc505b-7df5-4ce7-8f3a-33dc07c4a957",
+          );
           return new Response("{}", { status: 201 });
         },
         internalToken: "worker-token",
@@ -87,6 +101,7 @@ describe("practice structure worker", () => {
     );
 
     assert.deepEqual(callbackBody, {
+      runId: "aabbccdd-1111-4222-8333-aaaaaaaaaaaa",
       failureCode: "STRUCTURE_ANALYSIS_FAILED",
       failureMessage: "download failed",
       masterObjectKey: "content/glyphs/master.webp",

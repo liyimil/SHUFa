@@ -33,13 +33,7 @@ const maximumEventAgeMs = 7 * 24 * 60 * 60 * 1_000;
 const maximumFutureSkewMs = 5 * 60 * 1_000;
 const maximumFunnelWindowMs = 90 * 24 * 60 * 60 * 1_000;
 
-function publicAssetUrl(objectKey: string): string {
-  const base = (
-    process.env.PUBLIC_ASSET_BASE_URL ??
-    "http://localhost:9000/calligraphy-public"
-  ).replace(/\/$/, "");
-  return `${base}/${objectKey.split("/").map(encodeURIComponent).join("/")}`;
-}
+import { toPublicAssetUrl as publicAssetUrl } from "../catalog/prisma-catalog.repository.js";
 
 function validDate(value: unknown): Date | null {
   if (typeof value !== "string" || value.length > 40) return null;
@@ -118,6 +112,7 @@ export class InsightsService {
         advice: sample.advice,
         attemptCreatedAt: sample.attemptCreatedAt.toISOString(),
         attemptId: sample.attemptId,
+        runId: sample.runId,
         character: sample.character,
         master: {
           calligrapherName: sample.master.calligrapherName,
@@ -154,6 +149,8 @@ export class InsightsService {
       throw new BadRequestException({ code: "INVALID_ADVICE_ATTEMPT" });
     }
     if (
+      typeof raw.runId !== "string" ||
+      !uuidPattern.test(raw.runId) ||
       !adviceReviewVerdicts.includes(verdict) ||
       comment.length < 3 ||
       comment.length > 2_000
@@ -163,12 +160,16 @@ export class InsightsService {
     const saved = await this.repository.saveAdviceReview({
       actorKey,
       attemptId,
+      runId: raw.runId,
       comment,
       now,
       verdict,
     });
     if (!saved) {
-      throw new NotFoundException({ code: "ADVICE_SAMPLE_NOT_FOUND" });
+      throw new NotFoundException({
+        code: "ADVICE_SAMPLE_NOT_FOUND",
+        message: "建议已更新或作品已删除，请刷新抽检列表。",
+      });
     }
     return { attemptId, status: "REVIEWED" as const, verdict };
   }

@@ -1,4 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
+import sharp from "sharp";
+import { MAX_ARTWORK_PIXELS } from "../upload/image-validation.js";
 
 import {
   BadRequestException,
@@ -63,13 +65,7 @@ function reorderDirection(value: unknown): "UP" | "DOWN" {
   return value;
 }
 
-function publicAssetUrl(objectKey: string): string {
-  const base = (
-    process.env.PUBLIC_ASSET_BASE_URL ??
-    "http://localhost:9000/calligraphy-public"
-  ).replace(/\/$/, "");
-  return `${base}/${objectKey.split("/").map(encodeURIComponent).join("/")}`;
-}
+import { toPublicAssetUrl as publicAssetUrl } from "../catalog/prisma-catalog.repository.js";
 
 function validStructureMetrics(value: unknown): boolean {
   if (!value || typeof value !== "object") return false;
@@ -97,6 +93,7 @@ function validStructureMetrics(value: unknown): boolean {
     metrics.ink_aspect_ratio <= 0 ||
     !Array.isArray(metrics.anomalies) ||
     metrics.anomalies.length > 5 ||
+    (metrics.anomalies.includes("DARK_BORDER") && metrics.confidence !== 0) ||
     metrics.anomalies.some(
       (item) =>
         ![
@@ -105,6 +102,7 @@ function validStructureMetrics(value: unknown): boolean {
           "TOO_DENSE",
           "TOUCHES_EDGE",
           "FRAGMENTED_FOREGROUND",
+          "DARK_BORDER",
         ].includes(String(item)),
     ) ||
     !validNormalization(metrics.normalization) ||
@@ -192,6 +190,7 @@ function readProvenance(value: unknown): PracticeAnalysisProvenance | null {
       : null;
   };
   const parsed = {
+    runId: text("runId", 36),
     masterChecksumSha256: text("masterChecksumSha256", 64),
     masterObjectKey: text("masterObjectKey", 1_000),
     measurementVersion: text("measurementVersion", 100),
@@ -202,6 +201,8 @@ function readProvenance(value: unknown): PracticeAnalysisProvenance | null {
     userObjectKey: text("userObjectKey", 1_000),
   };
   if (
+    !parsed.runId ||
+    !uuidPattern.test(parsed.runId) ||
     !parsed.masterChecksumSha256 ||
     !parsed.masterObjectKey ||
     !parsed.measurementVersion ||
@@ -270,11 +271,62 @@ export class PracticeService {
       userId,
       uuid(sessionId, "练习记录"),
       uuid(raw.artworkId, "作品"),
+      uuid(raw.expectedGlyphId, "原范字"),
     );
     if (!result) {
       throw new BadRequestException({
         code: "ATTEMPT_NOT_CREATABLE",
-        message: "新作品必须属于本人、质检通过且与练习汉字一致。",
+        message:
+          "请检查作品归属、质检和练习汉字。若已切换范字，请重新打开练习。",
+      });
+    }
+    await this.scheduleAnalysis(result);
+    return this.toView(result);
+  }
+
+  private expectedSnapshot(raw: Record<string, unknown>) {
+    const artworkIds = raw?.expectedArtworkIds;
+    if (
+      !Array.isArray(artworkIds) ||
+      !artworkIds.length ||
+      new Set(artworkIds).size !== artworkIds.length
+    )
+      throw new BadRequestException({ code: "INVALID_PRACTICE_SNAPSHOT" });
+    return {
+      glyphId: uuid(raw.expectedGlyphId, "原范字"),
+      artworkIds: artworkIds.map((id) => uuid(id, "作品")),
+    };
+  }
+
+  async switchGlyph(
+    userId: string,
+    sessionId: string,
+    raw: Record<string, unknown>,
+  ): Promise<PracticeView> {
+    const refresh = raw.refreshStaleRunIds;
+    const expected = this.expectedSnapshot(raw);
+    const glyphId = uuid(raw.glyphId, "范字");
+    if (
+      refresh !== undefined &&
+      (glyphId !== expected.glyphId ||
+        !Array.isArray(refresh) ||
+        !refresh.length ||
+        refresh.length > expected.artworkIds.length ||
+        new Set(refresh).size !== refresh.length)
+    )
+      throw new BadRequestException({ code: "INVALID_PRACTICE_SNAPSHOT" });
+    const result = await this.repository.switchPracticeGlyph(
+      userId,
+      uuid(sessionId, "练习记录"),
+      glyphId,
+      expected,
+      refresh?.map((id: unknown) => uuid(id, "分析轮次")),
+    );
+    if (!result) {
+      throw new BadRequestException({
+        code: "GLYPH_NOT_SWITCHABLE",
+        message:
+          "练习记录不存在或范字不符合切换条件（须同字、已发布、权利有效）。",
       });
     }
     await this.scheduleAnalysis(result);
@@ -401,7 +453,12 @@ export class PracticeService {
     return { glyphId, favorite: false };
   }
 
-  async createShare(userId: string, sessionId: string, now: Date = new Date()) {
+  async createShare(
+    userId: string,
+    sessionId: string,
+    raw: Record<string, unknown>,
+    now: Date = new Date(),
+  ) {
     await this.privacyService.assertPublicSharingAllowed(userId);
     const token = randomBytes(32).toString("base64url");
     const tokenHash = createHash("sha256").update(token).digest("hex");
@@ -411,6 +468,7 @@ export class PracticeService {
       uuid(sessionId, "练习记录"),
       tokenHash,
       expiresAt,
+      this.expectedSnapshot(raw),
     );
     if (!share) throw new NotFoundException({ code: "PRACTICE_NOT_FOUND" });
     const webBase = (
@@ -424,7 +482,52 @@ export class PracticeService {
   }
 
   async getPublicShare(token: string, now: Date = new Date()) {
-    return this.toView(await this.findPublicShareRecord(token, now));
+    const record = await this.findPublicShareRecord(token, now);
+    // Never spread the owner's view here: it includes private analysis and feedback context.
+    return {
+      character: record.character,
+      master: {
+        calligrapherName: record.master.calligrapherName,
+        workTitle: record.master.workTitle,
+      },
+      attempts: record.attempts.map((attempt) => ({
+        date: attempt.createdAt.toISOString().slice(0, 10),
+        sequence: attempt.sequence,
+        imageUrl: new URL(
+          `/shares/${token}/images/${attempt.sequence}`,
+          process.env.PUBLIC_WEB_URL ?? "http://localhost:3000",
+        ).href,
+      })),
+    };
+  }
+
+  async getPublicShareImage(token: string, sequence: string) {
+    const missing = () => new NotFoundException({ code: "SHARE_NOT_FOUND" });
+    if (!/^[1-9]\d{0,9}$/.test(sequence)) throw missing();
+    const lookup = async () => {
+      const record = await this.findPublicShareRecord(token, new Date());
+      const attempt = record.attempts.find(
+        (row) => row.sequence === Number(sequence),
+      );
+      if (!attempt) throw missing();
+      return attempt;
+    };
+    const attempt = await lookup();
+    const limit = 10 * 1024 * 1024;
+    const bytes = await this.objectStorage.readPrivateObject(
+      attempt.objectKey,
+      limit,
+    );
+    if (!bytes.length || bytes.length > limit) throw missing();
+    const image = await sharp(bytes, { limitInputPixels: MAX_ARTWORK_PIXELS })
+      .autoOrient()
+      .resize(1600, 1600, { fit: "inside", withoutEnlargement: true })
+      .flatten({ background: "white" })
+      .jpeg({ quality: 88 })
+      .toBuffer();
+    // Do not release bytes if consent changed while storage or rendering was busy.
+    if ((await lookup()).artworkId !== attempt.artworkId) throw missing();
+    return image;
   }
 
   async getPublicShareSummary(token: string, now: Date = new Date()) {
@@ -605,7 +708,8 @@ export class PracticeService {
       !provenance ||
       result.advanced_analysis_status !==
         "UNAVAILABLE_NO_VALIDATED_CHARACTER_RULE" ||
-      result.measurement_version !== "structure-measurement-v2" ||
+      (result.measurement_version !== "structure-measurement-v2" &&
+        result.measurement_version !== "structure-measurement-v3") ||
       result.model_version !== "no-ml-geometry-v1" ||
       result.normalization_version !== "glyph-normalization-v1" ||
       result.threshold_version !== "structure-v1" ||
@@ -679,6 +783,7 @@ export class PracticeService {
     }
     const failureMessage = sanitizeDiagnosticMessage(rawFailureMessage, 2_000);
     const recorded = await this.repository.recordAnalysisFailure({
+      runId: uuid(raw.runId, "分析任务"),
       attemptId: uuid(attemptId, "练习次数"),
       failureCode,
       failureMessage,
@@ -730,12 +835,16 @@ export class PracticeService {
         )
         .map(async (attempt) => {
           try {
-            await this.repository.prepareAnalysisRun({
+            const runId = await this.repository.prepareAnalysisRun({
+              sessionId: record.id,
+              glyphId: record.master.glyphId,
               attemptId: attempt.attemptId,
               masterObjectKey: record.master.imageObjectKey!,
               userObjectKey: attempt.objectKey,
             });
+            if (!runId) return;
             await this.analysisQueue.enqueue({
+              runId,
               attemptId: attempt.attemptId,
               masterObjectKey: record.master.imageObjectKey!,
               userMimeType: attempt.mimeType,

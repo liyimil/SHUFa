@@ -17,6 +17,8 @@ export const contentImportHeaders = [
 ] as const;
 
 export const contentImportTemplate = `\uFEFF${contentImportHeaders.join(",")}\r\n`;
+const reviewedHeaders = [...contentImportHeaders, "source_sha256"] as const;
+export const reviewedImportTemplate = `\uFEFF${reviewedHeaders.join(",")}\r\n`;
 
 interface CsvRecord {
   line: number;
@@ -102,11 +104,13 @@ export function parseContentImportCsv(text: string): ParsedContentImportRow[] {
   const header = records.shift();
   if (!header) invalidCsv("CSV 缺少表头。");
   const normalizedHeaders = header.values.map((value) => value.trim());
+  const headers =
+    normalizedHeaders.length === reviewedHeaders.length
+      ? reviewedHeaders
+      : contentImportHeaders;
   if (
-    normalizedHeaders.length !== contentImportHeaders.length ||
-    normalizedHeaders.some(
-      (value, index) => value !== contentImportHeaders[index],
-    )
+    normalizedHeaders.length !== headers.length ||
+    normalizedHeaders.some((value, index) => value !== headers[index])
   ) {
     invalidCsv("CSV 表头与模板不一致，请重新下载模板后填写。");
   }
@@ -114,14 +118,20 @@ export function parseContentImportCsv(text: string): ParsedContentImportRow[] {
     invalidCsv("每个导入批次必须包含 1 至 200 行数据。");
   }
   return records.map((record) => {
-    if (record.values.length !== contentImportHeaders.length) {
+    if (record.values.length !== headers.length) {
       invalidCsv(
-        `第 ${record.line} 行有 ${record.values.length} 列，模板要求 ${contentImportHeaders.length} 列。`,
+        `第 ${record.line} 行有 ${record.values.length} 列，模板要求 ${headers.length} 列。`,
       );
+    }
+    if (
+      headers === reviewedHeaders &&
+      !/^[a-f0-9]{64}$/.test(record.values.at(-1)?.trim() ?? "")
+    ) {
+      invalidCsv(`第 ${record.line} 行原图 SHA-256 无效。`);
     }
     return {
       rawData: Object.fromEntries(
-        contentImportHeaders.map((headerName, index) => [
+        headers.map((headerName, index) => [
           headerName,
           record.values[index]?.trim() ?? "",
         ]),

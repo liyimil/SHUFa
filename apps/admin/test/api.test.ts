@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { ApiClientError } from "@calligraphy/api-contract";
+
 import {
   adminApiBaseUrl,
+  getGlyphPreview,
   createAdminContent,
   createAdminSession,
   getAdminAdviceSamples,
@@ -16,6 +19,48 @@ import {
 } from "../lib/api";
 
 describe("admin API client", () => {
+  it("does not reuse a stale crop or expose credentials in the URL", async () => {
+    const glyph = {
+      id: "test",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      bboxWidth: 80,
+      bboxHeight: 70,
+    };
+    const data = {
+      glyphId: glyph.id,
+      updatedAt: glyph.updatedAt,
+      width: 80,
+      height: 70,
+      checksum: "a".repeat(64),
+      imageBase64: "YQ==",
+    };
+    const read = (change: Record<string, unknown>) =>
+      getGlyphPreview(
+        "https://example.test",
+        "secret",
+        glyph,
+        async (url, init) => {
+          assert.equal(
+            url,
+            "https://example.test/admin/content/glyphs/test/preview",
+          );
+          assert.equal(
+            new Headers(init?.headers).get("Authorization"),
+            "Bearer secret",
+          );
+          assert.equal(init?.cache, "no-store");
+          return Response.json({ ...data, ...change });
+        },
+      );
+    assert.deepEqual(await read({}), data);
+    for (const change of [
+      { glyphId: "other" },
+      { updatedAt: "old" },
+      { width: 81 },
+      { checksum: "" },
+    ])
+      await assert.rejects(read(change));
+  });
   it("normalizes the configured API URL", () => {
     assert.equal(
       adminApiBaseUrl(" https://api.example/v1/ "),
@@ -42,6 +87,27 @@ describe("admin API client", () => {
     );
     assert.equal(requestedUrl, "https://api.example/v1/admin/session");
     assert.equal(result.accessToken, "token");
+  });
+
+  it("adds a safe request id to staff-facing API errors", async () => {
+    await assert.rejects(
+      createAdminSession(
+        "https://api.example/v1",
+        "editor@example.com",
+        "wrong-password",
+        async () =>
+          Response.json(
+            { code: "INVALID_ADMIN_CREDENTIALS", message: "登录失败。" },
+            { headers: { "X-Request-Id": "admin-request-456" }, status: 401 },
+          ),
+      ),
+      (error: unknown) => {
+        assert.ok(error instanceof ApiClientError);
+        assert.equal(error.requestId, "admin-request-456");
+        assert.match(error.message, /追踪 ID：admin-request-456/);
+        return true;
+      },
+    );
   });
 
   it("patches a glyph correction through the authenticated boundary", async () => {
@@ -272,7 +338,7 @@ describe("admin API client", () => {
       "https://api.example/v1",
       "staff-token",
       "attempt-id",
-      { comment: "证据与动作一致。", verdict: "APPROVED" },
+      { runId: "run-id", comment: "证据与动作一致。", verdict: "APPROVED" },
       fetcher,
     );
     await getAdminFunnel("https://api.example/v1", "staff-token", fetcher);
@@ -294,5 +360,6 @@ describe("admin API client", () => {
       ],
     );
     assert.equal(JSON.parse(requests[1]?.body ?? "{}").verdict, "APPROVED");
+    assert.equal(JSON.parse(requests[1]?.body ?? "{}").runId, "run-id");
   });
 });

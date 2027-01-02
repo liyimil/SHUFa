@@ -1,11 +1,15 @@
+import { authenticityLabels } from "@calligraphy/api-contract";
+import { CatalogRequest } from "./catalog-request";
 import * as ImagePicker from "expo-image-picker";
 import * as SecureStore from "expo-secure-store";
 import { StatusBar } from "expo-status-bar";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   Alert,
   type GestureResponderEvent,
   Image,
+  Linking,
+  Modal,
   PanResponder,
   Pressable,
   SafeAreaView,
@@ -22,12 +26,12 @@ import {
   addPracticeAttempt,
   ApiRequestError,
   cancelArtworkUpload,
-  completeArtworkUpload,
+  candidateCharactersFor,
   confirmArtworkCharacter,
+  confirmRepeatCharacter,
   createAnonymousSession,
   createArtworkUpload,
   createFavoriteGroup,
-  deleteArtwork,
   deleteFavoriteGroup,
   createPractice,
   createPracticeShare,
@@ -57,6 +61,9 @@ import {
   submitAdviceFeedback,
   submitFeedback,
   type PracticeView,
+  switchPracticeGlyph,
+  staleAnalysisIds,
+  refreshPracticeAnalysis,
   type PrivacyPreferences,
   type ProductEventName,
   trackProductEvent,
@@ -64,10 +71,31 @@ import {
   updatePrivacyPreferences,
   placeFavoriteGlyph,
   unfavoriteGlyph,
-  waitForArtworkAnalysis,
-  waitForArtworkDeletion,
   waitForPracticeAdvice,
+  PracticeChangedError,
+  hasPendingAdvice,
+  adviceStateChanged,
 } from "./api";
+import { resumeSubmission, type UploadCheckpoint } from "./upload-resume";
+import {
+  type ArtworkDraft,
+  changeDraftReference,
+  clearArtworkDraft,
+  markArtworkDraftSubmitted,
+  restoreArtworkDraft,
+  savePendingUpload,
+  saveArtworkDraft,
+  updateArtworkDraft,
+  verifyDraftContent,
+} from "./artwork-draft";
+import { createExpoArtworkDraftStore } from "./artwork-draft-storage";
+import { pickArtwork, recoverPickerResult } from "./artwork-picker";
+import { ArtworkCropEditor, type CropEditorSource } from "./ArtworkCropEditor";
+import type { PixelCropRect, QuarterTurn } from "./artwork-crop";
+import {
+  deleteTemporaryCroppedArtwork,
+  renderCroppedArtwork,
+} from "./artwork-crop-image";
 import {
   adjustComparisonRotation,
   adjustComparisonScale,
@@ -79,10 +107,28 @@ import {
   updateComparisonGesture,
 } from "./comparison-transform";
 import { toggleHistoricalAttempt } from "./history-comparison";
+import { cleanArtwork, withoutArtwork } from "./artwork-deletion";
+import {
+  historicalReview,
+  type HistoricalAttemptView,
+  repeatReview,
+  reviewMessage,
+  usableAdvice,
+} from "./practice-review";
+import { issueTargets } from "./issue-targets";
+import { families, fonts, same, type Sample } from "./study";
+import { LiangImage } from "./LiangImage";
+import { InkGuide } from "./InkGuide";
+import { DraftReference, referenceAction } from "./DraftReference";
+import { baselines } from "./ink";
 
 const accessTokenKey = "calligraphy-access-token";
 const identitySessionKey = "calligraphy-identity-session-v1";
-const apiBaseUrl = process.env.EXPO_PUBLIC_API_BASE_URL ?? "";
+const apiBaseUrl = process.env.EXPO_PUBLIC_CATALOG_URL?.trim()
+  ? ""
+  : (process.env.EXPO_PUBLIC_API_BASE_URL?.trim() ?? "");
+const localPreview = !apiBaseUrl;
+const artworkDraftStore = createExpoArtworkDraftStore();
 
 const feedbackKindLabels: Record<FeedbackKind, string> = {
   CONTENT_ERROR: "范字或出处问题",
@@ -99,27 +145,103 @@ const feedbackStatusLabels: Record<FeedbackTicket["status"], string> = {
   RESOLVED: "已解决",
 };
 
-interface SelectedArtwork {
-  fileSize: number | null;
-  height: number;
-  mimeType: string | null;
-  uploadRequestId: string;
-  uri: string;
-  width: number;
-}
-
 interface StoredIdentitySession {
+  owner?: string;
   accessExpiresAt: number;
   accessToken: string;
   refreshExpiresAt: number;
   refreshToken: string;
 }
 
-interface HistoricalAttemptView {
-  artworkId: string;
-  attempt: PracticeView["attempts"][number];
-  character: string;
-  practiceId: string;
+function IssueFeedback({
+  targets,
+  submit,
+}: {
+  targets: ReturnType<typeof issueTargets>;
+  submit: (
+    target: ReturnType<typeof issueTargets>[number],
+    message: string,
+  ) => Promise<void>;
+}) {
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  async function send(target: ReturnType<typeof issueTargets>[number]) {
+    if (busy || !message.trim()) return;
+    setBusy(true);
+    setNotice("");
+    try {
+      await submit(target, message.trim());
+      setMessage("");
+      setNotice("已提交，可在“反馈处理进度”中查看。");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "问题反馈提交失败。");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <View style={styles.issueFeedbackCard}>
+      <Text style={styles.glyphTitle}>发现问题？</Text>
+      <Text style={styles.helperText}>
+        请先描述问题，再选择对应类别提交。反馈不会公开原图。
+      </Text>
+      <TextInput
+        accessibilityLabel="问题描述"
+        maxLength={2000}
+        multiline
+        editable={!busy}
+        onChangeText={(value) => {
+          setMessage(value);
+          setNotice("");
+        }}
+        placeholder="请说明哪一处需要复核"
+        style={styles.feedbackInput}
+        value={message}
+      />
+      {targets.map((target) => (
+        <Pressable
+          key={target.kind}
+          accessibilityRole="button"
+          disabled={busy || !message.trim()}
+          onPress={() => void send(target)}
+          style={[
+            styles.issueAction,
+            (busy || !message.trim()) && styles.disabledButton,
+          ]}
+        >
+          <Text style={styles.modeButtonText}>
+            {feedbackKindLabels[target.kind]}
+          </Text>
+        </Pressable>
+      ))}
+      {busy || notice ? (
+        <Text accessibilityLiveRegion="polite" style={styles.helperText}>
+          {busy ? "正在提交…" : notice}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function ReviewCard({
+  review,
+}: {
+  review: NonNullable<ReturnType<typeof repeatReview>>;
+}) {
+  return (
+    <View style={styles.adviceCard}>
+      <Text style={styles.adviceTitle}>{review.title}</Text>
+      {review.rows.map((row) => (
+        <Text key={row} style={styles.suggestionAction}>
+          {row}
+        </Text>
+      ))}
+      <Text style={styles.adviceDisclaimer}>
+        两次都以范字为参照。重心偏移按画布边长计算，宽高比按范字比例计算。拍摄和裁剪也会影响数值。
+      </Text>
+    </View>
+  );
 }
 
 type UploadState =
@@ -133,11 +255,18 @@ type UploadState =
   | "error";
 
 interface ActiveUploadRun {
+  artwork: ArtworkDraft;
   cancelPromise: Promise<void> | null;
   cancelRequested: boolean;
   cleanupFailed: boolean;
   controller: AbortController;
+  renewPromise: Promise<boolean> | null;
   uploadId: string | null;
+}
+
+interface PendingArtworkCrop extends CropEditorSource {
+  comparisonOnly: boolean;
+  mimeType: string | null;
 }
 
 type PrivacyBooleanKey =
@@ -158,37 +287,6 @@ function createProductEventId(): string {
     const random = Math.floor(Math.random() * 16);
     return (marker === "x" ? random : (random & 0x3) | 0x8).toString(16);
   });
-}
-
-function isStructureMetrics(value: unknown): value is StructureMetrics {
-  if (!value || typeof value !== "object") return false;
-  const metrics = value as Record<string, unknown>;
-  const unitFields = [
-    "bbox_height_ratio",
-    "bbox_left_ratio",
-    "bbox_top_ratio",
-    "bbox_width_ratio",
-    "centroid_x",
-    "centroid_y",
-  ];
-  return (
-    unitFields.every(
-      (field) =>
-        typeof metrics[field] === "number" &&
-        Number.isFinite(metrics[field]) &&
-        (metrics[field] as number) >= 0 &&
-        (metrics[field] as number) <= 1,
-    ) &&
-    typeof metrics.ink_aspect_ratio === "number" &&
-    Number.isFinite(metrics.ink_aspect_ratio) &&
-    metrics.ink_aspect_ratio > 0 &&
-    (metrics.bbox_left_ratio as number) +
-      (metrics.bbox_width_ratio as number) <=
-      1.001 &&
-    (metrics.bbox_top_ratio as number) +
-      (metrics.bbox_height_ratio as number) <=
-      1.001
-  );
 }
 
 function touchPoints(event: GestureResponderEvent): TouchPoint[] {
@@ -233,15 +331,191 @@ function StructureGuide({
   );
 }
 
-export default function App() {
-  const [artwork, setArtwork] = useState<SelectedArtwork | null>(null);
+type AdviceRating = Parameters<typeof submitAdviceFeedback>[3];
+
+function AdviceFeedback({
+  code,
+  sequence,
+  onSubmit,
+}: {
+  code: AdviceRating["code"];
+  sequence: number;
+  onSubmit: (rating: AdviceRating) => Promise<void>;
+}) {
+  const [rating, setRating] = useState<boolean | null>(null);
+  const [reason, setReason] = useState("");
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "error">(
+    "idle",
+  );
+  const locked = useRef(false);
+  async function submit() {
+    if (rating === null || locked.current) return;
+    locked.current = true;
+    setState("sending");
+    try {
+      await onSubmit({ code, sequence, accurate: rating, reason });
+      setReason("");
+      setState("sent");
+    } catch {
+      locked.current = false;
+      setState("error");
+    }
+  }
+  if (state === "sent")
+    return (
+      <Text accessibilityLiveRegion="polite" style={styles.suggestionAction}>
+        已提交“{rating ? "有帮助" : "不准确"}”，可在“反馈处理进度”中查看。
+      </Text>
+    );
+  return (
+    <View style={styles.ratingForm}>
+      <View style={styles.feedbackRow}>
+        {[true, false].map((value) => {
+          const label = value ? "有帮助" : "不准确";
+          return (
+            <Pressable
+              key={label}
+              accessibilityRole="button"
+              accessibilityState={{ selected: rating === value }}
+              disabled={state === "sending"}
+              onPress={() => setRating(rating === value ? null : value)}
+              style={[
+                styles.feedbackButton,
+                rating === value && styles.activeModeButton,
+              ]}
+            >
+              <Text style={styles.modeButtonText}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {rating !== null ? (
+        <>
+          <TextInput
+            accessibilityLabel="反馈原因，选填"
+            multiline
+            maxLength={500}
+            editable={state !== "sending"}
+            value={reason}
+            onChangeText={setReason}
+            placeholder="选填：说说原因，请勿填写联系方式"
+            style={styles.feedbackInput}
+          />
+          {state === "error" ? (
+            <Text accessibilityLiveRegion="polite" style={styles.helperText}>
+              未能确认提交结果，请先查看反馈处理进度。
+            </Text>
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            disabled={state === "sending"}
+            onPress={submit}
+            style={styles.feedbackButton}
+          >
+            <Text style={styles.modeButtonText}>
+              {state === "sending" ? "提交中…" : "提交反馈"}
+            </Text>
+          </Pressable>
+        </>
+      ) : null}
+    </View>
+  );
+}
+
+function StudyReference({
+  sample,
+  scale = 1,
+  overlay = false,
+}: {
+  sample: Sample;
+  scale?: number;
+  overlay?: boolean;
+}) {
+  const [size, setSize] = useState(0);
+  return (
+    <View
+      style={[
+        StyleSheet.absoluteFill,
+        { alignItems: "center", justifyContent: "center" },
+      ]}
+      onLayout={({ nativeEvent: { layout } }) =>
+        setSize(Math.min(layout.width, layout.height))
+      }
+    >
+      {size > 0 && sample.face >= 2 && (
+        <View style={{ transform: [{ scale }] }}>
+          <LiangImage {...sample} size={size} />
+        </View>
+      )}
+      {size > 0 && sample.face < 2 && (
+        <Text
+          allowFontScaling={false}
+          accessibilityLabel={fonts[sample.face] + "示范：" + sample.char}
+          style={{
+            fontFamily: families[sample.face],
+            fontSize: size * 0.78,
+            lineHeight: size,
+            includeFontPadding: false,
+            color: overlay ? "#b33221" : "#252f2a",
+            transform: [{ scale }],
+          }}
+        >
+          {sample.char}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+export default function App({
+  sample,
+  archive,
+}: {
+  sample?: Sample;
+  archive?: (draft: ArtworkDraft) => void;
+}) {
+  const captureScroll = useRef<ScrollView>(null);
+  const comparisonTop = useRef(0);
+  const [artwork, setArtwork] = useState<ArtworkDraft | null>(null);
+  const [choosingReference, setChoosingReference] = useState(false);
+  const [pendingArtworkCrop, setPendingArtworkCrop] =
+    useState<PendingArtworkCrop | null>(null);
+  const [cropProcessing, setCropProcessing] = useState(false);
+  const [localComparisonUri, setLocalComparisonUri] = useState<string | null>(
+    null,
+  );
+  useEffect(
+    () => () => {
+      if (!localComparisonUri) return;
+      try {
+        deleteTemporaryCroppedArtwork(localComparisonUri);
+      } catch {
+        // The OS may already have evicted this cache entry.
+      }
+    },
+    [localComparisonUri],
+  );
+  const artworkSelectionStartedRef = useRef(false);
+  const recoveryRef = useRef<ReturnType<typeof recoverPickerResult> | null>(
+    null,
+  );
+  const pickerOpenedRef = useRef(false);
   const [uploadState, setUploadState] = useState<UploadState>("idle");
   const activeUploadRunRef = useRef<ActiveUploadRun | null>(null);
+  const uploadCheckpointRef = useRef<UploadCheckpoint | null>(null);
+  const uploadOwnerRef = useRef<string | null>(null);
+  const [retryStage, setRetryStage] = useState<
+    UploadCheckpoint["stage"] | null
+  >(null);
   const [uploadCleanupPending, setUploadCleanupPending] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [qualityFindings, setQualityFindings] = useState<QualityFinding[]>([]);
+  const [candidateCharacters, setCandidateCharacters] = useState<string[]>([]);
   const [artworkId, setArtworkId] = useState<string | null>(null);
   const [characterInput, setCharacterInput] = useState("");
+  const [repeatInput, setRepeatInput] = useState("");
+  const [catalogCharacter, setCatalogCharacter] = useState<string | null>(null);
+  const [showDraftGrid, setShowDraftGrid] = useState(false);
   const [glyphs, setGlyphs] = useState<CatalogGlyph[]>([]);
   const [catalogFacets, setCatalogFacets] = useState<CatalogResult["facets"]>({
     calligraphers: [],
@@ -252,7 +526,18 @@ export default function App() {
   const [selectedGlyph, setSelectedGlyph] = useState<CatalogGlyph | null>(null);
   const [glyphDetail, setGlyphDetail] = useState<GlyphDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [isSearching, setIsSearching] = useState(false);
+  const [detailRequest] = useState(() => new CatalogRequest());
+  const [filterRequest] = useState(() => new CatalogRequest());
+  useEffect(
+    () => () => {
+      detailRequest.cancel();
+      filterRequest.cancel();
+    },
+    [detailRequest, filterRequest],
+  );
+  const [searching, setIsSearching] = useState(false);
+  const [filtering, setFiltering] = useState(false);
+  const isSearching = searching || filtering;
   const [comparisonMode, setComparisonMode] = useState<"side" | "overlay">(
     "side",
   );
@@ -310,10 +595,23 @@ export default function App() {
     [],
   );
   const [practice, setPractice] = useState<PracticeView | null>(null);
+  const [switching, setSwitching] = useState(false);
+  const [alternatives, setAlternatives] = useState<CatalogGlyph[] | null>(null);
+  const [switchMessage, setSwitchMessage] = useState("");
+  const switchLock = useRef(false);
   const [currentArtworkSaved, setCurrentArtworkSaved] = useState(false);
   const [activeShareId, setActiveShareId] = useState<string | null>(null);
-  const [feedbackSent, setFeedbackSent] = useState(false);
-  const [feedbackMessage, setFeedbackMessage] = useState("");
+  const revokedIds = useRef(new Set<string>());
+  const deletingRef = useRef(false);
+  const [cleanup, setCleanup] = useState<{
+    id: string;
+    busy: boolean;
+    message: string;
+  } | null>(null);
+  function visiblePractice(record: PracticeView) {
+    for (const id of revokedIds.current) record = withoutArtwork(record, id);
+    return record;
+  }
   const [feedbackTickets, setFeedbackTickets] = useState<FeedbackTicket[]>([]);
   const [feedbackVisible, setFeedbackVisible] = useState(false);
   const [feedbackLoading, setFeedbackLoading] = useState(false);
@@ -326,11 +624,86 @@ export default function App() {
   const [favoriteLibrary, setFavoriteLibrary] =
     useState<FavoriteLibrary | null>(null);
   const [favoritesVisible, setFavoritesVisible] = useState(false);
+  const [pendingFavorite, setPendingFavorite] = useState<{
+    practiceId: string;
+    owner: string;
+    glyphId: string;
+  } | null>(null);
   const [favoritesLoading, setFavoritesLoading] = useState(false);
   const [favoriteGroupName, setFavoriteGroupName] = useState("");
   const [privacy, setPrivacy] = useState<PrivacyPreferences | null>(null);
   const [privacyVisible, setPrivacyVisible] = useState(false);
   const [privacyLoading, setPrivacyLoading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    // Android consumes a pending result once, including across effect replays.
+    const pending = (recoveryRef.current ??= recoverPickerResult(
+      ImagePicker.getPendingResultAsync,
+    ));
+    let restored: UploadCheckpoint | null = null;
+    let recoveredDraft = false;
+    let owner: string | null = null;
+    void restoreArtworkDraft(artworkDraftStore, async (p) => {
+      if (localPreview || p.baseUrl !== apiBaseUrl) return false;
+      const raw = await SecureStore.getItemAsync(identitySessionKey);
+      if (!raw || JSON.parse(raw)?.owner !== p.owner) return false;
+      restored = p;
+      owner = p.owner;
+      return true;
+    })
+      .then((draft) => {
+        if (!active || !draft || artworkSelectionStartedRef.current) return;
+        setArtwork(draft);
+        recoveredDraft = true;
+        if (restored) {
+          uploadCheckpointRef.current = restored;
+          uploadOwnerRef.current = owner;
+          setRetryStage(restored.stage);
+          setUploadState("error");
+          if (restored.stage === "analysis") setArtworkId(restored.id);
+          setStatusMessage(
+            restored.practiceId
+              ? "已恢复复练进度。继续时会先核对原练习记录，无需重新传图。"
+              : restored.stage === "analysis"
+                ? "上次作品已上传，请重新查询质检结果，无需再传图片。"
+                : "上次图片已传输，请重试确认上传，无需再传图片。",
+          );
+          return;
+        }
+        setStatusMessage(
+          localPreview
+            ? "已恢复上次保存在本机的草稿。"
+            : "已恢复上次的本地草稿，可继续提交。",
+        );
+      })
+      .catch(() => {
+        if (active && !artworkSelectionStartedRef.current) {
+          setStatusMessage(
+            "本地草稿暂时无法读取，你仍可重新拍摄或从相册选择。",
+          );
+        }
+      })
+      .then(async () => {
+        const result = await pending;
+        if (
+          !active ||
+          pickerOpenedRef.current ||
+          artworkSelectionStartedRef.current ||
+          !result
+        )
+          return;
+        if (result === "unavailable") {
+          setStatusMessage("未能恢复上次选图，请重新拍摄或选择图片。");
+          return;
+        }
+        // A pending Android picker result does not identify which button opened it.
+        await handlePickerResult(result, localPreview && recoveredDraft);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function loadPrivacyPreferences(): Promise<void> {
     if (privacyVisible) {
@@ -407,7 +780,9 @@ export default function App() {
     setHistoryLoading(true);
     try {
       const accessToken = await getAccessToken();
-      setPracticeHistory(await listPractices(apiBaseUrl, accessToken));
+      setPracticeHistory(
+        (await listPractices(apiBaseUrl, accessToken)).map(visiblePractice),
+      );
       setHistoricalComparison([]);
       setHistoryVisible(true);
     } catch (error: unknown) {
@@ -503,9 +878,35 @@ export default function App() {
     ]);
   }
 
+  function selectGlyph(next: CatalogGlyph | null): void {
+    if (next) {
+      filterRequest.cancel();
+      setFiltering(false);
+    }
+    detailRequest.cancel();
+    setDetailLoading(false);
+    setSelectedGlyph(next);
+    setGlyphDetail(null);
+  }
+
+  function clearCatalog(): void {
+    filterRequest.cancel();
+    setFiltering(false);
+    setCatalogCharacter(null);
+    setGlyphs([]);
+    setCatalogFacets({ calligraphers: [], scriptStyles: [], works: [] });
+    setCatalogFilters({});
+    selectGlyph(null);
+  }
+
   function chooseFavorite(item: FavoriteGlyphItem): void {
     const applySelection = (): void => {
+      if (activeUploadRunRef.current) return;
       if (practice) {
+        void clearArtworkDraft(artworkDraftStore);
+        uploadCheckpointRef.current = null;
+        uploadOwnerRef.current = null;
+        setRetryStage(null);
         setPractice(null);
         setArtwork(null);
         setArtworkId(null);
@@ -513,9 +914,10 @@ export default function App() {
         setQualityFindings([]);
       }
       setCharacterInput(item.character);
+      clearCatalog();
+      setCatalogCharacter(item.character);
       setGlyphs([item.glyph]);
-      setSelectedGlyph(item.glyph);
-      setGlyphDetail(null);
+      selectGlyph(item.glyph);
       setFavoritesVisible(false);
       setStatusMessage(`已选用“${item.character}”范字，请拍摄后开始临写。`);
     };
@@ -554,53 +956,69 @@ export default function App() {
   }
 
   function openHistoricalPractice(item: PracticeView): void {
-    setPractice(item);
+    if (activeUploadRunRef.current) return;
+    uploadCheckpointRef.current = null;
+    uploadOwnerRef.current = null;
+    setRetryStage(null);
+    setUploadState("idle");
+    setQualityFindings([]);
+    setCandidateCharacters([]);
+    void clearArtworkDraft(artworkDraftStore);
+    setPractice(visiblePractice(item));
+    clearCatalog();
     setCharacterInput(item.character);
     setArtwork(null);
     setArtworkId(null);
-    setGlyphs([]);
-    setSelectedGlyph(null);
     setCurrentArtworkSaved(true);
     setActiveShareId(null);
-    setFeedbackSent(false);
     setHistoryVisible(false);
     setStatusMessage(`已打开“${item.character}”的练习记录。`);
   }
 
-  async function openCamera(): Promise<void> {
-    const permission = await ImagePicker.requestCameraPermissionsAsync();
-
-    if (!permission.granted) {
+  function openSettings() {
+    void Linking.openSettings().catch(() =>
       Alert.alert(
-        "需要相机权限",
-        "请允许使用相机，才能拍摄书法作品。你也可以改从相册选择。",
-        [{ text: "知道了" }],
-      );
-      return;
-    }
-
-    const result = await ImagePicker.launchCameraAsync({
-      allowsEditing: true,
-      aspect: [1, 1],
-      mediaTypes: ["images"],
-      quality: 0.9,
-    });
-
-    handlePickerResult(result);
+        "无法打开设置",
+        "请在系统设置中找到“书法学习”，检查应用权限。",
+      ),
+    );
   }
 
-  async function openLibrary(): Promise<void> {
-    const result = await ImagePicker.launchImageLibraryAsync({
-      allowsEditing: true,
-      aspect: [1, 1],
-      mediaTypes: ["images"],
-      quality: 0.9,
-    });
-
-    handlePickerResult(result);
+  async function openCamera(comparisonOnly = false): Promise<void> {
+    pickerOpenedRef.current = true;
+    const result = await pickArtwork("camera", ImagePicker);
+    if (typeof result !== "string")
+      return handlePickerResult(result, comparisonOnly);
+    Alert.alert(
+      result === "unavailable" ? "无法启动相机" : "需要相机权限",
+      result === "unavailable"
+        ? "请检查相机是否可用，或从相册选择一张作品。"
+        : "允许使用相机后，请返回这里重新拍摄。也可以直接从相册选字。",
+      [
+        { text: "取消", style: "cancel" },
+        { text: "从相册选择", onPress: () => void openLibrary(comparisonOnly) },
+        result === "denied"
+          ? { text: "重新授权", onPress: () => void openCamera(comparisonOnly) }
+          : { text: "打开设置", onPress: openSettings },
+      ],
+    );
   }
 
-  function handlePickerResult(result: ImagePicker.ImagePickerResult): void {
+  async function openLibrary(comparisonOnly = false): Promise<void> {
+    pickerOpenedRef.current = true;
+    const result = await pickArtwork("library", ImagePicker);
+    if (typeof result !== "string")
+      return handlePickerResult(result, comparisonOnly);
+    Alert.alert("无法打开相册", "请稍后重试，或在设置中检查照片访问权限。", [
+      { text: "取消", style: "cancel" },
+      { text: "打开设置", onPress: openSettings },
+    ]);
+  }
+
+  async function handlePickerResult(
+    result: ImagePicker.ImagePickerResult,
+    comparisonOnly = false,
+  ): Promise<void> {
     if (result.canceled) {
       return;
     }
@@ -613,28 +1031,149 @@ export default function App() {
       return;
     }
 
-    setArtwork({
-      fileSize: asset.fileSize ?? null,
+    if (
+      !Number.isFinite(asset.width) ||
+      !Number.isFinite(asset.height) ||
+      asset.width <= 0 ||
+      asset.height <= 0 ||
+      asset.width * asset.height > 40_000_000
+    ) {
+      Alert.alert(
+        "图片尺寸不合适",
+        "请选择不超过 4000 万像素、且宽高有效的图片。",
+        [{ text: "知道了" }],
+      );
+      return;
+    }
+
+    artworkSelectionStartedRef.current = true;
+    setPendingArtworkCrop({
+      comparisonOnly,
       height: asset.height,
       mimeType: asset.mimeType ?? null,
-      uploadRequestId: createUploadRequestId(),
       uri: asset.uri,
       width: asset.width,
     });
-    setUploadState("idle");
-    setStatusMessage(null);
-    setQualityFindings([]);
-    setArtworkId(null);
-    setCurrentArtworkSaved(false);
-    if (practice) trackEvent("SECOND_ATTEMPT_STARTED", practice.id);
-    if (!practice) {
-      setCharacterInput("");
-      setGlyphs([]);
-      setCatalogFacets({ calligraphers: [], scriptStyles: [], works: [] });
-      setCatalogFilters({});
-      setSelectedGlyph(null);
-      setGlyphDetail(null);
+    setStatusMessage("请调整单字选框和输出方向。");
+  }
+
+  function cancelArtworkCrop(): void {
+    if (cropProcessing) return;
+    setPendingArtworkCrop(null);
+    setStatusMessage(artwork ? "已取消裁切，原本地草稿仍保留。" : null);
+  }
+
+  async function confirmArtworkCrop(
+    crop: PixelCropRect,
+    rotation: QuarterTurn,
+  ): Promise<void> {
+    const source = pendingArtworkCrop;
+    if (!source || cropProcessing) return;
+
+    setCropProcessing(true);
+    setStatusMessage(
+      source.comparisonOnly ? "正在裁切对照图…" : "正在生成裁切后的本地草稿…",
+    );
+    let temporaryUri: string | null = null;
+    try {
+      const cropped = await renderCroppedArtwork(
+        source.uri,
+        source.mimeType,
+        crop,
+        rotation,
+      );
+      temporaryUri = cropped.uri;
+      if (source.comparisonOnly) {
+        if (!localPreview || !artwork) throw new Error("请先选择本地草稿。");
+        setLocalComparisonUri(cropped.uri);
+        temporaryUri = null;
+        setPendingArtworkCrop(null);
+        resetComparison();
+        setComparisonMode("side");
+        setStatusMessage(null);
+        return;
+      }
+      const savedArtwork = await saveArtworkDraft(artworkDraftStore, {
+        ...(sample && { reference: sample }),
+        fileSize: cropped.fileSize,
+        height: cropped.height,
+        mimeType: cropped.mimeType,
+        uploadRequestId: createUploadRequestId(),
+        uri: cropped.uri,
+        width: cropped.width,
+      });
+
+      setArtwork(savedArtwork);
+      setLocalComparisonUri(null);
+      resetComparison();
+      setComparisonMode("side");
+      uploadCheckpointRef.current = null;
+      uploadOwnerRef.current = null;
+      setRetryStage(null);
+      setCandidateCharacters([]);
+      setPendingArtworkCrop(null);
+      setUploadState("idle");
+      setStatusMessage(null);
+      setQualityFindings([]);
+      setArtworkId(null);
+      setCurrentArtworkSaved(false);
+      if (practice) {
+        setRepeatInput(practice.character);
+        trackEvent("SECOND_ATTEMPT_STARTED", practice.id);
+      }
+      if (!practice) {
+        setCharacterInput("");
+        clearCatalog();
+      }
+    } catch (error: unknown) {
+      setStatusMessage(
+        error instanceof Error
+          ? error.message
+          : "裁切或本地草稿保存失败，请重试。",
+      );
+    } finally {
+      if (temporaryUri) {
+        try {
+          deleteTemporaryCroppedArtwork(temporaryUri);
+        } catch {
+          // The cache file is disposable; draft persistence has already copied it.
+        }
+      }
+      setCropProcessing(false);
     }
+  }
+
+  async function discardLocalArtworkDraft(): Promise<void> {
+    try {
+      await clearArtworkDraft(artworkDraftStore);
+      setLocalComparisonUri(null);
+      uploadCheckpointRef.current = null;
+      uploadOwnerRef.current = null;
+      setRetryStage(null);
+      setArtwork(null);
+      setArtworkId(null);
+      setUploadState("idle");
+      setQualityFindings([]);
+      setCurrentArtworkSaved(false);
+      setStatusMessage("本地草稿已删除。此操作不会删除已上传的作品。");
+    } catch {
+      setStatusMessage("本地草稿删除失败，请稍后重试。");
+    }
+  }
+
+  function confirmDiscardLocalArtworkDraft(): void {
+    Alert.alert(
+      "放弃本地草稿？",
+      "裁切后的本机副本和恢复进度会被删除，且无法恢复。已上传的作品不会从服务器删除。",
+      [
+        { style: "cancel", text: "取消" },
+        {
+          onPress: () => void discardLocalArtworkDraft(),
+          style: "destructive",
+          text: "放弃草稿",
+        },
+      ],
+    );
   }
 
   function resetComparison(): void {
@@ -667,6 +1206,13 @@ export default function App() {
   }
 
   async function getAccessToken(): Promise<string> {
+    return (await getIdentity()).accessToken;
+  }
+
+  async function getIdentity(): Promise<{
+    accessToken: string;
+    owner: string;
+  }> {
     const now = Date.now();
     const storedJson = await SecureStore.getItemAsync(identitySessionKey);
     if (storedJson) {
@@ -679,10 +1225,11 @@ export default function App() {
       if (stored) {
         if (
           stored.accessToken &&
+          stored.owner &&
           stored.refreshToken &&
           stored.accessExpiresAt > now + 60_000
         ) {
-          return stored.accessToken;
+          return { accessToken: stored.accessToken, owner: stored.owner };
         }
         if (stored.refreshToken && stored.refreshExpiresAt > now) {
           try {
@@ -691,7 +1238,10 @@ export default function App() {
               stored.refreshToken,
             );
             await persistIdentitySession(refreshed);
-            return refreshed.accessToken;
+            return {
+              accessToken: refreshed.accessToken,
+              owner: refreshed.user.id,
+            };
           } catch (error: unknown) {
             if (!(error instanceof ApiRequestError) || error.status !== 401) {
               throw error;
@@ -709,7 +1259,7 @@ export default function App() {
         const upgraded = await upgradeAnonymousSession(apiBaseUrl, legacyToken);
         await persistIdentitySession(upgraded);
         await SecureStore.deleteItemAsync(accessTokenKey);
-        return upgraded.accessToken;
+        return { accessToken: upgraded.accessToken, owner: upgraded.user.id };
       } catch (error: unknown) {
         if (!(error instanceof ApiRequestError) || error.status !== 401) {
           throw error;
@@ -721,7 +1271,7 @@ export default function App() {
 
     const session = await createAnonymousSession(apiBaseUrl);
     await persistIdentitySession(session);
-    return session.accessToken;
+    return { accessToken: session.accessToken, owner: session.user.id };
   }
 
   async function persistIdentitySession(
@@ -729,6 +1279,7 @@ export default function App() {
   ): Promise<void> {
     const issuedAt = Date.now();
     const stored: StoredIdentitySession = {
+      owner: session.user.id,
       accessExpiresAt: issuedAt + session.expiresInSeconds * 1_000,
       accessToken: session.accessToken,
       refreshExpiresAt: issuedAt + session.refreshExpiresInSeconds * 1_000,
@@ -752,47 +1303,234 @@ export default function App() {
       .catch(() => undefined);
   }
 
-  function applyPracticeAnalysisResult(
-    advised: PracticeView,
-    completesRepeatLoop: boolean,
-  ): void {
-    setPractice(advised);
-    const latestAttempt = advised.attempts.at(-1);
-    if (latestAttempt?.advice) {
-      trackEvent("ADVICE_VIEWED", advised.id);
-      if (completesRepeatLoop && advised.attempts.length >= 2) {
-        trackEvent("PRACTICE_COMPLETED", advised.id);
-      }
+  const [adviceRetry, setAdviceRetry] = useState(0);
+  type QueryOutcome = "waiting" | "offline" | "changed";
+  const queryKey = useMemo(
+    () => ({ session: practice?.id, retry: adviceRetry }),
+    [practice, adviceRetry],
+  );
+  const [outcome, setOutcome] = useState<{
+    key: typeof queryKey;
+    status: QueryOutcome;
+  } | null>(null);
+  const adviceQuery = outcome?.key === queryKey ? outcome.status : "loading";
+  const adviceToken = useEffectEvent(getAccessToken);
+  const recordAdviceEvent = useEffectEvent(trackEvent);
+  const pendingAdviceEvents = useRef(new Set<string>());
+  useEffect(() => {
+    const latest = practice?.attempts.at(-1);
+    if (!practice || !latest || revokedIds.current.has(latest.artworkId))
       return;
+    if (
+      usableAdvice(latest) &&
+      pendingAdviceEvents.current.delete(latest.artworkId)
+    ) {
+      recordAdviceEvent("ADVICE_VIEWED", practice.id);
+      if (practice.attempts.length >= 2)
+        recordAdviceEvent("PRACTICE_COMPLETED", practice.id);
     }
-    if (latestAttempt?.analysis?.status === "FAILED") {
-      setStatusMessage(
-        "结构分析暂时失败，练习记录已保留；仍可使用手动中心线和叠加对比。",
+    if (!hasPendingAdvice(practice) || !practice.master.imageUrl) return;
+    const controller = new AbortController();
+    let active = true;
+    const setAdviceQuery = (status: QueryOutcome) =>
+      setOutcome({ key: queryKey, status });
+    const timeout = setTimeout(() => {
+      controller.abort();
+      if (active) setAdviceQuery("offline");
+    }, 30000);
+    void adviceToken()
+      .then((token) =>
+        waitForPracticeAdvice(apiBaseUrl, token, practice.id, 20, fetch, {
+          signal: controller.signal,
+          expected: practice,
+        }),
+      )
+      .then((result) => {
+        if (!active || controller.signal.aborted) return;
+        if (result.attempts.some((a) => revokedIds.current.has(a.artworkId))) {
+          setAdviceQuery("changed");
+          return;
+        }
+        if (hasPendingAdvice(result) && !adviceStateChanged(practice, result)) {
+          setAdviceQuery("waiting");
+          return;
+        }
+        setPractice((current) => (current === practice ? result : current));
+        setPracticeHistory((items) =>
+          items.map((item) => (item.id === practice.id ? result : item)),
+        );
+        setHistoricalComparison((items) =>
+          items.flatMap((item) => {
+            if (item.practiceId !== practice.id) return [item];
+            const attempt = result.attempts.find(
+              (a) => a.artworkId === item.artworkId,
+            );
+            return attempt ? [{ ...item, attempt, master: result.master }] : [];
+          }),
+        );
+      })
+      .catch((error: unknown) => {
+        if (active)
+          setAdviceQuery(
+            error instanceof PracticeChangedError ? "changed" : "offline",
+          );
+      })
+      .finally(() => clearTimeout(timeout));
+    return () => {
+      active = false;
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [practice, queryKey]);
+
+  async function changeReference(
+    target?: CatalogGlyph | "refresh",
+  ): Promise<void> {
+    if (
+      !practice ||
+      switchLock.current ||
+      isSearching ||
+      activeUploadRunRef.current ||
+      deletingRef.current
+    )
+      return;
+    switchLock.current = true;
+    setSwitching(true);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20000);
+    const boundedFetch: typeof fetch = (url, init) =>
+      fetch(url, { ...init, signal: controller.signal });
+    setSwitchMessage(
+      target === "refresh"
+        ? "正在请求重新分析…"
+        : target
+          ? "正在切换范字…"
+          : "正在查找同字范字…",
+    );
+    try {
+      if (!target) {
+        const catalog = await fetchCatalog(
+          apiBaseUrl,
+          practice.character,
+          {},
+          boundedFetch,
+        );
+        const choices =
+          catalog.canonicalCharacter === practice.character
+            ? catalog.glyphs.filter(
+                (g) => g.image && g.id !== practice.master.glyphId,
+              )
+            : [];
+        setAlternatives(choices);
+        setSwitchMessage(
+          choices.length
+            ? "选择新范字后，本条记录中的所有练习都会重新分析，原结构提示将被替换。"
+            : "暂时没有其他可用的同字范字。",
+        );
+        return;
+      }
+      const result =
+        target === "refresh"
+          ? await refreshPracticeAnalysis(
+              apiBaseUrl,
+              await getAccessToken(),
+              practice,
+              boundedFetch,
+            )
+          : await switchPracticeGlyph(
+              apiBaseUrl,
+              await getAccessToken(),
+              practice,
+              target.id,
+              boundedFetch,
+            );
+      const updated = visiblePractice(result);
+      setPractice(updated);
+      setPracticeHistory((items) =>
+        items.map((item) => (item.id === practice.id ? updated : item)),
       );
+      setHistoricalComparison((items) =>
+        items.filter((item) => item.practiceId !== practice.id),
+      );
+      if (target === "refresh") {
+        setAlternatives(null);
+        setStatusMessage(
+          "已请求按当前范字重新分析。练习记录和分享链接保持不变。",
+        );
+        return;
+      }
+      clearCatalog();
+      if (updated.master.imageUrl) selectGlyph(target);
+      resetComparison();
+      setPendingFavorite(null);
+      setAlternatives(null);
+      setActiveShareId(null);
+      setStatusMessage(
+        "已切换范字，旧分享链接已撤销。结构提示将按新范字重新生成。",
+      );
+    } catch {
+      setAlternatives([]);
+      setSwitchMessage(
+        target === "refresh"
+          ? "无法确认重新分析结果，请关闭后重新打开练习历史核对。"
+          : target
+            ? "无法确认切换结果，请关闭后重新打开练习历史核对。"
+            : "暂时无法读取范字，请关闭后重试。",
+      );
+      if (target && target !== "refresh") {
+        clearCatalog();
+        setPractice(null);
+        setPracticeHistory([]);
+        setHistoricalComparison([]);
+        setHistoryVisible(false);
+      }
+    } finally {
+      clearTimeout(timeout);
+      switchLock.current = false;
+      setSwitching(false);
     }
   }
 
   async function submitArtwork(): Promise<void> {
     if (
       !artwork ||
-      ["uploading", "cancelling", "analyzing", "passed"].includes(
-        uploadState,
-      ) ||
+      activeUploadRunRef.current ||
+      [
+        "uploading",
+        "cancelling",
+        "analyzing",
+        "passed",
+        "retake",
+        "fallback",
+      ].includes(uploadState) ||
       uploadCleanupPending
     ) {
       return;
     }
     const run: ActiveUploadRun = {
+      artwork,
       cancelPromise: null,
       cancelRequested: false,
       cleanupFailed: false,
       controller: new AbortController(),
+      renewPromise: null,
       uploadId: null,
     };
     activeUploadRunRef.current = run;
-    setUploadState("uploading");
-    setStatusMessage("正在准备安全上传…");
+    const checkpoint =
+      uploadCheckpointRef.current?.requestId === artwork.uploadRequestId
+        ? uploadCheckpointRef.current
+        : null;
+    setUploadState(checkpoint ? "analyzing" : "uploading");
+    setStatusMessage(
+      checkpoint
+        ? checkpoint.stage === "analysis"
+          ? "正在重新查询质检结果…"
+          : "正在核验上传结果…"
+        : "正在准备安全上传…",
+    );
 
+    let draftStateWarning = "";
     try {
       if (!apiBaseUrl) {
         throw new Error(
@@ -800,89 +1538,168 @@ export default function App() {
         );
       }
 
-      const localFileResponse = await fetch(artwork.uri, {
-        signal: run.controller.signal,
-      });
-      if (!localFileResponse.ok) {
-        throw new Error("无法读取所选图片，请重新选择。");
-      }
-      const fileBody = await localFileResponse.blob();
-      const mimeType = artwork.mimeType ?? fileBody.type;
-      if (!isArtworkMimeType(mimeType)) {
-        throw new Error("仅支持 JPEG、PNG 或 WebP 图片。");
-      }
-
-      const accessToken = await getAccessToken();
-      const upload = await createArtworkUpload(apiBaseUrl, accessToken, {
-        clientRequestId: artwork.uploadRequestId,
-        height: artwork.height,
-        mimeType,
-        sizeBytes: artwork.fileSize ?? fileBody.size,
-        width: artwork.width,
-      });
-      run.uploadId = upload.uploadId;
-      if (run.cancelRequested) {
-        await cancelServerUpload(run, accessToken);
-        setUploadState("idle");
-        setStatusMessage("上传已取消，所选图片仍保留在本机，可重新提交。");
+      const { accessToken, owner } = await getIdentity();
+      if (run.cancelRequested) throw new Error("上传已取消");
+      if (checkpoint && owner !== uploadOwnerRef.current) {
+        setUploadState("retake");
+        setStatusMessage(
+          "原学习会话已失效，无法继续上次上传。请重新选择图片。",
+        );
         return;
       }
-
-      setStatusMessage("正在上传原始作品…");
-      const uploadResponse = await fetch(upload.uploadUrl, {
-        body: fileBody,
-        headers: upload.requiredHeaders,
-        method: "PUT",
+      const analysis = await resumeSubmission({
+        baseUrl: apiBaseUrl,
+        token: accessToken,
         signal: run.controller.signal,
-      });
-      if (!uploadResponse.ok) {
-        throw new Error(`图片上传失败（${uploadResponse.status}）。`);
-      }
+        requestId: artwork.uploadRequestId,
+        checkpoint,
+        practiceId: practice?.id,
+        expectedGlyphId: practice?.master.glyphId,
+        restorePractice: (original) => {
+          setPractice(visiblePractice(original));
+          setRepeatInput(original.character);
+          setCharacterInput(original.character);
+          clearCatalog();
+        },
+        save: async (next) => {
+          uploadCheckpointRef.current = next;
+          uploadOwnerRef.current = next ? owner : null;
+          setRetryStage(next?.stage ?? null);
+          if (next) {
+            run.uploadId = null;
+            setUploadState("analyzing");
+          }
+          try {
+            if (next)
+              await savePendingUpload(artworkDraftStore, artwork, {
+                ...next,
+                owner,
+                baseUrl: apiBaseUrl,
+              });
+            else await updateArtworkDraft(artworkDraftStore, artwork);
+          } catch {
+            draftStateWarning = " 本机未能保存进度，请勿退出应用。";
+          }
+        },
+        transfer: async () => {
+          await verifyDraftContent(artworkDraftStore, artwork);
+          const localFileResponse = await fetch(artwork.uri, {
+            signal: run.controller.signal,
+          });
+          if (!localFileResponse.ok) {
+            throw new Error("无法读取所选图片，请重新选择。");
+          }
+          const fileBody = await localFileResponse.blob();
+          if (fileBody.size !== artwork.fileSize) {
+            throw new Error("本地草稿大小已变化，请重新选择作品。");
+          }
+          const mimeType = artwork.mimeType ?? fileBody.type;
+          if (!isArtworkMimeType(mimeType)) {
+            throw new Error("仅支持 JPEG、PNG 或 WebP 图片。");
+          }
 
-      setStatusMessage("正在核验上传结果…");
-      const completed = await completeArtworkUpload(
-        apiBaseUrl,
-        accessToken,
-        upload.uploadId,
-        fetch,
-        run.controller.signal,
-      );
-      run.uploadId = null;
-      trackEvent("ARTWORK_UPLOAD_COMPLETED");
-      setUploadState("analyzing");
-      setStatusMessage("作品已安全上传，正在检查清晰度和裁切…");
-      const analysis = await waitForArtworkAnalysis(
-        apiBaseUrl,
-        accessToken,
-        completed.artworkId,
-        { signal: run.controller.signal },
-      );
+          const upload = await createArtworkUpload(apiBaseUrl, accessToken, {
+            clientRequestId: artwork.uploadRequestId,
+            height: artwork.height,
+            mimeType,
+            sizeBytes: artwork.fileSize,
+            width: artwork.width,
+          });
+          run.uploadId = upload.uploadId;
+          if (run.cancelRequested) {
+            throw new Error("上传已取消");
+          }
+
+          setStatusMessage("正在上传原始作品…");
+          const uploadResponse = await fetch(upload.uploadUrl, {
+            body: fileBody,
+            headers: upload.requiredHeaders,
+            method: "PUT",
+            signal: run.controller.signal,
+          });
+          if (!uploadResponse.ok) {
+            throw new Error(`图片上传失败（${uploadResponse.status}）。`);
+          }
+          if (run.cancelRequested) throw new Error("上传已取消");
+          setStatusMessage("正在核验上传结果…");
+          return upload.uploadId;
+        },
+        onConfirmed: async (id) => {
+          setArtworkId(id);
+          trackEvent("ARTWORK_UPLOAD_COMPLETED");
+          setStatusMessage("作品已安全上传，正在检查清晰度和裁切…");
+        },
+      });
       if (run.cancelRequested) return;
       const quality = analysis.analysis;
-      setArtworkId(completed.artworkId);
+      if (
+        quality?.status === "PASSED" ||
+        quality?.status === "NEEDS_RETAKE" ||
+        quality?.status === "FAILED"
+      ) {
+        try {
+          await markArtworkDraftSubmitted(artworkDraftStore, artwork);
+          draftStateWarning = "";
+        } catch {
+          draftStateWarning = " 本机进度未能清除，重启后可能再次出现。";
+        }
+      }
       setQualityFindings(quality?.findings ?? []);
+      setCandidateCharacters(candidateCharactersFor(quality));
       if (quality?.status === "PASSED") {
         setUploadState("passed");
-        setStatusMessage("图片质量通过。接下来确认你写的是哪个字。");
+        setStatusMessage(
+          `图片质量通过。接下来确认你写的是哪个字。${draftStateWarning}`,
+        );
       } else if (quality?.status === "NEEDS_RETAKE") {
         setUploadState("retake");
-        setStatusMessage("这张图片会影响分析准确性，请按下面提示重新拍摄。");
+        setStatusMessage(
+          `这张图片会影响分析准确性，请按下面提示重新拍摄。${draftStateWarning}`,
+        );
       } else if (quality?.status === "FAILED") {
         setUploadState("fallback");
         setStatusMessage(
-          "图片质检服务暂时不可用。本次不会生成质检结论，你仍可手动确认汉字并查看名家写法。",
+          `图片质检服务暂时不可用。本次不会生成质检结论，你仍可手动确认汉字并查看名家写法。${draftStateWarning}`,
         );
       } else {
         setUploadState("error");
-        setStatusMessage("图片分析暂时未完成，你可以稍后在练习记录中查看。");
+        setStatusMessage(
+          `作品已上传，质检还未完成。稍后可在本页重新查询，无需再传图片。${draftStateWarning}`,
+        );
       }
     } catch (error: unknown) {
+      const saved = uploadCheckpointRef.current;
+      if (saved?.requestId === artwork.uploadRequestId) {
+        if (
+          error instanceof ApiRequestError &&
+          error.status >= 400 &&
+          error.status < 500 &&
+          ![401, 408, 429].includes(error.status)
+        ) {
+          setUploadState("retake");
+          setStatusMessage(error.message + " 请重新拍摄或选择图片。");
+          return;
+        }
+        setUploadState("error");
+        setStatusMessage(
+          (saved.stage === "analysis"
+            ? "作品已上传，暂时无法读取质检结果。恢复网络后请重新查询。"
+            : "图片已传输，暂未确认服务器是否收到。恢复网络后请重试确认。") +
+            draftStateWarning,
+        );
+        return;
+      }
       if (run.cancelRequested || isAbortError(error)) {
         try {
           const accessToken = await getAccessToken();
           await cancelServerUpload(run, accessToken);
+          const retained = await renewDraftAfterCancelledUpload(run);
           setUploadState("idle");
-          setStatusMessage("上传已取消，服务器待上传记录和私有对象已清理。");
+          setStatusMessage(
+            retained
+              ? "上传已取消，服务器待上传记录和私有对象已清理；本地草稿可重新提交。"
+              : "服务器上传已取消，但本地草稿无法安全更新，已从当前页面移除。",
+          );
         } catch (cleanupError: unknown) {
           run.cleanupFailed = true;
           setUploadCleanupPending(true);
@@ -924,11 +1741,6 @@ export default function App() {
         run.uploadId = null;
         run.cleanupFailed = false;
         setUploadCleanupPending(false);
-        setArtwork((current) =>
-          current
-            ? { ...current, uploadRequestId: createUploadRequestId() }
-            : current,
-        );
       })
       .catch((error: unknown) => {
         run.cancelPromise = null;
@@ -937,9 +1749,40 @@ export default function App() {
     return run.cancelPromise;
   }
 
+  async function renewDraftAfterCancelledUpload(
+    run: ActiveUploadRun,
+  ): Promise<boolean> {
+    run.renewPromise ??= (async () => {
+      const renewed = {
+        ...run.artwork,
+        uploadRequestId: createUploadRequestId(),
+      };
+      try {
+        await updateArtworkDraft(artworkDraftStore, renewed);
+        run.artwork = renewed;
+        setArtwork((current) =>
+          current?.uri === renewed.uri ? renewed : current,
+        );
+        return true;
+      } catch {
+        await clearArtworkDraft(artworkDraftStore).catch(() => undefined);
+        setArtwork((current) =>
+          current?.uri === renewed.uri ? null : current,
+        );
+        return false;
+      }
+    })();
+    return run.renewPromise;
+  }
+
   async function cancelArtworkSubmission(): Promise<void> {
     const run = activeUploadRunRef.current;
-    if (!run || (uploadState !== "uploading" && !uploadCleanupPending)) return;
+    if (
+      !run ||
+      uploadCheckpointRef.current?.requestId === run.artwork.uploadRequestId ||
+      (uploadState !== "uploading" && !uploadCleanupPending)
+    )
+      return;
     run.cancelRequested = true;
     run.controller.abort();
     setUploadState("cancelling");
@@ -948,10 +1791,15 @@ export default function App() {
     try {
       const accessToken = await getAccessToken();
       await cancelServerUpload(run, accessToken);
+      const retained = await renewDraftAfterCancelledUpload(run);
       if (activeUploadRunRef.current === run) {
         activeUploadRunRef.current = null;
         setUploadState("idle");
-        setStatusMessage("上传已取消，所选图片仍保留在本机，可重新提交。");
+        setStatusMessage(
+          retained
+            ? "上传已取消，所选图片仍保留在本机，可重新提交。"
+            : "上传已取消，但本地草稿无法安全更新，已从当前页面移除。",
+        );
       }
     } catch (error: unknown) {
       run.cleanupFailed = true;
@@ -963,20 +1811,48 @@ export default function App() {
     }
   }
 
-  async function confirmAndSearch(): Promise<void> {
-    if (!artworkId || isSearching) {
+  async function confirmAndSearch(
+    selected = practice ? repeatInput : characterInput,
+  ): Promise<void> {
+    if (
+      !artworkId ||
+      isSearching ||
+      deletingRef.current ||
+      switchLock.current ||
+      (practice && uploadState !== "passed")
+    ) {
       return;
     }
     setIsSearching(true);
-    setStatusMessage("正在检索已审核的名家同字范字…");
+    setStatusMessage(
+      practice ? "正在核对再练作品…" : "正在检索已审核的名家同字范字…",
+    );
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20000);
+    const boundedFetch: typeof fetch = (url, init) =>
+      fetch(url, { ...init, signal: controller.signal });
     try {
-      const accessToken = await getAccessToken();
+      const { accessToken, owner } = await getIdentity();
+      const checkpoint = uploadCheckpointRef.current;
+      if (
+        !checkpoint ||
+        checkpoint.stage !== "analysis" ||
+        checkpoint.id !== artworkId ||
+        checkpoint.practiceId !== practice?.id ||
+        checkpoint.expectedGlyphId !== practice?.master.glyphId ||
+        owner !== uploadOwnerRef.current
+      ) {
+        setStatusMessage("当前账号或练习已变化，请重新选择作品。");
+        return;
+      }
       if (practice) {
-        await confirmArtworkCharacter(
+        await confirmRepeatCharacter(
           apiBaseUrl,
           accessToken,
           artworkId,
+          selected,
           practice.character,
+          boundedFetch,
         );
         trackEvent("CHARACTER_CONFIRMED");
         const updated = await addPracticeAttempt(
@@ -984,32 +1860,40 @@ export default function App() {
           accessToken,
           practice.id,
           artworkId,
+          practice.master.glyphId,
+          boundedFetch,
         );
-        setPractice(updated);
-        void waitForPracticeAdvice(apiBaseUrl, accessToken, updated.id)
-          .then((advised) => applyPracticeAnalysisResult(advised, true))
-          .catch(() => undefined);
+        pendingAdviceEvents.current.add(artworkId);
+        setPractice(visiblePractice(updated));
         setCurrentArtworkSaved(true);
         setStatusMessage(
-          `第 ${updated.attempts.length} 次练习已保存，可以查看前后变化。`,
+          `第 ${updated.attempts.length} 次练习已保存。旧分享链接已撤销，如需分享请重新创建。`,
         );
+        setActiveShareId(null);
         return;
       }
+      clearCatalog();
       const character = await confirmArtworkCharacter(
         apiBaseUrl,
         accessToken,
         artworkId,
-        characterInput,
+        selected,
+        boundedFetch,
       );
       trackEvent("CHARACTER_CONFIRMED");
-      const catalog = await fetchCatalog(apiBaseUrl, character);
+      const catalog = await fetchCatalog(
+        apiBaseUrl,
+        character,
+        {},
+        boundedFetch,
+      );
       trackEvent("CATALOG_RESULTS_VIEWED");
       setCharacterInput(character);
+      setCatalogCharacter(catalog.canonicalCharacter);
       setGlyphs(catalog.glyphs);
       setCatalogFacets(catalog.facets);
       setCatalogFilters(catalog.filters);
-      setSelectedGlyph(null);
-      setGlyphDetail(null);
+      selectGlyph(null);
       setStatusMessage(
         catalog.glyphs.length > 0
           ? `找到 ${catalog.glyphs.length} 个来源可靠的范字。`
@@ -1017,72 +1901,130 @@ export default function App() {
       );
     } catch (error: unknown) {
       setStatusMessage(
-        error instanceof Error ? error.message : "检索失败，请稍后重试。",
+        controller.signal.aborted
+          ? practice
+            ? "请求超时，保存结果尚未确认。请用同一作品重试或核对练习历史。"
+            : "查字超时，请稍后重试。"
+          : error instanceof Error
+            ? error.message
+            : "检索失败，请稍后重试。",
       );
     } finally {
+      clearTimeout(timeout);
       setIsSearching(false);
     }
   }
 
   async function applyCatalogFilters(next: CatalogFilters): Promise<void> {
     if (isSearching || !characterInput) return;
-    setIsSearching(true);
-    try {
-      const catalog = await fetchCatalog(apiBaseUrl, characterInput, next);
-      setGlyphs(catalog.glyphs);
-      setCatalogFacets(catalog.facets);
-      setCatalogFilters(catalog.filters);
-      setSelectedGlyph(null);
-      setGlyphDetail(null);
-      setStatusMessage(
-        catalog.glyphs.length > 0
-          ? `筛选后有 ${catalog.glyphs.length} 个可靠范字。`
-          : "当前筛选下没有经过审核的同字范字。",
-      );
-    } catch (error: unknown) {
-      setStatusMessage(
-        error instanceof Error ? error.message : "筛选失败，请稍后重试。",
-      );
-    } finally {
-      setIsSearching(false);
-    }
+    setFiltering(true);
+    await filterRequest.run(
+      (signal) =>
+        fetchCatalog(apiBaseUrl, characterInput, next, (url, init) =>
+          fetch(url, { ...init, signal }),
+        ),
+      (catalog) => {
+        if (catalog.canonicalCharacter !== catalogCharacter) {
+          clearCatalog();
+          setStatusMessage("范字目录已更新，请重新确认所写汉字。");
+          return;
+        }
+        setGlyphs(catalog.glyphs);
+        setCatalogFacets(catalog.facets);
+        setCatalogFilters(catalog.filters);
+        selectGlyph(null);
+        setStatusMessage(
+          catalog.glyphs.length > 0
+            ? `筛选后有 ${catalog.glyphs.length} 个可靠范字。`
+            : "当前筛选下没有经过审核的同字范字。",
+        );
+      },
+      (error) => {
+        setStatusMessage(
+          error instanceof Error ? error.message : "筛选失败，请稍后重试。",
+        );
+      },
+      () => setFiltering(false),
+    );
   }
 
   async function showGlyphDetail(): Promise<void> {
     if (!selectedGlyph || detailLoading) return;
+    setGlyphDetail(null);
     setDetailLoading(true);
-    try {
-      setGlyphDetail(await fetchGlyphDetail(apiBaseUrl, selectedGlyph.id));
-    } catch (error: unknown) {
-      setStatusMessage(
-        error instanceof Error ? error.message : "范字详情加载失败。",
-      );
-    } finally {
-      setDetailLoading(false);
-    }
+    await detailRequest.run(
+      (signal) =>
+        fetchGlyphDetail(apiBaseUrl, selectedGlyph.id, (url, init) =>
+          fetch(url, { ...init, signal }),
+        ),
+      (detail) => {
+        if (
+          detail.id !== selectedGlyph.id ||
+          detail.edition.id !== selectedGlyph.edition.id ||
+          detail.work.id !== selectedGlyph.work.id ||
+          detail.authenticityGrade !== selectedGlyph.authenticityGrade
+        )
+          throw new Error("范字版本已变化，请重新查字。");
+        setGlyphDetail(detail);
+      },
+      (error) => {
+        setStatusMessage(
+          error instanceof Error ? error.message : "范字详情加载失败。",
+        );
+      },
+      () => setDetailLoading(false),
+    );
   }
 
   async function savePractice(): Promise<void> {
-    if (!artworkId || !selectedGlyph || isSearching) return;
+    if (
+      !artworkId ||
+      !selectedGlyph ||
+      isSearching ||
+      practice ||
+      uploadState !== "passed"
+    )
+      return;
     setIsSearching(true);
     try {
-      const accessToken = await getAccessToken();
+      const { accessToken, owner } = await getIdentity();
+      const checkpoint = uploadCheckpointRef.current;
+      if (
+        !checkpoint ||
+        checkpoint.stage !== "analysis" ||
+        checkpoint.id !== artworkId ||
+        checkpoint.practiceId ||
+        owner !== uploadOwnerRef.current
+      ) {
+        setStatusMessage("当前账号或练习已变化，请重新选择作品。");
+        return;
+      }
       const saved = await createPractice(
         apiBaseUrl,
         accessToken,
         artworkId,
         selectedGlyph.id,
       );
-      await favoriteGlyph(apiBaseUrl, accessToken, selectedGlyph.id);
-      setPractice(saved);
-      trackEvent("PRACTICE_CREATED", saved.id);
-      void waitForPracticeAdvice(apiBaseUrl, accessToken, saved.id)
-        .then((advised) => applyPracticeAnalysisResult(advised, false))
-        .catch(() => undefined);
+      pendingAdviceEvents.current.add(artworkId);
+      setPractice(visiblePractice(saved));
       setCurrentArtworkSaved(true);
-      setStatusMessage(
-        "练习记录已保存，范字也已收藏。你可以再写一次或主动分享。",
-      );
+      setPendingFavorite(null);
+      trackEvent("PRACTICE_CREATED", saved.id);
+      try {
+        await favoriteGlyph(apiBaseUrl, accessToken, selectedGlyph.id);
+        setStatusMessage(
+          "练习记录已保存，范字也已收藏。你可以再写一次或主动分享。",
+        );
+      } catch {
+        setPendingFavorite({
+          practiceId: saved.id,
+          owner,
+          glyphId: selectedGlyph.id,
+        });
+        setStatusMessage(
+          "练习记录已保存，范字收藏尚未确认。可在练习记录中单独重试收藏。",
+        );
+      }
     } catch (error: unknown) {
       setStatusMessage(error instanceof Error ? error.message : "保存失败。");
     } finally {
@@ -1090,15 +2032,49 @@ export default function App() {
     }
   }
 
+  async function retryFavorite(): Promise<void> {
+    if (
+      !pendingFavorite ||
+      favoritesLoading ||
+      practice?.id !== pendingFavorite.practiceId ||
+      practice.master.glyphId !== pendingFavorite.glyphId
+    )
+      return;
+    setFavoritesLoading(true);
+    try {
+      const { accessToken, owner } = await getIdentity();
+      if (owner !== pendingFavorite.owner) {
+        setStatusMessage("当前账号已变化，无法继续上次收藏。");
+        return;
+      }
+      await favoriteGlyph(apiBaseUrl, accessToken, pendingFavorite.glyphId);
+      setPendingFavorite((current) =>
+        current === pendingFavorite ? null : current,
+      );
+      setStatusMessage("范字已收藏。");
+    } catch {
+      setStatusMessage("收藏尚未确认，稍后可重试。练习记录已保存。");
+    } finally {
+      setFavoritesLoading(false);
+    }
+  }
+
   async function sharePractice(): Promise<void> {
-    if (!practice) return;
+    if (!practice?.attempts.length || deletingRef.current) return;
     try {
       const accessToken = await getAccessToken();
       const share = await createPracticeShare(
         apiBaseUrl,
         accessToken,
-        practice.id,
+        practice,
       );
+      if (
+        deletingRef.current ||
+        practice.attempts.some((a) => revokedIds.current.has(a.artworkId))
+      ) {
+        await revokePracticeShare(apiBaseUrl, accessToken, share.id);
+        return;
+      }
       setActiveShareId(share.id);
       await Share.share({
         message: `看看我的“${practice.character}”字练习：${share.url}`,
@@ -1122,59 +2098,18 @@ export default function App() {
     }
   }
 
-  async function sendAdviceFeedback(accurate: boolean): Promise<void> {
-    if (!practice || feedbackSent) return;
-    try {
-      const accessToken = await getAccessToken();
-      await submitAdviceFeedback(
-        apiBaseUrl,
-        accessToken,
-        practice.id,
-        accurate,
-      );
-      setFeedbackSent(true);
-      setStatusMessage("谢谢，你的反馈会进入结构提示评测集。");
-    } catch (error: unknown) {
-      setStatusMessage(
-        error instanceof Error ? error.message : "反馈提交失败。",
-      );
+  async function sendAdviceFeedback(rating: AdviceRating): Promise<void> {
+    const analysis = latestAttempt?.analysis;
+    if (!analysis?.id || analysis.status !== "READY") {
+      throw new Error("请刷新练习记录后再反馈。");
     }
-  }
-
-  async function sendIssueFeedback(
-    kind: "CONTENT_ERROR" | "RECOGNITION_ERROR",
-  ): Promise<void> {
-    const message = feedbackMessage.trim();
-    const referenceId =
-      kind === "CONTENT_ERROR" ? selectedGlyph?.id : artworkId;
-    if (!message) {
-      setStatusMessage("请先说明具体问题，便于后台复核。");
-      return;
-    }
-    if (!referenceId) {
-      setStatusMessage(
-        kind === "CONTENT_ERROR"
-          ? "请先选择需要反馈的范字。"
-          : "请先完成一次图片上传和识别。",
-      );
-      return;
-    }
-    try {
-      const accessToken = await getAccessToken();
-      await submitFeedback(apiBaseUrl, accessToken, {
-        kind,
-        message,
-        referenceId,
-        referenceType: kind === "CONTENT_ERROR" ? "Glyph" : "Artwork",
-      });
-      setFeedbackMessage("");
-      setFeedbackVisible(false);
-      setStatusMessage("反馈已进入工单，可在“反馈处理进度”中查看状态。");
-    } catch (error: unknown) {
-      setStatusMessage(
-        error instanceof Error ? error.message : "问题反馈提交失败。",
-      );
-    }
+    await submitAdviceFeedback(
+      apiBaseUrl,
+      await getAccessToken(),
+      analysis.id,
+      rating,
+    );
+    setFeedbackVisible(false);
   }
 
   function confirmDeleteLatestArtwork(): void {
@@ -1194,94 +2129,263 @@ export default function App() {
     );
   }
 
-  async function removeArtwork(artworkToDelete: string): Promise<void> {
-    if (!practice) return;
+  async function removeArtwork(id: string): Promise<void> {
+    if (deletingRef.current) return;
+    deletingRef.current = true;
+    setCleanup({ id, busy: true, message: "正在核对原图清理状态…" });
     try {
-      const accessToken = await getAccessToken();
-      let deletion = await deleteArtwork(
-        apiBaseUrl,
-        accessToken,
-        artworkToDelete,
-      );
-      setPractice({
-        ...practice,
-        attempts: practice.attempts.filter(
-          (attempt) => attempt.artworkId !== artworkToDelete,
-        ),
-      });
-      setActiveShareId(null);
-      if (deletion.status === "FAILED") {
-        deletion = await deleteArtwork(
-          apiBaseUrl,
-          accessToken,
-          artworkToDelete,
-        );
-      }
-      setStatusMessage(
-        deletion.status === "DELETED"
-          ? "原图已完成物理清理，相关分享保持失效。"
-          : deletion.status === "FAILED"
-            ? "原图仍不可访问，但清理任务暂时无法排队；请稍后重试。"
-            : "原图访问和相关分享已撤销，正在后台安全清理。",
-      );
-      if (deletion.status === "DELETION_PENDING") {
-        void waitForArtworkDeletion(
-          apiBaseUrl,
-          accessToken,
-          deletion.deletionId,
-        )
-          .then(async (result) => {
-            if (result.status === "DELETED") {
-              setStatusMessage("原图已完成物理清理，相关分享保持失效。");
-              return;
-            }
-            if (result.status === "FAILED") {
-              const retried = await deleteArtwork(
-                apiBaseUrl,
-                accessToken,
-                artworkToDelete,
-              );
-              setStatusMessage(
-                retried.status === "DELETION_PENDING"
-                  ? "原图仍不可访问，物理清理已自动重新排队。"
-                  : "原图已完成物理清理，相关分享保持失效。",
-              );
-            }
-          })
-          .catch(() =>
-            setStatusMessage(
-              "原图仍不可访问；后台清理状态暂时无法读取，稍后会继续处理。",
-            ),
+      const token = await getAccessToken();
+      const status = await cleanArtwork({
+        baseUrl: apiBaseUrl,
+        token,
+        artworkId: id,
+        onRevoked: () => {
+          if (revokedIds.current.has(id)) return;
+          revokedIds.current.add(id);
+          pendingAdviceEvents.current.delete(id);
+          setPractice((current) =>
+            current ? withoutArtwork(current, id) : null,
           );
+          setPracticeHistory((current) =>
+            current.map((item) => withoutArtwork(item, id)),
+          );
+          setHistoricalComparison((current) =>
+            current.filter((item) => item.artworkId !== id),
+          );
+          setActiveShareId(null);
+          const checkpoint = uploadCheckpointRef.current;
+          if (checkpoint?.stage === "analysis" && checkpoint.id === id) {
+            uploadCheckpointRef.current = null;
+            uploadOwnerRef.current = null;
+            setRetryStage(null);
+            setArtwork(null);
+            setArtworkId(null);
+            setUploadState("idle");
+            setCandidateCharacters([]);
+            setQualityFindings([]);
+            setCurrentArtworkSaved(false);
+            void clearArtworkDraft(artworkDraftStore).catch(() =>
+              Alert.alert("本地副本清理失败", "请检查本机存储后重启应用。"),
+            );
+          }
+          setCleanup({
+            id,
+            busy: true,
+            message: "原图访问和相关分享已撤销，正在核对后台清理进度。",
+          });
+        },
+      });
+      if (status === "DELETED") {
+        setCleanup(null);
+        setStatusMessage("服务器原图已完成物理清理，相关分享保持失效。");
+      } else {
+        setCleanup({
+          id,
+          busy: false,
+          message:
+            status === "FAILED"
+              ? "原图访问已撤销，后台清理失败。"
+              : "原图访问已撤销，后台清理尚未完成。",
+        });
       }
-    } catch (error: unknown) {
-      setStatusMessage(error instanceof Error ? error.message : "删除失败。");
+    } catch {
+      setCleanup({
+        id,
+        busy: false,
+        message: revokedIds.current.has(id)
+          ? "原图访问已撤销，暂时无法核对物理清理状态。"
+          : "暂时无法确认删除请求是否成功。",
+      });
+    } finally {
+      deletingRef.current = false;
     }
   }
 
-  const latestAdvice = practice?.attempts.at(-1)?.advice ?? null;
-  const latestAdviceLowConfidence = latestAdvice?.status === "LOW_CONFIDENCE";
-  const latestStructureAdvice =
-    latestAdvice &&
-    !latestAdviceLowConfidence &&
-    isStructureMetrics(latestAdvice.user) &&
-    isStructureMetrics(latestAdvice.master)
-      ? latestAdvice
+  const selectionLocked =
+    isSearching ||
+    switching ||
+    uploadCleanupPending ||
+    ["uploading", "cancelling", "analyzing"].includes(uploadState);
+  const latestAttempt = practice?.attempts.at(-1);
+  const latestAdviceLowConfidence =
+    latestAttempt?.advice?.status === "LOW_CONFIDENCE";
+  const latestStructureAdvice = usableAdvice(latestAttempt);
+  const guideAdvice =
+    artworkId &&
+    latestAttempt?.artworkId === artworkId &&
+    selectedGlyph?.id === practice?.master.glyphId
+      ? latestStructureAdvice
       : null;
+  const repeat = practice?.master.imageUrl
+    ? repeatReview(practice.attempts)
+    : null;
+  const historyReview = historicalReview(historicalComparison);
+  const targets = issueTargets(uploadState, artworkId, selectedGlyph?.id);
+  const referenceUri = localPreview
+    ? (localComparisonUri ?? undefined)
+    : selectedGlyph?.image?.url;
+  const draftReference = artwork?.reference ?? sample;
+  const studyReference =
+    !referenceUri && !practice && !selectedGlyph ? draftReference : undefined;
+  const referenceLabel = studyReference
+    ? "示范字"
+    : localPreview
+      ? "对照图"
+      : "范字";
+  const inkModel =
+    studyReference && baselines[studyReference.face]?.[studyReference.char];
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="dark" />
-      <ScrollView contentContainerStyle={styles.container}>
+      <Modal
+        visible={switching || alternatives !== null}
+        animationType="slide"
+        onRequestClose={() => {
+          if (!switchLock.current) setAlternatives(null);
+        }}
+      >
+        <SafeAreaView style={styles.safeArea}>
+          <ScrollView contentContainerStyle={styles.container}>
+            <Text style={styles.sectionTitle}>切换参照范字</Text>
+            <Text accessibilityLiveRegion="polite" style={styles.helperText}>
+              {switchMessage}
+            </Text>
+            {!switching &&
+              alternatives?.map((glyph) => (
+                <Pressable
+                  key={glyph.id}
+                  accessibilityRole="button"
+                  style={styles.glyphCard}
+                  onPress={() =>
+                    Alert.alert(
+                      "切换并重新分析？",
+                      `改用${glyph.calligrapher.name}《${glyph.work.title}》后，现有结构提示将被替换。练习原图和顺序不变。`,
+                      [
+                        { text: "取消", style: "cancel" },
+                        {
+                          text: "确认切换",
+                          onPress: () => void changeReference(glyph),
+                        },
+                      ],
+                    )
+                  }
+                >
+                  {glyph.image ? (
+                    <Image
+                      source={{ uri: glyph.image.url }}
+                      resizeMode="contain"
+                      style={styles.glyphThumbnail}
+                    />
+                  ) : null}
+                  <View style={styles.glyphMeta}>
+                    <Text style={styles.glyphTitle}>
+                      {glyph.calligrapher.name}《{glyph.work.title}》
+                    </Text>
+                    <Text style={styles.helperText}>
+                      {glyph.edition.name} ·{" "}
+                      {authenticityLabels[glyph.authenticityGrade]}
+                    </Text>
+                    <Text style={styles.sourceText}>
+                      {[
+                        glyph.rights.sourceName,
+                        glyph.rights.attributionText,
+                        glyph.rights.licenseName,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </Text>
+                  </View>
+                </Pressable>
+              ))}
+            {!switching ? (
+              <Pressable
+                accessibilityRole="button"
+                style={styles.secondaryButton}
+                onPress={() => setAlternatives(null)}
+              >
+                <Text style={styles.secondaryButtonText}>关闭</Text>
+              </Pressable>
+            ) : null}
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
+      <Modal
+        animationType="slide"
+        onRequestClose={cancelArtworkCrop}
+        presentationStyle="pageSheet"
+        visible={pendingArtworkCrop !== null}
+      >
+        <SafeAreaView style={styles.cropModal}>
+          {pendingArtworkCrop ? (
+            <ArtworkCropEditor
+              busy={cropProcessing}
+              destination={
+                pendingArtworkCrop.comparisonOnly
+                  ? "comparison"
+                  : localPreview && artwork
+                    ? "replacement"
+                    : "draft"
+              }
+              onCancel={cancelArtworkCrop}
+              onConfirm={confirmArtworkCrop}
+              source={pendingArtworkCrop}
+            />
+          ) : null}
+        </SafeAreaView>
+      </Modal>
+      {localPreview && artwork && choosingReference && (
+        <DraftReference
+          uri={artwork.uri}
+          current={draftReference}
+          close={() => setChoosingReference(false)}
+          save={async (reference) => {
+            const updated = await changeDraftReference(
+              artworkDraftStore,
+              artwork,
+              reference,
+            );
+            setArtwork(updated);
+            resetComparison();
+            setComparisonMode("side");
+            setStatusMessage(
+              "已为草稿选用「" +
+                reference.char +
+                "」 · " +
+                fonts[reference.face],
+            );
+          }}
+        />
+      )}
+      <ScrollView ref={captureScroll} contentContainerStyle={styles.container}>
         <View>
-          <Text style={styles.eyebrow}>AI 书法学习</Text>
-          <Text style={styles.title}>写一个字，看看名家怎么写</Text>
+          <Text style={styles.eyebrow}>
+            {localPreview ? "拍字对比 · 仅在本机" : "拍字对比"}
+          </Text>
+          <Text style={styles.title}>
+            {studyReference
+              ? "对照临写「" + studyReference.char + "」"
+              : localPreview
+                ? "拍下一个字，看看它的布局"
+                : "写一个字，看看名家怎么写"}
+          </Text>
           <Text style={styles.body}>
-            先拍摄一个完整、清晰的毛笔楷书单字。图片只会在你确认后上传。
+            {localPreview
+              ? studyReference
+                ? "拍下自己写的字，裁切后向下查看并排或叠加对比。照片不会上传。"
+                : "拍照或从相册选字，裁切后可用米字格观察笔画和留白。草稿保存在本机，不会上传。"
+              : "先拍摄一个完整、清晰的毛笔楷书单字。图片只会在你确认后上传。"}
           </Text>
         </View>
 
-        <View style={styles.historySection}>
+        {artwork?.reference && sample && !same(artwork.reference, sample) && (
+          <Text style={styles.helperText}>
+            草稿对照「{artwork.reference.char}」 ·{" "}
+            {fonts[artwork.reference.face]}。今日练习仍是「{sample.char}」 ·{" "}
+            {fonts[sample.face]}。重新拍摄或选图会使用今日练习的范字。
+          </Text>
+        )}
+        <View style={[styles.historySection, localPreview && styles.hidden]}>
           <Pressable
             accessibilityRole="button"
             disabled={historyLoading}
@@ -1301,7 +2405,7 @@ export default function App() {
               {practiceHistory.length === 0 ? (
                 <Text style={styles.helperText}>还没有保存过练习。</Text>
               ) : null}
-              {historicalComparison.length === 2 ? (
+              {historyReview ? (
                 <View style={styles.historyComparisonCard}>
                   <View style={styles.historyComparisonHeader}>
                     <Text style={styles.glyphTitle}>
@@ -1316,16 +2420,23 @@ export default function App() {
                     </Pressable>
                   </View>
                   <View style={styles.historyComparisonImages}>
-                    {historicalComparison.map((selection, index) => (
+                    {historyReview.pair.map((selection) => (
                       <View
                         key={selection.artworkId}
                         style={styles.historyComparisonCell}
                       >
                         <Image
-                          accessibilityLabel={`历史对比作品${index + 1}`}
+                          accessibilityLabel={`${selection.character}字第${selection.attempt.sequence}次练习`}
                           source={{ uri: selection.attempt.imageUrl }}
                           style={styles.historyComparisonImage}
                         />
+                        <Text style={styles.caption}>
+                          第 {selection.attempt.sequence} 次
+                        </Text>
+                        <Text style={styles.caption}>
+                          {selection.master.calligrapherName}《
+                          {selection.master.workTitle}》
+                        </Text>
                         <Text style={styles.caption}>
                           {new Date(selection.attempt.createdAt).toLocaleString(
                             "zh-CN",
@@ -1334,6 +2445,11 @@ export default function App() {
                       </View>
                     ))}
                   </View>
+                  {historyReview.review ? (
+                    <ReviewCard review={historyReview.review} />
+                  ) : (
+                    <Text style={styles.helperText}>{historyReview.note}</Text>
+                  )}
                 </View>
               ) : historicalComparison.length === 1 ? (
                 <Text style={styles.helperText}>
@@ -1348,6 +2464,7 @@ export default function App() {
                 <View key={item.id} style={styles.historyPracticeCard}>
                   <Pressable
                     accessibilityRole="button"
+                    disabled={selectionLocked}
                     onPress={() => openHistoricalPractice(item)}
                     style={styles.historyRow}
                   >
@@ -1375,6 +2492,7 @@ export default function App() {
                         return (
                           <Pressable
                             accessibilityLabel={`选择${item.character}第${attempt.sequence}次练习进行对比`}
+                            accessibilityState={{ selected }}
                             accessibilityRole="button"
                             key={attempt.artworkId}
                             onPress={() =>
@@ -1383,6 +2501,7 @@ export default function App() {
                                 attempt,
                                 character: item.character,
                                 practiceId: item.id,
+                                master: item.master,
                               })
                             }
                             style={[
@@ -1411,7 +2530,7 @@ export default function App() {
           ) : null}
         </View>
 
-        <View style={styles.favoritesSection}>
+        <View style={[styles.favoritesSection, localPreview && styles.hidden]}>
           <Pressable
             accessibilityRole="button"
             disabled={favoritesLoading}
@@ -1545,6 +2664,7 @@ export default function App() {
                           <View style={styles.favoriteInlineActions}>
                             <Pressable
                               accessibilityRole="button"
+                              disabled={selectionLocked}
                               onPress={() => chooseFavorite(item)}
                               style={styles.favoriteCompactButton}
                             >
@@ -1660,7 +2780,7 @@ export default function App() {
           ) : null}
         </View>
 
-        <View style={styles.feedbackSection}>
+        <View style={[styles.feedbackSection, localPreview && styles.hidden]}>
           <Pressable
             accessibilityRole="button"
             disabled={feedbackLoading}
@@ -1707,7 +2827,7 @@ export default function App() {
           ) : null}
         </View>
 
-        <View style={styles.privacySection}>
+        <View style={[styles.privacySection, localPreview && styles.hidden]}>
           <Pressable
             accessibilityRole="button"
             disabled={privacyLoading}
@@ -1781,19 +2901,66 @@ export default function App() {
 
         {artwork ? (
           <View style={styles.previewCard}>
-            <Image
-              accessibilityLabel="已选择的书法作品"
-              resizeMode="contain"
-              source={{ uri: artwork.uri }}
-              style={styles.previewImage}
-            />
+            <View style={styles.draftCanvas}>
+              <Image
+                accessibilityLabel="已选择的书法作品"
+                resizeMode="contain"
+                source={{ uri: artwork.uri }}
+                style={styles.previewImage}
+              />
+              {showDraftGrid ? (
+                <View pointerEvents="none" style={styles.centerGuideLayer}>
+                  <View style={styles.centerGuideVertical} />
+                  <View style={styles.centerGuideHorizontal} />
+                  <View
+                    style={[
+                      styles.diagonal,
+                      { transform: [{ rotate: "45deg" }] },
+                    ]}
+                  />
+                  <View
+                    style={[
+                      styles.diagonal,
+                      { transform: [{ rotate: "-45deg" }] },
+                    ]}
+                  />
+                </View>
+              ) : null}
+            </View>
+            <View style={styles.gridToggle}>
+              <Text style={styles.historyTitle}>米字格辅助线</Text>
+              <Switch
+                accessibilityLabel="显示米字格辅助线"
+                value={showDraftGrid}
+                onValueChange={setShowDraftGrid}
+              />
+            </View>
             <Text style={styles.caption}>
               已选择 {artwork.width} × {artwork.height} 图片
             </Text>
           </View>
         ) : (
           <View style={styles.guideCard}>
-            <Text style={styles.guideCharacter}>永</Text>
+            {studyReference && studyReference.face >= 2 ? (
+              <LiangImage
+                sourceId={studyReference.sourceId}
+                face={studyReference.face}
+                char={studyReference.char}
+                size={150}
+              />
+            ) : (
+              <Text
+                style={[
+                  styles.guideCharacter,
+                  studyReference && {
+                    fontFamily: families[studyReference.face],
+                    fontWeight: "normal",
+                  },
+                ]}
+              >
+                {studyReference?.char ?? "永"}
+              </Text>
+            )}
             <Text style={styles.caption}>
               让字迹完整出现在方框内，四周保留少量纸面。
             </Text>
@@ -1803,17 +2970,11 @@ export default function App() {
         <View style={styles.actions}>
           <Pressable
             accessibilityRole="button"
-            disabled={
-              ["uploading", "cancelling", "analyzing"].includes(uploadState) ||
-              uploadCleanupPending
-            }
-            onPress={openCamera}
+            disabled={selectionLocked}
+            onPress={() => void openCamera()}
             style={[
               styles.primaryButton,
-              ["uploading", "cancelling", "analyzing"].includes(uploadState) ||
-              uploadCleanupPending
-                ? styles.disabledButton
-                : null,
+              selectionLocked ? styles.disabledButton : null,
             ]}
           >
             <Text style={styles.primaryButtonText}>
@@ -1822,22 +2983,134 @@ export default function App() {
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            disabled={
-              ["uploading", "cancelling", "analyzing"].includes(uploadState) ||
-              uploadCleanupPending
-            }
-            onPress={openLibrary}
+            disabled={selectionLocked}
+            onPress={() => void openLibrary()}
             style={[
               styles.secondaryButton,
-              ["uploading", "cancelling", "analyzing"].includes(uploadState) ||
-              uploadCleanupPending
-                ? styles.disabledButton
-                : null,
+              selectionLocked ? styles.disabledButton : null,
             ]}
           >
             <Text style={styles.secondaryButtonText}>从相册选择</Text>
           </Pressable>
-          {artwork ? (
+          {artwork &&
+          (uploadState === "idle" ||
+            uploadState === "error" ||
+            uploadState === "retake") &&
+          !uploadCleanupPending ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={confirmDiscardLocalArtworkDraft}
+              style={styles.cancelUploadButton}
+            >
+              <Text style={styles.cancelUploadText}>放弃本地草稿</Text>
+            </Pressable>
+          ) : null}
+          {artwork && studyReference && archive && (
+            <Pressable
+              accessibilityRole="button"
+              disabled={selectionLocked}
+              style={styles.secondaryButton}
+              onPress={() =>
+                artwork.reference
+                  ? archive(artwork)
+                  : Alert.alert(
+                      "确认草稿归属",
+                      "这张草稿没有记录范字。保存为「" +
+                        studyReference.char +
+                        "」 · " +
+                        fonts[studyReference.face] +
+                        " 的练习吗？",
+                      [
+                        { text: "取消", style: "cancel" },
+                        {
+                          text: "确认保存",
+                          onPress: () =>
+                            archive({ ...artwork, reference: studyReference }),
+                        },
+                      ],
+                    )
+              }
+            >
+              <Text style={styles.secondaryButtonText}>
+                保存「{studyReference.char}」到我的作品
+              </Text>
+            </Pressable>
+          )}
+          {artwork && localPreview ? (
+            <>
+              {!localComparisonUri && (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={selectionLocked}
+                  style={styles.secondaryButton}
+                  onPress={() => setChoosingReference(true)}
+                >
+                  <Text style={styles.secondaryButtonText}>
+                    {referenceAction(!!studyReference)}
+                  </Text>
+                </Pressable>
+              )}
+              {studyReference && (
+                <Pressable
+                  accessibilityRole="button"
+                  style={styles.primaryButton}
+                  onPress={() =>
+                    captureScroll.current?.scrollTo({
+                      y: comparisonTop.current,
+                      animated: true,
+                    })
+                  }
+                >
+                  <Text style={styles.primaryButtonText}>
+                    对照「{studyReference.char}」
+                  </Text>
+                </Pressable>
+              )}
+              <Text style={styles.helperText}>
+                {studyReference
+                  ? "下方可直接对照示范字。也可以添加第二张照片，比较两次临写。"
+                  : "对照图仅临时缓存，退出拍字对比后只保留草稿。"}
+              </Text>
+              <View style={styles.comparisonActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={selectionLocked}
+                  onPress={() => void openCamera(true)}
+                  style={[styles.secondaryButton, styles.comparisonAction]}
+                >
+                  <Text style={styles.secondaryButtonText}>拍摄对照图</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={selectionLocked}
+                  onPress={() => void openLibrary(true)}
+                  style={[styles.secondaryButton, styles.comparisonAction]}
+                >
+                  <Text style={styles.secondaryButtonText}>
+                    {localComparisonUri
+                      ? "从相册更换对照图"
+                      : "从相册添加对照图"}
+                  </Text>
+                </Pressable>
+              </View>
+              {localComparisonUri ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setLocalComparisonUri(null);
+                    resetComparison();
+                    setComparisonMode("side");
+                  }}
+                  style={styles.cancelUploadButton}
+                >
+                  <Text style={styles.cancelUploadText}>
+                    {draftReference ? "移除对照图，恢复示范字" : "移除对照图"}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </>
+          ) : null}
+          {artwork && !localPreview ? (
             <Pressable
               accessibilityRole="button"
               disabled={
@@ -1845,6 +3118,7 @@ export default function App() {
                 uploadState === "cancelling" ||
                 uploadState === "analyzing" ||
                 uploadState === "passed" ||
+                uploadState === "retake" ||
                 uploadState === "fallback" ||
                 uploadCleanupPending
               }
@@ -1855,6 +3129,7 @@ export default function App() {
                 uploadState === "cancelling" ||
                 uploadState === "analyzing" ||
                 uploadState === "passed" ||
+                uploadState === "retake" ||
                 uploadState === "fallback" ||
                 uploadCleanupPending
                   ? styles.disabledButton
@@ -1870,7 +3145,14 @@ export default function App() {
                       ? "质检通过"
                       : uploadState === "fallback"
                         ? "可手动确认"
-                        : "确认并继续"}
+                        : uploadState === "retake"
+                          ? "请重新拍摄或选图"
+                          : uploadState === "error" && retryStage === "analysis"
+                            ? "重新查询质检结果"
+                            : uploadState === "error" &&
+                                retryStage === "confirm"
+                              ? "重试确认上传"
+                              : "确认并继续"}
               </Text>
             </Pressable>
           ) : null}
@@ -1908,6 +3190,22 @@ export default function App() {
             {statusMessage}
           </Text>
         ) : null}
+        {cleanup ? (
+          <View style={styles.findingsCard}>
+            <Text accessibilityLiveRegion="polite" style={styles.helperText}>
+              {cleanup.message}
+            </Text>
+            {!cleanup.busy ? (
+              <Pressable
+                accessibilityRole="button"
+                style={styles.secondaryButton}
+                onPress={() => void removeArtwork(cleanup.id)}
+              >
+                <Text style={styles.secondaryButtonText}>重试原图清理</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
         {qualityFindings.length > 0 ? (
           <View style={styles.findingsCard}>
             {qualityFindings.map((finding) => (
@@ -1924,26 +3222,69 @@ export default function App() {
             <Text style={styles.sectionTitle}>确认你写的字</Text>
             <Text style={styles.helperText}>
               {practice
-                ? `这是“${practice.character}”的再练作品，确认后会加入同一条练习记录。`
-                : "当前版本在识别模型通过真实样本验证前，先由你手动确认，不会猜测文字。"}
+                ? uploadState === "fallback"
+                  ? "本次质检未完成，请重新拍摄后再保存。"
+                  : `正在再练“${practice.character}”。写法不同？可输入原字或点选候选，核对同字后再保存。`
+                : candidateCharacters.length
+                  ? "点选你写的字查找名家写法。候选不对？可以手动输入。"
+                  : "暂无识别候选，请手动输入一个汉字查找名家写法。"}
             </Text>
+            {artworkId &&
+            uploadState === "passed" &&
+            candidateCharacters.length > 0 ? (
+              <View style={styles.candidateRow}>
+                {candidateCharacters.map((value) => (
+                  <Pressable
+                    key={value}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      practice
+                        ? `选择再练原字“${value}”，待确认保存`
+                        : `确认“${value}”并查找名家写法`
+                    }
+                    disabled={isSearching}
+                    style={styles.candidateButton}
+                    onPress={() => {
+                      if (practice) {
+                        setRepeatInput(value);
+                        return;
+                      }
+                      setCharacterInput(value);
+                      void confirmAndSearch(value);
+                    }}
+                  >
+                    <Text style={styles.candidateText}>{value}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
             <View style={styles.characterRow}>
               <TextInput
                 accessibilityLabel="输入所写汉字"
                 autoCorrect={false}
                 maxLength={2}
-                onChangeText={setCharacterInput}
+                editable={
+                  !isSearching && (!practice || uploadState === "passed")
+                }
+                onChangeText={(value) => {
+                  if (practice) {
+                    setRepeatInput(value);
+                    return;
+                  }
+                  setCharacterInput(value);
+                  clearCatalog();
+                }}
                 placeholder="永"
                 style={styles.characterInput}
                 textAlign="center"
-                value={characterInput}
+                value={practice ? repeatInput : characterInput}
               />
               <Pressable
                 accessibilityRole="button"
                 disabled={
                   isSearching || (uploadState === "fallback" && !!practice)
                 }
-                onPress={confirmAndSearch}
+                onPress={() => void confirmAndSearch()}
                 style={[
                   styles.searchButton,
                   isSearching ? styles.disabledButton : null,
@@ -1966,6 +3307,12 @@ export default function App() {
         {glyphs.length > 0 || catalogFacets.calligraphers.length > 0 ? (
           <View style={styles.catalogSection}>
             <Text style={styles.sectionTitle}>名家同字范字</Text>
+            {catalogCharacter && catalogCharacter !== characterInput ? (
+              <Text style={styles.helperText}>
+                你查的是“{characterInput}”，以下按规范字“{catalogCharacter}
+                ”展示，字形可能不同。
+              </Text>
+            ) : null}
             <Text style={styles.filterLabel}>按书家筛选</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               <View style={styles.filterRow}>
@@ -2082,8 +3429,7 @@ export default function App() {
                 accessibilityRole="button"
                 key={glyph.id}
                 onPress={() => {
-                  setSelectedGlyph(glyph);
-                  setGlyphDetail(null);
+                  selectGlyph(glyph);
                   resetComparison();
                   trackEvent("GLYPH_SELECTED");
                 }}
@@ -2096,7 +3442,7 @@ export default function App() {
               >
                 {glyph.image ? (
                   <Image
-                    accessibilityLabel={`${glyph.calligrapher.name}《${glyph.work.title}》中的${characterInput}字`}
+                    accessibilityLabel={`${glyph.calligrapher.name}《${glyph.work.title}》 · ${catalogCharacter ?? characterInput}字 · ${authenticityLabels[glyph.authenticityGrade]}`}
                     resizeMode="contain"
                     source={{ uri: glyph.image.url }}
                     style={styles.glyphThumbnail}
@@ -2112,7 +3458,12 @@ export default function App() {
                   </Text>
                   <Text style={styles.helperText}>《{glyph.work.title}》</Text>
                   <Text style={styles.sourceText}>
+                    {authenticityLabels[glyph.authenticityGrade]}
+                    {"\n"}
                     来源：{glyph.rights.sourceName}
+                    {glyph.authenticityGrade === "C_MODERN_COPY"
+                      ? `\n${glyph.rights.attributionText ?? "署名待核验"}\n许可：${glyph.rights.licenseName ?? "待核验"}`
+                      : null}
                   </Text>
                 </View>
               </Pressable>
@@ -2120,9 +3471,41 @@ export default function App() {
           </View>
         ) : null}
 
-        {selectedGlyph?.image && artwork ? (
-          <View style={styles.compareSection}>
-            <Text style={styles.sectionTitle}>与范字对比</Text>
+        {(referenceUri || studyReference) && artwork ? (
+          <View
+            style={styles.compareSection}
+            onLayout={(event) => {
+              comparisonTop.current = event.nativeEvent.layout.y;
+            }}
+          >
+            <Text style={styles.sectionTitle}>
+              {studyReference
+                ? "与示范字对比"
+                : localPreview
+                  ? "本地作品对比"
+                  : "与范字对比"}
+            </Text>
+            {studyReference && (
+              <Text style={styles.helperText}>
+                「{studyReference.char}」 · {fonts[studyReference.face]}
+                {studyReference.face >= 2
+                  ? " · 馆藏局部，叠加时可调节原帖透明度。"
+                  : "字体示范，非碑帖原迹。叠加时红色为示范字。"}
+              </Text>
+            )}
+            {inkModel && studyReference && (
+              <InkGuide
+                key={[
+                  artwork.uri,
+                  studyReference.face,
+                  studyReference.char,
+                ].join(":")}
+                character={studyReference.char}
+                source={fonts[studyReference.face]}
+                uri={artwork.uri}
+                model={inkModel}
+              />
+            )}
             <View style={styles.modeRow}>
               {(["side", "overlay"] as const).map((mode) => (
                 <Pressable
@@ -2185,20 +3568,31 @@ export default function App() {
                 </View>
                 <View style={styles.compareCell}>
                   <View style={styles.compareImageViewport}>
-                    <Image
-                      source={{ uri: selectedGlyph.image.url }}
-                      style={[
-                        styles.compareImage,
-                        { transform: [{ scale: masterSideScale }] },
-                      ]}
-                    />
+                    {studyReference ? (
+                      <StudyReference
+                        sample={studyReference}
+                        scale={masterSideScale}
+                      />
+                    ) : (
+                      <Image
+                        source={{ uri: referenceUri }}
+                        style={[
+                          styles.compareImage,
+                          { transform: [{ scale: masterSideScale }] },
+                        ]}
+                      />
+                    )}
                   </View>
                   <Text style={styles.caption}>
-                    {selectedGlyph.calligrapher.name}
+                    {studyReference
+                      ? "示范字"
+                      : localPreview
+                        ? "对照图"
+                        : selectedGlyph?.calligrapher.name}
                   </Text>
                   <View style={styles.zoomControls}>
                     <Pressable
-                      accessibilityLabel="缩小范字"
+                      accessibilityLabel={"缩小" + referenceLabel}
                       accessibilityRole="button"
                       onPress={() =>
                         setMasterSideScale((value) =>
@@ -2213,7 +3607,7 @@ export default function App() {
                       {Math.round(masterSideScale * 100)}%
                     </Text>
                     <Pressable
-                      accessibilityLabel="放大范字"
+                      accessibilityLabel={"放大" + referenceLabel}
                       accessibilityRole="button"
                       onPress={() =>
                         setMasterSideScale((value) =>
@@ -2238,10 +3632,10 @@ export default function App() {
                     source={{ uri: artwork.uri }}
                     style={styles.overlayImage}
                   />
-                  {guidesVisible && latestStructureAdvice ? (
+                  {guidesVisible && guideAdvice ? (
                     <StructureGuide
                       color="#2E7D5B"
-                      metrics={latestStructureAdvice.user}
+                      metrics={guideAdvice.user}
                     />
                   ) : null}
                   <View
@@ -2259,14 +3653,18 @@ export default function App() {
                       },
                     ]}
                   >
-                    <Image
-                      source={{ uri: selectedGlyph.image.url }}
-                      style={styles.overlayImage}
-                    />
-                    {guidesVisible && latestStructureAdvice ? (
+                    {studyReference ? (
+                      <StudyReference sample={studyReference} overlay />
+                    ) : (
+                      <Image
+                        source={{ uri: referenceUri }}
+                        style={styles.overlayImage}
+                      />
+                    )}
+                    {guidesVisible && guideAdvice ? (
                       <StructureGuide
                         color="#B54232"
-                        metrics={latestStructureAdvice.master}
+                        metrics={guideAdvice.master}
                       />
                     ) : null}
                   </View>
@@ -2278,7 +3676,7 @@ export default function App() {
                   ) : null}
                 </View>
                 <Text style={styles.gestureHelp}>
-                  单指移动范字，双指缩放并旋转；原图和范字文件不会被修改。
+                  单指移动{referenceLabel}，双指缩放并旋转；不会修改原图。
                 </Text>
                 <View style={styles.opacityRow}>
                   {[0.25, 0.5, 0.75].map((opacity) => (
@@ -2301,7 +3699,7 @@ export default function App() {
                 </View>
                 <View style={styles.transformControls}>
                   <Pressable
-                    accessibilityLabel="缩小叠加范字"
+                    accessibilityLabel={"缩小叠加" + referenceLabel}
                     accessibilityRole="button"
                     onPress={() => changeOverlayScale(-0.1)}
                     style={styles.compactControl}
@@ -2309,7 +3707,7 @@ export default function App() {
                     <Text style={styles.modeButtonText}>缩小</Text>
                   </Pressable>
                   <Pressable
-                    accessibilityLabel="放大叠加范字"
+                    accessibilityLabel={"放大叠加" + referenceLabel}
                     accessibilityRole="button"
                     onPress={() => changeOverlayScale(0.1)}
                     style={styles.compactControl}
@@ -2317,7 +3715,7 @@ export default function App() {
                     <Text style={styles.modeButtonText}>放大</Text>
                   </Pressable>
                   <Pressable
-                    accessibilityLabel="逆时针旋转范字"
+                    accessibilityLabel={"逆时针旋转" + referenceLabel}
                     accessibilityRole="button"
                     onPress={() => changeOverlayRotation(-5)}
                     style={styles.compactControl}
@@ -2325,7 +3723,7 @@ export default function App() {
                     <Text style={styles.modeButtonText}>左转</Text>
                   </Pressable>
                   <Pressable
-                    accessibilityLabel="顺时针旋转范字"
+                    accessibilityLabel={"顺时针旋转" + referenceLabel}
                     accessibilityRole="button"
                     onPress={() => changeOverlayRotation(5)}
                     style={styles.compactControl}
@@ -2350,9 +3748,13 @@ export default function App() {
                 </View>
                 <View style={styles.guideToggleRow}>
                   <View style={styles.guideToggleCopy}>
-                    <Text style={styles.glyphTitle}>辅助线与测量框</Text>
+                    <Text style={styles.glyphTitle}>
+                      {localPreview ? "中心辅助线" : "辅助线与测量框"}
+                    </Text>
                     <Text style={styles.helperText}>
-                      绿框为我的字，红框为范字；圆点是结构测量重心。
+                      {localPreview
+                        ? "用横竖中心线观察两次书写的位置。"
+                        : "绿框为我的字，红框为范字；圆点是结构测量重心。"}
                     </Text>
                   </View>
                   <Switch
@@ -2361,7 +3763,7 @@ export default function App() {
                     value={guidesVisible}
                   />
                 </View>
-                {guidesVisible && !latestStructureAdvice ? (
+                {!localPreview && guidesVisible && !guideAdvice ? (
                   <Text style={styles.helperText}>
                     {latestAdviceLowConfidence
                       ? "本次图像结构测量置信度不足，仅保留手动中心线和叠加对比。"
@@ -2373,104 +3775,126 @@ export default function App() {
                 </Text>
               </>
             )}
-            <Text style={styles.sourceText}>
-              范字出处：{selectedGlyph.calligrapher.name}《
-              {selectedGlyph.work.title}》 ·{selectedGlyph.edition.name} ·{" "}
-              {selectedGlyph.rights.sourceName}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              disabled={detailLoading}
-              onPress={showGlyphDetail}
-              style={styles.detailButton}
-            >
-              <Text style={styles.secondaryButtonText}>
-                {detailLoading ? "加载出处…" : "查看完整出处与原帖位置"}
-              </Text>
-            </Pressable>
-            {glyphDetail ? (
-              <View style={styles.glyphDetailCard}>
-                <Text style={styles.glyphTitle}>范字出处详情</Text>
-                <Text style={styles.helperText}>
-                  {glyphDetail.calligrapher.dynasty} ·{" "}
-                  {glyphDetail.calligrapher.name}《{glyphDetail.work.title}》 ·{" "}
-                  {glyphDetail.edition.name}
+            {!localPreview && selectedGlyph ? (
+              <>
+                <Text style={styles.sourceText}>
+                  {authenticityLabels[selectedGlyph.authenticityGrade]}
+                  {"\n"}
+                  范字出处：{selectedGlyph.calligrapher.name}《
+                  {selectedGlyph.work.title}》 ·{selectedGlyph.edition.name} ·{" "}
+                  {selectedGlyph.rights.sourceName}
                 </Text>
-                <Text style={styles.helperText}>
-                  原帖位置：{glyphDetail.sourceContext.pageLabel ?? "未标页码"}
-                  ； x={glyphDetail.sourceContext.boundingBox.x}, y=
-                  {glyphDetail.sourceContext.boundingBox.y}, 范围{" "}
-                  {glyphDetail.sourceContext.boundingBox.width}×
-                  {glyphDetail.sourceContext.boundingBox.height}
-                </Text>
-                <Text style={styles.helperText}>
-                  来源：{glyphDetail.rights.sourceName}；许可：
-                  {glyphDetail.rights.licenseName ?? "按来源权利记录审核"}
-                </Text>
-                {glyphDetail.rights.attributionText ? (
-                  <Text style={styles.sourceText}>
-                    署名：{glyphDetail.rights.attributionText}
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={detailLoading}
+                  onPress={showGlyphDetail}
+                  style={styles.detailButton}
+                >
+                  <Text style={styles.secondaryButtonText}>
+                    {detailLoading ? "加载出处…" : "查看完整出处与原帖位置"}
+                  </Text>
+                </Pressable>
+                {glyphDetail && glyphDetail.id === selectedGlyph.id ? (
+                  <View style={styles.glyphDetailCard}>
+                    <Text style={styles.glyphTitle}>范字出处详情</Text>
+                    <Text style={styles.sourceText}>
+                      来源等级：
+                      {authenticityLabels[glyphDetail.authenticityGrade]}
+                      {glyphDetail.edition.holdingInstitution
+                        ? ` · ${glyphDetail.edition.holdingInstitution}`
+                        : ""}
+                    </Text>
+                    <Text style={styles.helperText}>
+                      {glyphDetail.calligrapher.dynasty} ·{" "}
+                      {glyphDetail.calligrapher.name}《{glyphDetail.work.title}
+                      》 · {glyphDetail.edition.name}
+                    </Text>
+                    <Text style={styles.helperText}>
+                      原帖位置：
+                      {glyphDetail.sourceContext.pageLabel ?? "未标页码"}； x=
+                      {glyphDetail.sourceContext.boundingBox.x}, y=
+                      {glyphDetail.sourceContext.boundingBox.y}, 范围{" "}
+                      {glyphDetail.sourceContext.boundingBox.width}×
+                      {glyphDetail.sourceContext.boundingBox.height}
+                    </Text>
+                    <Text style={styles.helperText}>
+                      来源：{glyphDetail.rights.sourceName}；许可：
+                      {glyphDetail.rights.licenseName ?? "按来源权利记录审核"}
+                    </Text>
+                    {glyphDetail.rights.attributionText ? (
+                      <Text style={styles.sourceText}>
+                        署名：{glyphDetail.rights.attributionText}
+                      </Text>
+                    ) : null}
+                    {glyphDetail.sourceContext.nearby?.length ? (
+                      <View>
+                        <Text style={styles.glyphTitle}>同页邻字</Text>
+                        <Text style={styles.sourceText}>
+                          按原图中的距离排列，不代表原文次序。横滑查看更多。
+                        </Text>
+                        <ScrollView horizontal>
+                          {glyphDetail.sourceContext.nearby.map((item) => (
+                            <View key={item.id} style={styles.nearbyGlyph}>
+                              <Image
+                                accessibilityLabel={`同页范字：${item.character}`}
+                                resizeMode="contain"
+                                source={{ uri: item.image.url }}
+                                style={styles.glyphThumbnail}
+                              />
+                              <Text style={styles.glyphTitle}>
+                                {item.character}
+                              </Text>
+                              <Text style={styles.sourceText}>
+                                x={item.boundingBox.x} y={item.boundingBox.y}
+                              </Text>
+                            </View>
+                          ))}
+                        </ScrollView>
+                      </View>
+                    ) : null}
+                    <Text style={styles.sourceText}>
+                      原帖档案图保持私有，仅显示审核后的单字图和位置数据。
+                    </Text>
+                  </View>
+                ) : null}
+                {!practice && uploadState === "passed" ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={isSearching}
+                    onPress={savePractice}
+                    style={[
+                      styles.uploadButton,
+                      isSearching ? styles.disabledButton : null,
+                    ]}
+                  >
+                    <Text style={styles.primaryButtonText}>
+                      {isSearching ? "保存中…" : "收藏范字并保存练习"}
+                    </Text>
+                  </Pressable>
+                ) : null}
+                {uploadState === "fallback" ? (
+                  <Text style={styles.helperText}>
+                    质检未完成时仅提供手动对比，不保存为可分析练习，也不会生成结构建议。
                   </Text>
                 ) : null}
-                <Text style={styles.sourceText}>
-                  原帖档案图保持私有，仅显示审核后的单字图和位置数据。
-                </Text>
-              </View>
-            ) : null}
-            {!practice && uploadState !== "fallback" ? (
-              <Pressable
-                accessibilityRole="button"
-                disabled={isSearching}
-                onPress={savePractice}
-                style={[
-                  styles.uploadButton,
-                  isSearching ? styles.disabledButton : null,
-                ]}
-              >
-                <Text style={styles.primaryButtonText}>
-                  {isSearching ? "保存中…" : "收藏范字并保存练习"}
-                </Text>
-              </Pressable>
-            ) : null}
-            {uploadState === "fallback" ? (
-              <Text style={styles.helperText}>
-                质检未完成时仅提供手动对比，不保存为可分析练习，也不会生成结构建议。
-              </Text>
+              </>
             ) : null}
           </View>
         ) : null}
 
-        {artworkId ? (
-          <View style={styles.issueFeedbackCard}>
-            <Text style={styles.glyphTitle}>发现识别或内容问题？</Text>
-            <Text style={styles.helperText}>
-              请描述具体问题。反馈只关联当前作品或所选范字，不会公开你的原图。
-            </Text>
-            <TextInput
-              maxLength={2000}
-              multiline
-              onChangeText={setFeedbackMessage}
-              placeholder="例如：识别候选没有“永”，或范字出处页码不正确"
-              style={styles.feedbackInput}
-              value={feedbackMessage}
-            />
-            <View style={styles.feedbackRow}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => sendIssueFeedback("RECOGNITION_ERROR")}
-                style={styles.feedbackButton}
-              >
-                <Text style={styles.modeButtonText}>报告识别错误</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => sendIssueFeedback("CONTENT_ERROR")}
-                style={styles.feedbackButton}
-              >
-                <Text style={styles.modeButtonText}>报告范字/出处错误</Text>
-              </Pressable>
-            </View>
-          </View>
+        {!localPreview && targets.length > 0 ? (
+          <IssueFeedback
+            key={JSON.stringify(targets)}
+            targets={targets}
+            submit={async (target, message) => {
+              const accessToken = await getAccessToken();
+              await submitFeedback(apiBaseUrl, accessToken, {
+                ...target,
+                message,
+              });
+              setFeedbackVisible(false);
+            }}
+          />
         ) : null}
 
         {practice ? (
@@ -2482,6 +3906,45 @@ export default function App() {
               临写范字：{practice.master.calligrapherName}《
               {practice.master.workTitle}》
             </Text>
+            {latestAttempt &&
+            !isSearching &&
+            !cleanup?.busy &&
+            (!artwork || currentArtworkSaved) ? (
+              <Pressable
+                accessibilityRole="button"
+                style={styles.secondaryButton}
+                onPress={() => void changeReference()}
+              >
+                <Text style={styles.secondaryButtonText}>切换参照范字</Text>
+              </Pressable>
+            ) : null}
+            {staleAnalysisIds(practice).length > 0 &&
+            !selectionLocked &&
+            !cleanup?.busy &&
+            (!artwork || currentArtworkSaved) ? (
+              <Pressable
+                accessibilityRole="button"
+                style={styles.secondaryButton}
+                onPress={() => void changeReference("refresh")}
+              >
+                <Text style={styles.secondaryButtonText}>
+                  按当前范字重新分析（{staleAnalysisIds(practice).length} 张）
+                </Text>
+              </Pressable>
+            ) : null}
+            {pendingFavorite?.practiceId === practice.id &&
+            pendingFavorite.glyphId === practice.master.glyphId ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={favoritesLoading}
+                onPress={retryFavorite}
+                style={styles.secondaryButton}
+              >
+                <Text style={styles.secondaryButtonText}>
+                  {favoritesLoading ? "收藏处理中…" : "重试收藏范字"}
+                </Text>
+              </Pressable>
+            ) : null}
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               <View style={styles.attemptRow}>
                 {practice.master.imageUrl ? (
@@ -2506,71 +3969,109 @@ export default function App() {
                 ))}
               </View>
             </ScrollView>
-            {practice.attempts.at(-1)?.advice ? (
-              <View style={styles.adviceCard}>
+            {repeat ? <ReviewCard review={repeat} /> : null}
+            {!latestAttempt ? (
+              <Text style={styles.helperText}>
+                当前记录没有保留的作品。可以沿用范字再练一次。
+              </Text>
+            ) : latestStructureAdvice ? (
+              <View
+                key={`${practice.id}:${practice.master.glyphId}:${latestAttempt.artworkId}`}
+                style={styles.adviceCard}
+              >
                 <Text style={styles.adviceTitle}>基础结构提示</Text>
                 <Text style={styles.adviceDisclaimer}>
                   仅比较几何位置与比例，不评价笔法、气韵或艺术高下。
                 </Text>
-                {practice.attempts.at(-1)?.advice?.suggestions.length === 0 ? (
-                  <Text style={styles.helperText}>
-                    本次没有达到提示阈值的明显几何差异。
-                  </Text>
+                {latestStructureAdvice.suggestions.length === 0 ? (
+                  <>
+                    <Text style={styles.helperText}>
+                      本次没有达到提示阈值的明显几何差异。
+                    </Text>
+                    <AdviceFeedback
+                      key={latestAttempt.analysis?.id}
+                      code="NONE"
+                      sequence={latestAttempt.sequence}
+                      onSubmit={sendAdviceFeedback}
+                    />
+                  </>
                 ) : null}
-                {practice.attempts
-                  .at(-1)
-                  ?.advice?.suggestions.map((suggestion) => (
-                    <View key={suggestion.code} style={styles.suggestionItem}>
-                      <Text style={styles.suggestionPhenomenon}>
-                        {suggestion.phenomenon}
-                      </Text>
-                      <Text style={styles.helperText}>
-                        {suggestion.evidence}
-                      </Text>
-                      <Text style={styles.suggestionAction}>
-                        {suggestion.action}
-                      </Text>
-                    </View>
-                  ))}
-                <View style={styles.feedbackRow}>
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={feedbackSent}
-                    onPress={() => sendAdviceFeedback(true)}
-                    style={styles.feedbackButton}
+                {latestStructureAdvice.suggestions.map((suggestion) => (
+                  <View
+                    key={`${latestAttempt.analysis?.id}:${suggestion.code}`}
+                    style={styles.suggestionItem}
                   >
-                    <Text style={styles.modeButtonText}>有帮助</Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={feedbackSent}
-                    onPress={() => sendAdviceFeedback(false)}
-                    style={styles.feedbackButton}
-                  >
-                    <Text style={styles.modeButtonText}>不准确</Text>
-                  </Pressable>
-                </View>
+                    <Text style={styles.suggestionPhenomenon}>
+                      {suggestion.phenomenon}
+                    </Text>
+                    <Text style={styles.helperText}>{suggestion.evidence}</Text>
+                    <Text style={styles.suggestionAction}>
+                      {suggestion.action}
+                    </Text>
+                    <AdviceFeedback
+                      code={suggestion.code}
+                      sequence={latestAttempt.sequence}
+                      onSubmit={sendAdviceFeedback}
+                    />
+                  </View>
+                ))}
               </View>
-            ) : (
+            ) : latestAttempt.advice ||
+              latestAttempt.analysis?.status === "FAILED" ? (
               <Text style={styles.helperText}>
-                结构提示正在后台生成，稍后刷新记录即可查看。
+                {reviewMessage(latestAttempt)}
               </Text>
-            )}
+            ) : null}
+            {hasPendingAdvice(practice) ? (
+              !practice.master.imageUrl ? (
+                <Text style={styles.helperText}>
+                  当前范字暂不可用，请切换参照范字后再分析。
+                </Text>
+              ) : (
+                <View style={styles.adviceCard}>
+                  <Text
+                    accessibilityLiveRegion="polite"
+                    style={styles.helperText}
+                  >
+                    {adviceQuery === "offline"
+                      ? "暂时无法读取结构提示。练习已保存，恢复网络后可以重新查询。"
+                      : adviceQuery === "changed"
+                        ? "练习记录已变化，请重新打开练习历史。"
+                        : adviceQuery === "waiting"
+                          ? "结构分析还未完成，稍后可以重新查询，无需重新拍照。"
+                          : "正在查询结构提示…"}
+                  </Text>
+                  {adviceQuery !== "loading" && adviceQuery !== "changed" ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      style={styles.secondaryButton}
+                      onPress={() => setAdviceRetry((value) => value + 1)}
+                    >
+                      <Text style={styles.secondaryButtonText}>
+                        重新查询结构提示
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              )
+            ) : null}
             <View style={styles.practiceActions}>
               <Pressable
                 accessibilityRole="button"
-                onPress={openCamera}
+                onPress={() => void openCamera()}
                 style={styles.primaryButton}
               >
                 <Text style={styles.primaryButtonText}>再练一次</Text>
               </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={sharePractice}
-                style={styles.secondaryButton}
-              >
-                <Text style={styles.secondaryButtonText}>主动分享</Text>
-              </Pressable>
+              {practice.attempts.length > 0 && !cleanup?.busy ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={sharePractice}
+                  style={styles.secondaryButton}
+                >
+                  <Text style={styles.secondaryButtonText}>主动分享</Text>
+                </Pressable>
+              ) : null}
               {activeShareId ? (
                 <Pressable
                   accessibilityRole="button"
@@ -2580,9 +4081,10 @@ export default function App() {
                   <Text style={styles.textButtonText}>撤销最近一次分享</Text>
                 </Pressable>
               ) : null}
-              {practice.attempts.length > 0 ? (
+              {practice.attempts.length > 0 && !cleanup ? (
                 <Pressable
                   accessibilityRole="button"
+                  disabled={isSearching}
                   onPress={confirmDeleteLatestArtwork}
                   style={styles.textButton}
                 >
@@ -2601,6 +4103,7 @@ export default function App() {
 
 const styles = StyleSheet.create({
   safeArea: { backgroundColor: "#F3EBDD", flex: 1 },
+  cropModal: { backgroundColor: "#F3EBDD", flex: 1 },
   container: {
     gap: 28,
     justifyContent: "center",
@@ -2615,6 +4118,22 @@ const styles = StyleSheet.create({
   },
   title: { color: "#241E1A", fontSize: 34, fontWeight: "700", lineHeight: 44 },
   body: { color: "#5E554E", fontSize: 17, lineHeight: 28, marginTop: 18 },
+  hidden: { display: "none" },
+  draftCanvas: { overflow: "hidden", borderRadius: 12 },
+  diagonal: {
+    position: "absolute",
+    top: "50%",
+    left: "-20.71%",
+    width: "141.42%",
+    height: 1,
+    backgroundColor: "rgba(145, 55, 36, 0.55)",
+  },
+  gridToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 10,
+  },
   previewCard: {
     backgroundColor: "#FFFFFF",
     borderColor: "#D8CCBB",
@@ -2649,6 +4168,8 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   actions: { gap: 12 },
+  comparisonActions: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  comparisonAction: { flexGrow: 1, flexBasis: 140 },
   primaryButton: {
     alignItems: "center",
     backgroundColor: "#8C3C2D",
@@ -2705,6 +4226,16 @@ const styles = StyleSheet.create({
   sectionTitle: { color: "#241E1A", fontSize: 22, fontWeight: "700" },
   helperText: { color: "#6B6159", fontSize: 14, lineHeight: 22 },
   characterRow: { flexDirection: "row", gap: 12 },
+  candidateRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  candidateButton: {
+    minWidth: 48,
+    minHeight: 48,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#EEE6D8",
+    borderRadius: 8,
+  },
+  candidateText: { color: "#241E1A", fontSize: 24 },
   characterInput: {
     backgroundColor: "#F7F2E9",
     borderColor: "#B9AD9B",
@@ -2751,6 +4282,12 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     height: 100,
     width: 100,
+  },
+  nearbyGlyph: {
+    alignItems: "center",
+    gap: 4,
+    marginRight: 12,
+    paddingVertical: 8,
   },
   missingImage: {
     alignItems: "center",
@@ -3192,7 +4729,14 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   suggestionAction: { color: "#2E5D43", fontSize: 14, lineHeight: 22 },
+  ratingForm: { gap: 8, marginTop: 6 },
   feedbackRow: { flexDirection: "row", gap: 8 },
+  issueAction: {
+    alignItems: "center",
+    backgroundColor: "#DDE8D9",
+    borderRadius: 8,
+    padding: 12,
+  },
   feedbackButton: {
     alignItems: "center",
     backgroundColor: "#DDE8D9",

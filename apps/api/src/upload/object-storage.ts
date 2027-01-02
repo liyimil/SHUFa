@@ -1,4 +1,8 @@
 import {
+  deleteArtworkOriginal,
+  inspectDeletedOriginal,
+} from "@calligraphy/artwork-storage";
+import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
@@ -63,6 +67,20 @@ export class S3ObjectStorage implements ObjectStorage {
     process.env.S3_BUCKET_PUBLIC ?? "calligraphy-public";
   private readonly client = createS3Client();
 
+  async reconcileCancelledOriginal(objectKey: string, userId: string) {
+    if (this.bucket === this.publicBucket)
+      throw new Error("Private bucket required");
+    const result = await inspectDeletedOriginal(
+      this.client,
+      this.bucket,
+      objectKey,
+      userId,
+    );
+    if (!result.dataVersions) return false;
+    await this.deletePrivateObject(objectKey);
+    return true;
+  }
+
   createUploadUrl(input: {
     expiresInSeconds: number;
     mimeType: string;
@@ -87,14 +105,23 @@ export class S3ObjectStorage implements ObjectStorage {
   }): Promise<string> {
     return getSignedUrl(
       this.client,
-      new GetObjectCommand({ Bucket: this.bucket, Key: input.objectKey }),
+      new GetObjectCommand({
+        Bucket: this.bucket,
+        Key: input.objectKey,
+        ResponseCacheControl: "private, no-store",
+      }),
       { expiresIn: input.expiresInSeconds },
     );
   }
 
   async deletePrivateObject(objectKey: string): Promise<void> {
-    await this.client.send(
-      new DeleteObjectCommand({ Bucket: this.bucket, Key: objectKey }),
+    if (this.bucket === this.publicBucket)
+      throw new Error("Private bucket required");
+    await deleteArtworkOriginal(
+      this.client,
+      this.bucket,
+      objectKey,
+      process.env.UPLOAD_VERSION_PURGE === "approved",
     );
   }
 

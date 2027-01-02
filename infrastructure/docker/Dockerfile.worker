@@ -3,10 +3,13 @@ WORKDIR /workspace
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json tsconfig.base.json ./
 COPY apps/worker/package.json apps/worker/package.json
+COPY packages/artwork-storage/package.json packages/artwork-storage/package.json
 COPY packages/observability/package.json packages/observability/package.json
 RUN pnpm install --frozen-lockfile --filter @calligraphy/worker...
 COPY apps/worker apps/worker
+COPY packages/artwork-storage packages/artwork-storage
 COPY packages/observability packages/observability
+RUN pnpm --filter @calligraphy/artwork-storage build
 RUN pnpm --filter @calligraphy/observability build
 RUN pnpm --filter @calligraphy/worker build
 RUN pnpm --filter @calligraphy/worker deploy --legacy --prod /deploy

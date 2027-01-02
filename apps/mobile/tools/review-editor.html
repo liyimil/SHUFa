@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="zh">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'sha256-SCRIPT_DIGEST'; form-action 'none'; base-uri 'none'"
+  />
+  <title>墨习 · 离线复核</title>
+  <style>
+    body {
+      margin: 3% auto;
+      padding: 0 18px;
+      max-width: 1024px;
+      font: 16px/1.55 system-ui;
+      color: #233a33;
+      background: #f7f4ed;
+    }
+    h1 {
+      font: bold 26px serif;
+      margin: 0;
+    }
+    h2 {
+      font-size: 18px;
+      margin: 0;
+    }
+    main,
+    header,
+    nav,
+    footer,
+    .pair {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+    }
+    header,
+    footer {
+      justify-content: space-between;
+    }
+    nav {
+      margin: 18px 0;
+    }
+    main {
+      align-items: start;
+    }
+    section,
+    form {
+      flex: 1 1 320px;
+      padding: 18px;
+      background: #fffdf8;
+      border-radius: 10px;
+      min-width: 0;
+    }
+    input,
+    button,
+    select,
+    textarea,
+    .file {
+      font: inherit;
+      padding: 9px;
+      border-radius: 5px;
+      border: 1px solid #bcb5a7;
+      background: white;
+      color: inherit;
+      box-sizing: border-box;
+      max-width: 100%;
+    }
+    button,
+    .file {
+      cursor: pointer;
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    .primary {
+      background: #21483c;
+      color: white;
+    }
+    .warn,
+    #message {
+      color: #9c3826;
+    }
+    label {
+      display: grid;
+      gap: 4px;
+      margin-bottom: 10px;
+    }
+    .pair label {
+      flex: 1;
+      min-width: 90px;
+    }
+    canvas {
+      width: 100%;
+      display: block;
+      background: #ede9df;
+      margin: 12px 0;
+    }
+    #message {
+      min-height: 1.6em;
+      margin: 6px 0;
+    }
+    small {
+      overflow-wrap: anywhere;
+    }
+  </style>
+  <header>
+    <h1>墨习 · 原帖复核</h1>
+    <span id="progress"></span
+    ><button class="file" id="resume">载入个人进度</button
+    ><input type="file" id="load" accept=".json" hidden /><button
+      class="primary"
+      id="export"
+    >
+      导出个人进度
+    </button>
+  </header>
+  <p>
+    仅在本机填写，关闭前请导出。两人独立复核，不交换答案。记录意见不会发布字位。
+  </p>
+  <nav>
+    <button id="prev">上一处</button><button id="next">下一处</button
+    ><button id="pending">下一待审</button
+    ><button id="priority" aria-pressed="false">优先复核</button
+    ><select id="jump" aria-label="跳到原图"></select
+    ><button id="context">看上下文</button>
+  </nav>
+  <div id="message" role="status"></div>
+  <main>
+    <section>
+      <h2 id="source"></h2>
+      <small id="identity"></small>
+      <canvas id="crop" width="800" height="800"></canvas>
+      <div id="flags" class="warn"></div>
+      <small id="credit"></small>
+    </section>
+    <form id="assessment" autocomplete="off">
+      <label>复核人代号<input id="reviewer" maxlength="80" required /></label>
+      <div class="pair">
+        <label>原帖字<input id="observed_character" required /></label
+        ><label>规范字<input id="canonical_character" required /></label>
+      </div>
+      <label
+        >异体关系<select id="variant_type">
+          <option value="">相同</option>
+          <option value="TRADITIONAL">繁体</option>
+          <option value="SIMPLIFIED">简体</option>
+          <option value="HISTORICAL">历史异体</option>
+          <option value="COMPATIBILITY">兼容字</option>
+        </select></label
+      >
+      <label
+        >版本<select id="authenticity_grade" required>
+          <option value="">请核对来源后选择</option>
+          <option value="A_ORIGINAL">原作</option>
+          <option value="B_RUBBING_OR_AUTHORIZED_EDITION">
+            拓本或授权版本
+          </option>
+          <option value="C_MODERN_COPY">现代临本</option>
+        </select></label
+      >
+      <div class="pair">
+        <label
+          >图像质量<input
+            id="image_quality"
+            type="number"
+            min="0"
+            max="100"
+            placeholder="0–100"
+            required /></label
+        ><label
+          >初学权重<input
+            id="beginner_weight"
+            type="number"
+            min="0"
+            max="100"
+            placeholder="0–100"
+            required
+        /></label>
+      </div>
+      <label
+        >释文（可选）<textarea
+          id="transcription"
+          maxlength="10000"
+          rows="2"
+        ></textarea>
+      </label>
+      <label>备注（退回必填）<input id="note" /></label>
+      <footer>
+        <button type="button" id="reset">恢复待审</button
+        ><button type="button" id="reject" class="warn">退回</button
+        ><button type="button" id="accept" class="primary" disabled>
+          认可并继续
+        </button>
+      </footer>
+    </form>
+  </main>
+  <script id="data" type="application/json">
+    BATCH_JSON
+  </script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const { batch, records, scans, priority } = JSON.parse(
+      $("data").textContent,
+    );
+    const focusIds = new Set(priority);
+    let focusMode = false;
+    let rows = structuredClone(records),
+      index = 0,
+      wide = false,
+      dirty = false,
+      editing = false,
+      picture;
+    const fields = [
+      "observed_character",
+      "canonical_character",
+      "variant_type",
+      "authenticity_grade",
+      "image_quality",
+      "beginner_weight",
+      "transcription",
+      "note",
+    ];
+    const status = { pending: "待审", accept: "已认可", reject: "已退回" };
+    function say(text) {
+      $("message").textContent = text;
+    }
+    const first = new Map();
+    records.forEach((r, i) => {
+      if (!first.has(r.accession)) first.set(r.accession, i);
+    });
+    for (const [key, i] of first)
+      $("jump").add(
+        new Option(
+          scans.find((s) => s.accession === key).artist + " · " + key,
+          i,
+        ),
+      );
+    function render() {
+      const remaining = rows.filter(
+        (x) => focusIds.has(x.id) && x.decision === "pending",
+      ).length;
+      $("priority").textContent =
+        (focusMode ? "退出优先复核" : "优先复核") +
+        " · 剩余 " +
+        remaining +
+        " / " +
+        focusIds.size;
+      $("priority").setAttribute("aria-pressed", String(focusMode));
+      const r = rows[index],
+        s = scans.find((s) => s.accession === r.accession);
+      $("progress").textContent =
+        "批次 " +
+        batch +
+        " · 已记录 " +
+        rows.filter((x) => x.decision !== "pending").length +
+        " / " +
+        rows.length;
+      $("source").textContent = [
+        s.artist,
+        s.title,
+        s.date,
+        s.style || "书体待核",
+        status[r.decision],
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      for (const option of $("authenticity_grade").options)
+        option.disabled = !!(
+          option.value &&
+          s.requiredGrade &&
+          option.value !== s.requiredGrade
+        );
+      $("identity").textContent =
+        index +
+        1 +
+        " / " +
+        rows.length +
+        " · " +
+        r.id +
+        " · " +
+        r.box.join(", ");
+      $("credit").textContent = s.credit + " · " + s.license;
+      $("flags").textContent = r.flags
+        .filter((flag) => !flag.startsWith("同字候选"))
+        .join(" · ");
+      $("jump").value = first.get(r.accession);
+      $("prev").disabled = index === 0;
+      $("next").disabled = index === rows.length - 1;
+      $("reviewer").readOnly = rows.some((x) => x.decision !== "pending");
+      for (const field of fields) $(field).value = r[field] ?? "";
+      editing = false;
+      draw(r, s);
+    }
+    function draw(r, s) {
+      const img = (picture = new Image()),
+        ctx = $("crop").getContext("2d");
+      ctx.clearRect(0, 0, 800, 800);
+      $("accept").disabled = true;
+      img.onload = () => {
+        if (img !== picture) return;
+        if (img.naturalWidth !== s.width || img.naturalHeight !== s.height)
+          return say("尺寸不符，请核验原图。");
+        const [x, y, w, h] = r.box,
+          k = 800 / (Math.max(w, h) * (wide ? 4 : 1.45));
+        ctx.drawImage(
+          img,
+          400 - (x + w / 2) * k,
+          400 - (y + h / 2) * k,
+          s.width * k,
+          s.height * k,
+        );
+        ctx.strokeStyle = "#b23520";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(400 - (w * k) / 2, 400 - (h * k) / 2, w * k, h * k);
+        $("accept").disabled = false;
+      };
+      img.onerror = () => {
+        if (img === picture) say("未找到原图，请将页面与原图放在同一目录。");
+      };
+      img.src = s.id + ".jpg";
+    }
+    function go(i) {
+      if (editing) {
+        $("jump").value = first.get(rows[index].accession);
+        return say("当前修改尚未记录，先认可、退回或恢复待审。");
+      }
+      index = i;
+      say("");
+      render();
+    }
+    function pending() {
+      if (editing) return go(index);
+      for (let step = 1; step <= rows.length; step++) {
+        const i = (index + step) % rows.length;
+        if (
+          rows[i].decision === "pending" &&
+          (!focusMode || focusIds.has(rows[i].id))
+        )
+          return go(i);
+      }
+      render();
+      say(
+        focusMode
+          ? "优先队列已记录完，请导出进度。退出优先复核后可继续其余字位。"
+          : "已全部记录，请导出个人进度。",
+      );
+    }
+    function validate(r) {
+      if (typeof r.reviewer !== "string" || !r.reviewer.trim())
+        throw Error("请填写复核人代号。");
+      if (typeof r.note !== "string") throw Error("备注格式有误。");
+      if (r.decision === "reject") {
+        if (!r.note.trim()) throw Error("请写明退回原因。");
+        return;
+      }
+      if (r.decision !== "accept") throw Error("无法识别的判定。");
+      const required = scans.find(
+        (s) => s.accession === r.accession,
+      ).requiredGrade;
+      if (required && r.authenticity_grade !== required)
+        throw Error("馆藏拓本不能标为原作或现代临本。");
+      for (const field of ["observed_character", "canonical_character"])
+        if (typeof r[field] !== "string" || !/^\p{Script=Han}$/u.test(r[field]))
+          throw Error("原帖字与规范字各填一个汉字。");
+      if (
+        (r.observed_character === r.canonical_character) !==
+        (r.variant_type === null)
+      )
+        throw Error("请核对异体关系。");
+      for (const field of ["variant_type", "authenticity_grade"])
+        if (
+          !Array.from($(field).options).some(
+            (o) => o.value === (r[field] ?? ""),
+          ) ||
+          !r.authenticity_grade
+        )
+          throw Error("请核对版本和异体。");
+      if (
+        r.transcription !== null &&
+        (typeof r.transcription !== "string" || r.transcription.length > 10000)
+      )
+        throw Error("释文格式有误。");
+      for (const v of [r.image_quality, r.beginner_weight])
+        if (!Number.isInteger(v) || v < 0 || v > 100)
+          throw Error("质量与权重请填 0 至 100 的整数。");
+    }
+    function save(decision) {
+      const row = {
+        ...records[index],
+        decision,
+        reviewer: $("reviewer").value.trim(),
+        reviewedAt: new Date().toISOString(),
+        note: $("note").value.trim(),
+      };
+      if (decision === "accept") {
+        if ($("accept").disabled || !$("assessment").reportValidity()) return;
+        for (const field of fields)
+          if (field !== "note")
+            row[field] =
+              $(field).type === "number"
+                ? $(field).valueAsNumber
+                : $(field).value.trim() || null;
+      }
+      try {
+        validate(row);
+      } catch (e) {
+        return say(e.message);
+      }
+      rows[index] = row;
+      dirty = true;
+      editing = false;
+      pending();
+    }
+    $("assessment").onsubmit = (e) => e.preventDefault();
+    $("assessment").oninput = (e) => {
+      if (e.target.id !== "reviewer") editing = true;
+    };
+    $("jump").onchange = (e) => go(Number(e.target.value));
+    $("prev").onclick = () => go(index - 1);
+    $("next").onclick = () => go(index + 1);
+    $("pending").onclick = pending;
+    $("priority").onclick = () => {
+      if (editing) return go(index);
+      focusMode = !focusMode;
+      if (focusMode) {
+        const firstPending = rows.findIndex(
+          (r) => focusIds.has(r.id) && r.decision === "pending",
+        );
+        if (firstPending < 0) return pending();
+        go(firstPending);
+        say("下一待审优先覆盖各原图和跨书家字位。手动翻页仍可查阅全表。");
+      } else go(index);
+    };
+    $("context").onclick = () => {
+      wide = !wide;
+      $("context").textContent = wide ? "看局部" : "看上下文";
+      const r = rows[index];
+      draw(
+        r,
+        scans.find((s) => s.accession === r.accession),
+      );
+    };
+    $("accept").onclick = () => save("accept");
+    $("reject").onclick = () => save("reject");
+    $("reset").onclick = () => {
+      if (!confirm("清除当前字位的判断与填写内容？")) return;
+      rows[index] = { ...records[index] };
+      dirty = true;
+      editing = false;
+      go(index);
+    };
+    $("export").onclick = () => {
+      if (editing) return say("请先记录当前修改，再导出。");
+      const url = URL.createObjectURL(
+        new Blob([JSON.stringify(rows, null, 2)], { type: "application/json" }),
+      );
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "review-" + batch + "-" + Date.now() + ".json";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      dirty = false;
+      say("请确认下载成功，续审时载入自己的 JSON 文件。");
+    };
+    $("resume").onclick = () => {
+      if (dirty || editing) return say("请先记录并导出本页进度。");
+      $("load").click();
+    };
+    $("load").onchange = async (e) => {
+      const file = e.target.files[0];
+      e.target.value = "";
+      if (!file) return;
+      try {
+        if (file.size > 50000000) throw Error("文件过大。");
+        const data = JSON.parse(await file.text());
+        if (!Array.isArray(data) || data.length !== records.length)
+          throw Error("批次长度不符。");
+        let name = "";
+        const next = data.map((row, i) => {
+          const original = records[i];
+          if (Object.keys(original).some((key) => !Object.hasOwn(row, key)))
+            throw Error("复核数据缺少必填字段。");
+          for (const key of [
+            "id",
+            "revision",
+            "box",
+            "sha256",
+            "accession",
+            "proposed",
+            "flags",
+          ])
+            if (JSON.stringify(row[key]) !== JSON.stringify(original[key]))
+              throw Error("批次、顺序或来源不符。");
+          if (row.decision === "pending") return { ...original };
+          validate(row);
+          if (
+            typeof row.reviewedAt !== "string" ||
+            new Date(row.reviewedAt).toISOString() !== row.reviewedAt ||
+            (name && name !== row.reviewer)
+          )
+            throw Error("复核人或时间不一致。");
+          name = row.reviewer;
+          return row;
+        });
+        if (dirty || editing) throw Error("当前页有未导出的进度。");
+        if (
+          name &&
+          !confirm("载入 " + name + " 的复核进度？仅可载入本人的文件。")
+        )
+          return;
+        rows = next;
+        focusMode = false;
+        $("reviewer").value = name;
+        go(
+          Math.max(
+            0,
+            rows.findIndex((r) => r.decision === "pending"),
+          ),
+        );
+      } catch (e) {
+        say("无法载入：" + e.message);
+      }
+    };
+    window.onbeforeunload = (e) => {
+      if (dirty || editing) {
+        e.preventDefault();
+        e.returnValue = true;
+      }
+    };
+    render();
+  </script>
+</html>

@@ -17,6 +17,7 @@ const eventId = "4b02e7dd-24de-47e3-ab13-1d4a7f952935";
 const now = new Date("2026-07-18T12:00:00.000Z");
 
 const sample: AdviceSampleRecord = {
+  runId: "aabbccdd-1111-4222-8333-aaaaaaaaaaaa",
   advice: {
     suggestions: [
       { action: "略向左收", evidence: "重心偏右", phenomenon: "重心" },
@@ -138,10 +139,21 @@ describe("InsightsService", () => {
       samples[0]?.userImageUrl,
       "https://private.example/users/test/artwork.jpg",
     );
+    assert.equal(samples[0]?.runId, sample.runId);
+    await assert.rejects(
+      service.reviewAdvice("teacher", attemptId, {
+        comment: "没有轮次",
+        verdict: "APPROVED",
+      }),
+    );
     const result = await service.reviewAdvice(
       "teacher@example.com",
       attemptId,
-      { comment: "证据与动作一致，可以保留。", verdict: "APPROVED" },
+      {
+        runId: sample.runId,
+        comment: "证据与动作一致，可以保留。",
+        verdict: "APPROVED",
+      },
       now,
     );
     assert.equal(result.status, "REVIEWED");

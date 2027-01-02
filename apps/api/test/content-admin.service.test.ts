@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import sharp from "sharp";
 import { describe, it } from "node:test";
 
 import { BadRequestException, ForbiddenException } from "@nestjs/common";
@@ -115,7 +117,9 @@ class MemoryContentAdminRepository implements ContentAdminRepository {
     return Promise.resolve(this.sourceUploadResult);
   }
 
-  createWork() {
+  createdStyle?: string;
+  createWork(_actor: string, input: { scriptStyle: string }) {
+    this.createdStyle = input.scriptStyle;
     return Promise.resolve({ id: "work-id" });
   }
 
@@ -190,6 +194,9 @@ class MemoryContentAdminRepository implements ContentAdminRepository {
     });
   }
 
+  findReviewCrop(): ReturnType<ContentAdminRepository["findReviewCrop"]> {
+    return Promise.resolve(null);
+  }
   listGlyphs() {
     return Promise.resolve([]);
   }
@@ -325,6 +332,29 @@ class MemoryContentQueue implements ContentProcessingQueue {
 }
 
 describe("ContentAdminService", () => {
+  it("preserves a work's script, defaults only omitted legacy fields and rejects unknown styles", async () => {
+    const repository = new MemoryContentAdminRepository();
+    const service = new ContentAdminService(
+      repository,
+      objectStorage,
+      new MemoryContentQueue(),
+      new MemoryCatalogInvalidator(),
+    );
+    const work = {
+      calligrapherId: "3fe537fd-6601-43f0-a31d-781bd5bde945",
+      title: "测试帖",
+      dynasty: "清",
+    };
+    await service.createWork("editor", work);
+    assert.equal(repository.createdStyle, "REGULAR");
+    await service.createWork("editor", { ...work, scriptStyle: "RUNNING" });
+    assert.equal(repository.createdStyle, "RUNNING");
+    for (const scriptStyle of ["", null, "unknown", ["SEAL"]])
+      await assert.rejects(
+        service.createWork("editor", { ...work, scriptStyle }),
+        BadRequestException,
+      );
+  });
   it("normalizes required calligrapher fields", async () => {
     const service = new ContentAdminService(
       new MemoryContentAdminRepository(),
@@ -639,6 +669,56 @@ describe("ContentAdminService", () => {
         sourceAssetId: "4b02e7dd-24de-47e3-ab13-1d4a7f952935",
       }),
     );
+  });
+
+  it("binds approval to decoded private WebP bytes and the current annotation", async () => {
+    const id = "53a3e68c-c38c-4b79-90b4-ab1212491184";
+    const repo = new MemoryContentAdminRepository();
+    const image = await sharp({
+      create: { width: 80, height: 70, channels: 3, background: "white" },
+    })
+      .webp()
+      .toBuffer();
+    const meta = {
+      width: 80,
+      height: 70,
+      checksum: createHash("sha256").update(image).digest("hex"),
+      updatedAt: new Date(),
+    };
+    repo.findReviewCrop = async () => meta;
+    const service = new ContentAdminService(
+      repo,
+      {
+        ...objectStorage,
+        readPrivateObject: async (key) => {
+          assert.equal(key, `content/glyphs/${id}/glyph.webp`);
+          return image;
+        },
+      },
+      new MemoryContentQueue(),
+      new MemoryCatalogInvalidator(),
+    );
+    const preview = await service.previewGlyph(id);
+    assert.equal(preview.imageBase64, image.toString("base64"));
+    const approve = (fields: Record<string, unknown>) =>
+      service.reviewGlyph("reviewer", id, { decision: "APPROVED", ...fields });
+    const proof = {
+      cropChecksum: preview.checksum,
+      reviewedVersion: preview.updatedAt.toISOString(),
+    };
+    await assert.rejects(approve({}), BadRequestException);
+    await assert.rejects(
+      approve({ ...proof, cropChecksum: "b".repeat(64) }),
+      BadRequestException,
+    );
+    assert.equal((await approve(proof)).status, "APPROVED");
+    meta.updatedAt = new Date(0);
+    await assert.rejects(approve(proof), BadRequestException);
+    meta.width++;
+    await assert.rejects(service.previewGlyph(id));
+    meta.width--;
+    meta.checksum = "c".repeat(64);
+    await assert.rejects(service.previewGlyph(id));
   });
 
   it("requires a reason when review does not approve content", async () => {
