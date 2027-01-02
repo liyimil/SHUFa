@@ -6,6 +6,7 @@ import {
   Modal,
   Pressable,
   ScrollView,
+  useWindowDimensions,
   Text,
   View,
   type GestureResponderEvent,
@@ -22,6 +23,7 @@ import { readingLine } from "./reading";
 import {
   fullView,
   focusLetter,
+  resizeReading,
   imageFrame,
   scrollGesture,
   scrollLetters,
@@ -55,6 +57,37 @@ function Action({
     >
       <Text style={{ fontSize: 16, color: "#fffaf0" }}>{label}</Text>
     </Pressable>
+  );
+}
+
+function SelectionActions({
+  wrap,
+  children,
+}: {
+  wrap: boolean;
+  children: ReactNode;
+}) {
+  if (wrap)
+    return (
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: 6,
+        }}
+      >
+        {children}
+      </View>
+    );
+  return (
+    <ScrollView
+      horizontal
+      style={{ flexGrow: 0 }}
+      contentContainerStyle={{ gap: 6, alignItems: "center" }}
+    >
+      {children}
+    </ScrollView>
   );
 }
 
@@ -138,6 +171,9 @@ function Panel(
   props: (Props & { area: Canvas }) | (PrintProps & { area: PrintCanvas }),
 ) {
   const { area } = props;
+  const { fontScale } = useWindowDimensions();
+  const wrapActions =
+    area.width < 410 * Math.max(1, fontScale) && area.height >= 470;
   const axis = "axis" in area ? area.axis : undefined;
   const letters = axis ? scrollLetters(axis) : [];
   const box =
@@ -223,12 +259,14 @@ function Panel(
           };
           setViewport(canvas);
           if (
-            !viewport.height &&
             "axis" in canvas &&
-            box &&
-            box.axis === canvas.axis
+            "axis" in viewport &&
+            (canvas.width !== viewport.width ||
+              canvas.height !== viewport.height)
           )
-            change(focusLetter(canvas, box));
+            change(
+              resizeReading(viewport, canvas, live.current, selected?.[1]),
+            );
         }}
         onStartShouldSetResponder={() => !failed}
         onResponderGrant={(e) => gesture(e, true)}
@@ -320,17 +358,13 @@ function Panel(
               高清原帖 · 拖动看帖，双指缩放
             </Text>
           ) : show && selected ? (
-            <ScrollView
-              horizontal
-              style={{ flexGrow: 0 }}
-              contentContainerStyle={{ gap: 6, alignItems: "center" }}
-            >
+            <SelectionActions wrap={wrapActions}>
               <Action
                 label={"查「" + selected[0] + "」"}
                 press={() => props.select(selected[0], selected[2])}
               />
               {props.actions(selected[0], selected[2])}
-            </ScrollView>
+            </SelectionActions>
           ) : (
             <Text style={{ color: "#eedfc9" }}>
               {scrolls[props.area.axis].side} ·{" "}

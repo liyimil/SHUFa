@@ -47,7 +47,8 @@ function bounded(canvas: Surface, scale: number, x: number, y: number) {
 }
 
 export function focusLetter(canvas: Canvas, box: WindowBox) {
-  if (box.axis !== canvas.axis) return fullView;
+  if (box.axis !== canvas.axis || canvas.width <= 0 || canvas.height <= 0)
+    return fullView;
   const scan = scrolls[box.axis];
   const k = imageFrame(canvas, fullView).k;
   const scale = Math.min(
@@ -62,6 +63,35 @@ export function focusLetter(canvas: Canvas, box: WindowBox) {
     scale,
     (scan.width / 2 - box.x - box.size / 2) * k * scale,
     (scan.height / 2 - box.y - box.size / 2) * k * scale,
+  );
+}
+
+// When controls change height, preserve a manual pan/zoom around the visible
+// centre. A letter still at its automatic framing should fit the new canvas.
+export function resizeReading(
+  before: Canvas,
+  after: Canvas,
+  pose: ComparisonTransform,
+  selected?: WindowBox,
+) {
+  if (!before.width || !before.height || before.axis !== after.axis)
+    return selected ? focusLetter(after, selected) : fullView;
+  if (!after.width || !after.height) return fullView;
+  if (selected) {
+    const auto = focusLetter(before, selected);
+    if (
+      pose.scale === auto.scale &&
+      pose.translateX === auto.translateX &&
+      pose.translateY === auto.translateY
+    )
+      return focusLetter(after, selected);
+  }
+  const factor = imageFrame(after, pose).k / imageFrame(before, pose).k;
+  return bounded(
+    after,
+    pose.scale,
+    pose.translateX * factor,
+    pose.translateY * factor,
   );
 }
 

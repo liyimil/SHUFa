@@ -1048,6 +1048,37 @@ async function compactHome() {
     tap(await control("查水", true));
     await control("并排放大", true);
     capture("compact-water");
+    restart();
+    tap(await control("碑帖"));
+    await control("按书家看帖");
+    tap(await control("只看可临写"));
+    tap(await control("打开梁启超《对联书法》"));
+    tap(await control("全屏看帖"));
+    tap(await control("永"));
+    await control("临写「永」");
+    const visible = screen();
+    for (const name of ["查「永」", "临写「永」", "收藏", "加入字单"]) {
+      const button = visible.find(
+        (row) => row.package === app && row["content-desc"] === name,
+      );
+      assert.ok(button, "Missing compact action: " + name);
+      const [x, y, right, bottom] = button.bounds.match(/-?\d+/g).map(Number);
+      assert.ok(
+        x >= 0 &&
+          right <= 720 &&
+          y >= 0 &&
+          bottom <= 1520 &&
+          right - x >= 100 &&
+          bottom - y >= 100,
+        "Clipped compact action: " + name,
+      );
+    }
+    await checkInk("compact-scroll", await control("整帖画布"));
+    tap(await control("临写「永」"));
+    await control("梁启超《对联书法》 · 馆藏局部");
+    adb("shell", "input", "keyevent", "BACK");
+    await control("查「永」");
+    await checkInk("compact-scroll-return", await control("整帖画布"));
   } finally {
     adb("shell", "wm", "size", "reset");
     if (scale === "null")

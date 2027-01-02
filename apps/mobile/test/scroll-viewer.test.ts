@@ -38,6 +38,7 @@ import {
   fullView,
   scrollLetters,
   focusLetter,
+  resizeReading,
   imageFrame,
   letterAt,
   scrollGesture,
@@ -64,6 +65,26 @@ it("maps each selectable glyph back to the correct panel in full and focused vie
     }
     assert.equal(count, 19);
   }
+});
+
+it("keeps the selected letter or a manually panned centre when controls wrap", () => {
+  const before = { width: 320, height: 380, axis: 2 as const };
+  const after = { ...before, height: 326 };
+  const box = scrollLetters(2)[0]![1];
+  const auto = focusLetter(before, box);
+  assert.deepEqual(
+    resizeReading(before, after, auto, box),
+    focusLetter(after, box),
+  );
+  assert.deepEqual(
+    resizeReading({ ...before, height: 0 }, after, fullView, box),
+    focusLetter(after, box),
+  );
+  const manual = { ...fullView, scale: 3, translateY: 55 };
+  const resized = resizeReading(before, after, manual, box);
+  assert.equal(resized.scale, 3);
+  assert.ok(Math.abs(resized.translateY - (55 * 326) / 380) < 0.0001);
+  assert.deepEqual(resizeReading(before, after, fullView, box), fullView);
 });
 
 it("keeps the pinch point anchored and clamps each dimension independently", () => {
